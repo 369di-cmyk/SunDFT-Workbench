@@ -1,0 +1,65 @@
+"""Compare the shipped parsers with ASE and openpyxl. No VASP licence needed."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import argparse
+import hashlib
+import io
+import json
+import os
+import subprocess
+from zipfile import ZipFile
+import ase
+from ase.io import read
+import numpy as np
+import openpyxl
+
+ROOT = Path(__file__).resolve().parents[1]
+parser = argparse.ArgumentParser()
+parser.add_argument("--node", default="node")
+parser.add_argument("--exports", type=Path)
+args = parser.parse_args()
+fixture = Path(ase.__file__).parent / "test/testdata/vasp/OUTCAR_example_1"
+if not fixture.is_file():
+    raise RuntimeError("Install ase==3.30.0 with its public reference OUTCAR")
+script = """
+import fs from 'node:fs';
+import {initial} from './app/core/catalog.mjs';
+import {cart,parsePoscar,measure,supercell,writePoscar} from './app/core/inputs.mjs';
+import {outcar} from './app/core/results.mjs';
+import {xlsx} from './app/core/files.mjs';
+const f=process.argv[1],dir=process.argv[2],s=parsePoscar(initial.poscar),superstructure=supercell(s,[2,3,1]);
+fs.writeFileSync(dir+'/POSCAR',initial.poscar);fs.writeFileSync(dir+'/super',writePoscar(superstructure));
+fs.writeFileSync(dir+'/export.xlsx',xlsx([{step:1,energy:-42.1},{step:2,energy:-42.58}]));
+const o=outcar(fs.readFileSync(f,'utf8'));console.log(JSON.stringify({outcar:o,coords:s.atoms.map(a=>cart(s,a)),dist:measure(s,0,5).distance}));
+"""
+with TemporaryDirectory() as td:
+    p = Path(td)
+    result = json.loads(subprocess.check_output([args.node, "--input-type=module", "-e", script, str(fixture), td], cwd=ROOT))
+    frames = read(fixture, format="vasp-out", index=":")
+    expected = [a.get_potential_energy(force_consistent=True) for a in frames]
+    np.testing.assert_allclose(result["outcar"]["energies"], expected, atol=1e-8, rtol=0)
+    fmax = [float(np.linalg.norm(a.get_forces(apply_constraint=False), axis=1).max()) for a in frames]
+    np.testing.assert_allclose([r["maxForce"] for r in result["outcar"]["forces"]], fmax, atol=1e-9, rtol=0)
+    geometry = read(p/"POSCAR", format="vasp")
+    np.testing.assert_allclose(geometry.positions, result["coords"], atol=1e-9)
+    np.testing.assert_allclose(geometry.get_distance(0, 5, mic=True), result["dist"], atol=1e-8)
+    sc = read(p/"super", format="vasp")
+    assert len(sc)==36 and len(geometry)==6
+    np.testing.assert_allclose(sc.get_volume(), geometry.get_volume()*6, rtol=1e-10)
+    table=list(openpyxl.load_workbook(p/"export.xlsx", read_only=True).active.values)
+    assert table==[("step","energy"),(1,-42.1),(2,-42.58)]
+    print(json.dumps({"ase":ase.__version__,"openpyxl":openpyxl.__version__,"fixture":fixture.name,"sha256":hashlib.sha256(fixture.read_bytes()).hexdigest(),"frames":len(frames),"last_TOTEN_eV":expected[-1],"last_max_force_eV_A":fmax[-1],"crystal_atoms":len(geometry),"supercell_atoms":len(sc),"XLSX_rows":len(table)},ensure_ascii=False,indent=2))
+if args.exports:
+    import csv
+    d = args.exports
+    data=list(csv.DictReader((d/"SunDFT-OSZICAR.csv").read_text().splitlines()))
+    book=list(openpyxl.load_workbook(d/"SunDFT-OSZICAR.xlsx", read_only=True).active.values)
+    assert len(data)==len(book)-1==5
+    np.testing.assert_allclose([float(r["free"]) for r in data],[r[1] for r in book[1:]])
+    with ZipFile(d/"SunDFT-workflow.zip") as z:
+        assert z.testzip() is None and "01_relax/POSCAR" in z.namelist() and "02_static/POSCAR" not in z.namelist()
+        assert not any(x.endswith("POTCAR") for x in z.namelist())
+    with ZipFile(d/"SunDFT-OSZICAR.zip") as z:
+        assert z.testzip() is None and set(z.namelist())=={"data.csv","plot.svg","source.json"}
+    print("Desktop GUI CSV/XLSX numerical agreement, UTF-8 scientific archives and source manifest verified.")
+

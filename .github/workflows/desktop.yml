@@ -1,0 +1,54 @@
+name: Windows desktop acceptance
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'desktop/**'
+      - 'upstream/**'
+      - 'scripts/**'
+      - 'tests/**'
+      - 'package*.json'
+      - '.github/workflows/desktop.yml'
+      - 'licenses/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-x64:
+    runs-on: windows-latest
+    timeout-minutes: 16
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - name: Build and unpack the Windows portable release
+        shell: pwsh
+        run: |
+          python scripts/package.py win32-x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $archive = (Get-ChildItem dist/*.zip).FullName
+          python scripts/archive_digest.py "$archive"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Expand-Archive -LiteralPath $archive -DestinationPath "$env:RUNNER_TEMP/SunDFT-portable"
+      - name: Exercise the packaged executable and real exports
+        shell: pwsh
+        run: |
+          $env:SUNDFT_EXE = "$env:RUNNER_TEMP/SunDFT-portable/SunDFT Workbench/SunDFT Workbench.exe"
+          $env:SUNDFT_EXPORT_EVIDENCE = "$env:RUNNER_TEMP/exports"
+          node tests/desktop.cjs
+      - name: Compare exported values and public OUTCAR with independent readers
+        shell: pwsh
+        run: |
+          python -m pip install ase==3.30.0 openpyxl==3.1.5
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/independent.py --exports "$env:RUNNER_TEMP/exports"
+

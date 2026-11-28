@@ -38,3 +38,5 @@ python3 scripts/package.py win32-x64
 
 打包脚本校验官方 Electron 的固定 SHA-256。macOS 打包需要 macOS 及命令行工具，Windows 便携包可跨平台打包。Linux 上开发启动需安装 Electron 的系统图形依赖。GitHub Actions 提供桌面回归，测试代码和实际验收范围见 TESTING.md。
 
+
+工作流页面也可导出 Python 集群助手，供已配置的 OpenSSH / Slurm 环境使用。可用命令、作业记录与恢复步骤见 [集群操作](CLUSTER.md)。

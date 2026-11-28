@@ -30,6 +30,7 @@ jobs:
           python-version: '3.12'
       - run: npm ci --no-audit --no-fund
       - run: npm test
+      - run: python tests/slurm_contract.py
       - name: Build and unpack the Windows portable release
         shell: pwsh
         run: |

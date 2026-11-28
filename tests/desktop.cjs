@@ -101,6 +101,13 @@ async function main() {
     assert.equal(await w.locator("[data-pick]").count(), 12);
     await click("add-vacuum");
     assert.equal(await w.locator("[data-pick]").count(), 12);
+    await w.locator("#new-el").fill("Li");
+    await w.locator("#new-coord").fill(".4 .3 .2");
+    await click("insert-atom");
+    assert.equal(await w.locator("[data-pick]").count(), 13);
+    await w.locator('[data-pick="12"]').click();
+    await click("remove-atom");
+    assert.equal(await w.locator("[data-pick]").count(), 12);
     await click("scene-png");
     await file("SunDFT-structure.png");
     await click("export-pos");
@@ -110,11 +117,15 @@ async function main() {
     );
     await nav("flow");
     await w.locator("#r-total").fill("64");
+    await click("export-flow");
+    await check("#toast", "MPI 总进程数");
     await click("apply-res");
     await check("#toast", "MPI 总进程数");
     await w.locator("#r-total").fill("8");
     await click("apply-res");
     await shot("04-workflow");
+    await click("cluster-helper");
+    await file("slurm_job.py");
     await click("export-flow");
     await file("SunDFT-workflow.zip");
     report(
@@ -204,6 +215,46 @@ async function main() {
     await check(".note", "正向峰高 2.0000");
     report(
       "logs, real source replacement, six data/figure exports, adsorption and NEB energy profile",
+    );
+    const shipped = [
+      [
+        "OUTCAR",
+        "NIONS = 1\n TOTAL-FORCE (eV/Angst)\n---\n0 0 0 .3 .4 0\n---\n free energy TOTEN = -3 eV\n",
+        "最大原子力",
+      ],
+      [
+        "DOSCAR",
+        "1 0 0\nh\nh\nh\nh\n1 -1 2 0 1\n-1 2 0\n1 3 1\n1 -1 2 0 1\n-1 4 2\n1 3 1\n",
+        "总 DOS",
+      ],
+      ["EIGENVAL", "h\nh\nh\nh\nh\n2 1 1\n\n0 0 0 1\n1 -3 1\n", "E − EF"],
+      ["ACF.dat", "1 0 0 0 2.1 .6 8\n", "分区电子数"],
+      ["CHGCAR", initial.poscar + "\n2 1 2\n1 2 3 4\n", "电子密度"],
+      ["LOCPOT", initial.poscar + "\n2 1 2\n1 2 3 4\n", "平面平均势"],
+    ];
+    for (const [name, raw, label] of shipped) {
+      await w.locator("#files").setInputFiles(input(name, raw));
+      await check("#plot", label);
+      if (name === "DOSCAR") {
+        await w.locator("#dos-atom").fill("1");
+        await w.locator("#dos-atom").press("Tab");
+        await check("#plot", "投影 DOS");
+      }
+    }
+    for (let i = 0; i < 3; i++)
+      await w
+        .locator("#chg" + i)
+        .setInputFiles(input("CHGCAR", initial.poscar + "\n2 1 2\n1 2 3 4\n"));
+    await click("diff-charge");
+    await check(".note", "网格积分");
+    await nav("structure");
+    await w
+      .locator("#neb-final")
+      .setInputFiles(input("POSCAR", initial.poscar));
+    await click("neb-export");
+    await file("SunDFT-NEB.zip");
+    report(
+      "all supported output import dialogs, PDOS, density subtraction and NEB image export",
     );
     await nav("home");
     await click("rename");

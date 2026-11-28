@@ -639,7 +639,9 @@ function structure(s) {
         btn("free", "释放所选") +
         '</div><div class="row"><label>替换元素<input id="sub-el" placeholder="如 Ti"></label>' +
         btn("sub", "替换末选原子") +
-        "</div>",
+        btn("remove-atom", "删除末选原子") +
+        '</div><div class="row"><label>元素<input id="new-el" placeholder="Li"></label><label>新原子分数坐标<input id="new-coord" placeholder="0.5 0.5 0.5"></label></div><label>新原子 MAGMOM（原 INCAR 含该标签时填写）<input id="new-mag" placeholder="共线一个值，非共线三个值"></label>' +
+        btn("insert-atom", "添加原子"),
     ) +
     panel(
       "超胞与表面",
@@ -694,7 +696,12 @@ function flow() {
       ["partition", "分区（可选）"],
     ];
   return (
-    head(btn("export-flow", "导出计算目录 ZIP", "primary")) +
+    head(
+      '<div class="actions">' +
+        btn("cluster-helper", "导出集群助手") +
+        btn("export-flow", "导出计算目录 ZIP", "primary") +
+        "</div>",
+    ) +
     '<div class="grid two"><div>' +
     panel(
       "计算序列",
@@ -740,7 +747,7 @@ function flow() {
           .join("") +
         "</select></label>" +
         btn("apply-res", "检查并应用", "primary") +
-        '<p class="muted">脚本使用 srun。内存、模块、MPI 及硬件映射依本地集群设置。</p>',
+        '<p class="muted">脚本使用 srun。内存、模块、MPI 及硬件映射依本地集群设置。<br><a href="https://github.com/369di-cmyk/SunDFT-Workbench/blob/v0.1.0/CLUSTER.md" target="_blank">集群提交、状态和取回结果说明 ↗</a></p>',
     ) +
     panel(
       "能带 KPOINTS",
@@ -807,27 +814,28 @@ function editGeometry(s, transform, note, mayReorder = false) {
       "结构含速度或附加块。请在副本中提取纯几何后再编辑，原文可随时导出。",
     );
   const t = parseIncar(p.incar).tags;
-  if (
-    mayReorder &&
-    [
-      "M_CONSTR",
-      "LANGEVIN_GAMMA",
-      "LDAUL",
-      "LDAUU",
-      "LDAUJ",
-      "RWIGS",
-      "ROPT",
-      "POMASS",
-      "VCA",
-      "SAXIS",
-    ].some((k) => k in t)
-  )
+  const next = transform(structuredClone(s));
+  const text = writePoscar(next),
+    result = parsePoscar(text);
+  if (mayReorder && t.M_CONSTR)
     throw Error(
-      "结构编辑可能改变逐原子或逐物种设置，请先在副本中移除并重新映射相关标签",
+      "当前结构有逐原子 M_CONSTR 约束，请先在副本中明确重新映射约束。",
     );
-  const next = transform(structuredClone(s)),
-    text = writePoscar(next);
-  parsePoscar(text);
+  const speciesTags = [
+    "LANGEVIN_GAMMA",
+    "LDAUL",
+    "LDAUU",
+    "LDAUJ",
+    "RWIGS",
+    "ROPT",
+    "POMASS",
+    "VCA",
+  ];
+  if (
+    s.species.join(" ") !== result.species.join(" ") &&
+    speciesTags.some((k) => k in t)
+  )
+    throw Error("元素组发生改变，请先明确逐种类的势或 +U 参数映射。");
   change(note, (q) => {
     q.poscar = text;
     if (mayReorder && t.MAGMOM) {
@@ -844,12 +852,16 @@ function editGeometry(s, transform, note, mayReorder = false) {
       ];
       const arr = order
         .flatMap((el) => next.atoms.filter((a) => a.el === el))
-        .flatMap((a) =>
-          v.slice(
-            ((a.sourceIndex ?? a.id) - 1) * stride,
-            (a.sourceIndex ?? a.id) * stride,
-          ),
+        .flatMap(
+          (a) =>
+            a.newMoment ??
+            v.slice(
+              ((a.sourceIndex ?? a.id) - 1) * stride,
+              (a.sourceIndex ?? a.id) * stride,
+            ),
         );
+      if (arr.length !== next.atoms.length * stride)
+        throw Error("请按当前自旋模式明确新原子的一个或三个初始磁矩。");
       q.incar = setTag(q.incar, "MAGMOM", arr.join(" "));
     }
   });
@@ -956,7 +968,7 @@ function render() {
     change("编辑 " + editor.toUpperCase(), (q) => (q[editor] = v));
     notify("已应用，可在体检栏查看问题");
   });
-  act("download-input", () => save(editor.toUpperCase(), p[editor]));
+  act("download-input", () => save(editor.toUpperCase(), $("#raw").value));
   if ($("#tag"))
     $("#tag").onchange = (e) => {
       tagKey = e.target.value;
@@ -1044,6 +1056,51 @@ function render() {
       true,
     );
   });
+  act("insert-atom", () => {
+    const el = element($("#new-el").value.trim()),
+      f = $("#new-coord").value.trim().split(/\s+/).map(num);
+    if (f.length !== 3) throw Error("请提供三个分数坐标");
+    const raw = $("#new-mag").value.trim(),
+      mag = raw ? raw.split(/\s+/).map(num) : [];
+    const tags = parseIncar(p.incar).tags;
+    if (
+      tags.MAGMOM &&
+      mag.length !==
+        ([tags.LSORBIT, tags.LNONCOLLINEAR].some((v) => /^\.?t/i.test(v ?? ""))
+          ? 3
+          : 1)
+    )
+      throw Error("请为新增原子指定正确数量的 MAGMOM 分量");
+    editGeometry(
+      s,
+      (n) => {
+        n.atoms.push({
+          id: n.atoms.length + 1,
+          el,
+          f,
+          flags: [true, true, true],
+          newMoment: mag,
+        });
+        return n;
+      },
+      "添加 " + el + " @ " + f.join(" "),
+      true,
+    );
+  });
+  act("remove-atom", () => {
+    const i = camera.selected.at(-1);
+    if (i === undefined || s.atoms.length <= 1)
+      throw Error("请选择一个原子，并至少保留一个原子");
+    editGeometry(
+      s,
+      (n) => {
+        n.atoms.splice(i, 1);
+        return n;
+      },
+      "删除 " + s.atoms[i].el + (i + 1),
+      true,
+    );
+  });
   act("rep", () => {
     const reps = [0, 1, 2].map((i) => Number($("#rep" + i).value));
     editGeometry(s, (n) => supercell(n, reps), "扩胞 " + reps.join("×"), true);
@@ -1092,9 +1149,12 @@ function render() {
       const val = e.target.value;
       change("选择计算工作流", (q) => (q.workflow = val));
     };
+  const currentResources = () =>
+    Object.fromEntries(
+      Object.keys(p.resources).map((k) => [k, $("#r-" + k).value]),
+    );
   act("apply-res", () => {
-    const v = { ...p.resources };
-    for (const k of Object.keys(v)) v[k] = $("#r-" + k).value;
+    const v = currentResources();
     resources(v, parseIncar(p.incar).tags);
     change("更新资源设置", (q) => (q.resources = v));
     notify("资源组合已通过检查");
@@ -1105,8 +1165,16 @@ function render() {
       throw Error("请提供线模式路径");
     change("更新能带路径", (q) => (q.bandPath = v));
   });
+  act("cluster-helper", async () =>
+    save("slurm_job.py", await window.sunDesktop.clusterHelper()),
+  );
   act("export-flow", () => {
-    const files = exportWorkflow(p, p.workflow, p.resources, p.bandPath);
+    const files = exportWorkflow(
+      p,
+      p.workflow,
+      currentResources(),
+      $("#band-path").value,
+    );
     return save("SunDFT-workflow.zip", zip(files));
   });
   if (page === "library") {

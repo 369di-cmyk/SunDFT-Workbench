@@ -1,4 +1,5 @@
 """Package the exact same offline desktop UI for Apple Silicon or Windows x64."""
+
 import argparse
 import hashlib
 import json
@@ -11,6 +12,7 @@ import sys
 import tempfile
 from urllib.request import urlopen
 from zipfile import ZipFile, ZIP_DEFLATED
+from icon import mac_icon
 
 ROOT = Path(__file__).resolve().parents[1]
 META = json.loads((ROOT / "package.json").read_text())
@@ -22,15 +24,19 @@ HASHES = {
     "win32-x64": "eee30dc8fa1f5ea95490e59f44e46ea68dd24c6e93d22facf70fe5c2d4c2665c",
 }
 
+
 def run(*args):
     subprocess.run([str(a) for a in args], check=True)
+
 
 def archive(cache, target):
     name = f"electron-v{ELECTRON}-{target}.zip"
     dest = cache / name
     cache.mkdir(parents=True, exist_ok=True)
     if not dest.exists():
-        url = f"https://github.com/electron/electron/releases/download/v{ELECTRON}/{name}"
+        url = (
+            f"https://github.com/electron/electron/releases/download/v{ELECTRON}/{name}"
+        )
         with tempfile.NamedTemporaryFile(dir=cache, delete=False) as f:
             tmp = Path(f.name)
             try:
@@ -47,14 +53,18 @@ def archive(cache, target):
         raise ValueError("Cached Electron archive has a different SHA-256")
     return dest
 
+
 def install_source(resources):
     (resources / "default_app.asar").unlink(missing_ok=True)
     app = resources / "app"
     app.mkdir()
     for d in ("app", "desktop", "licenses"):
         shutil.copytree(ROOT / d, app / d)
-    for f in ("LICENSE.txt", "NOTICE.md", "README.md", "package.json"):
+    (app / "scripts").mkdir()
+    shutil.copy2(ROOT / "scripts" / "slurm_job.py", app / "scripts" / "slurm_job.py")
+    for f in ("LICENSE.txt", "NOTICE.md", "README.md", "CLUSTER.md", "package.json"):
         shutil.copy2(ROOT / f, app / f)
+
 
 def package(target, cache, dest, app_only=False):
     dest.mkdir(parents=True, exist_ok=True)
@@ -74,12 +84,20 @@ def package(target, cache, dest, app_only=False):
             install_source(resources)
             for name in ("LICENSE", "LICENSES.chromium.html"):
                 shutil.copy2(unpacked / name, resources / name)
+            mac_icon(resources / "sundft.icns")
             info_file = contents / "Info.plist"
             info = plistlib.loads(info_file.read_bytes())
             info.pop("ElectronAsarIntegrity", None)
-            info.update(CFBundleDisplayName=PRODUCT, CFBundleName=PRODUCT, CFBundleExecutable=PRODUCT,
-                        CFBundleIdentifier="io.github.sundi.sundft-workbench", CFBundleShortVersionString=VERSION,
-                        CFBundleVersion=VERSION, LSApplicationCategoryType="public.app-category.education")
+            info.update(
+                CFBundleIconFile="sundft.icns",
+                CFBundleDisplayName=PRODUCT,
+                CFBundleName=PRODUCT,
+                CFBundleExecutable=PRODUCT,
+                CFBundleIdentifier="io.github.sundi.sundft-workbench",
+                CFBundleShortVersionString=VERSION,
+                CFBundleVersion=VERSION,
+                LSApplicationCategoryType="public.app-category.education",
+            )
             info_file.write_bytes(plistlib.dumps(info))
             (contents / "MacOS" / "Electron").rename(contents / "MacOS" / PRODUCT)
             run("codesign", "--force", "--deep", "--sign", "-", application)
@@ -90,12 +108,27 @@ def package(target, cache, dest, app_only=False):
                     raise SystemExit("Use a new output folder for an unpacked app.")
                 application.rename(result)
             else:
-                (application.parent / "Applications").symlink_to("/Applications", target_is_directory=True)
+                (application.parent / "Applications").symlink_to(
+                    "/Applications", target_is_directory=True
+                )
                 shutil.copy2(ROOT / "LICENSE.txt", application.parent / "LICENSE.txt")
                 shutil.copy2(ROOT / "NOTICE.md", application.parent / "NOTICE.md")
                 result = dest / f"SunDFT-Workbench-{VERSION}-macOS-arm64.dmg"
                 image = staging / "release.dmg"
-                run("hdiutil", "create", "-quiet", "-volname", PRODUCT, "-fs", "HFS+", "-format", "UDZO", "-srcfolder", application.parent, image)
+                run(
+                    "hdiutil",
+                    "create",
+                    "-quiet",
+                    "-volname",
+                    PRODUCT,
+                    "-fs",
+                    "HFS+",
+                    "-format",
+                    "UDZO",
+                    "-srcfolder",
+                    application.parent,
+                    image,
+                )
                 run("hdiutil", "verify", "-quiet", image)
                 os.replace(image, result)
         else:
@@ -115,6 +148,7 @@ def package(target, cache, dest, app_only=False):
             os.replace(zipped, result)
         print(result)
 
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", choices=HASHES)
@@ -123,4 +157,3 @@ if __name__ == "__main__":
     parser.add_argument("--app-only", action="store_true")
     args = parser.parse_args()
     package(args.target, args.cache.resolve(), args.out.resolve(), args.app_only)
-

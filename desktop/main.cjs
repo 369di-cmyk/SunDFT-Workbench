@@ -7,8 +7,7 @@ const {
   ipcMain,
 } = require("electron");
 const path = require("node:path"),
-  fs = require("node:fs/promises"),
-  os = require("node:os");
+  fs = require("node:fs/promises");
 const root = path.join(__dirname, "..", "app");
 if (process.env.SUNDFT_TEST_PROFILE)
   app.setPath("userData", path.resolve(process.env.SUNDFT_TEST_PROFILE));
@@ -54,6 +53,9 @@ function windowFor() {
   w.loadFile(path.join(root, "index.html"));
   return w;
 }
+ipcMain.handle("cluster-helper", () =>
+  fs.readFile(path.join(__dirname, "..", "scripts", "slurm_job.py"), "utf8"),
+);
 ipcMain.handle("save", async (event, name, data) => {
   if (
     !/^[\p{L}\p{N} _().-]{1,160}$/u.test(name) ||

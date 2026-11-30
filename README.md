@@ -2,7 +2,7 @@
 
 **电化学计算工作站** · VASP 工作区
 
-**2.1.4-workbench.4 · 本机预览 · 非官方修改版**
+**2.1.4-workbench.4 · Apple Silicon · macOS 公开预览 · 非官方修改版**
 
 在 Ester Studio 左侧选择 **电化学计算工作站**，即可进入 **VASP 工作区**。在这里准备计算输入和分析输出，结构编辑使用同一主窗口内的建模和高级建模模块。
 
@@ -10,7 +10,11 @@ Ester Studio 原作者为 **Zixuan Zhang（Ahey1）**。**SUNDI（369di-cmyk）*
 
 ## 在 Mac 上打开
 
-打开本机预览安装包，将 **Ester Studio for macOS.app** 拖入「应用程序」。也可以直接从磁盘映像打开预览。包适用于 Apple Silicon，采用本地临时签名。首次进入请阅读原作者许可并确认计算资源。已有的 .es 工程可从「File → 打开项目」继续使用。[Mac 安装与科学环境](README-MACOS.md)
+1. 在版本页下载 Apple Silicon 的 DMG。需要自行构建时，请下载同页文件名以 `-source.zip` 结尾的完整源码包，内含配套的上游第三方材料。[版本说明与全部附件](https://github.com/369di-cmyk/SunDFT-Workbench/releases/tag/v2.1.4-workbench.4) · [下载 Mac 安装包](https://github.com/369di-cmyk/SunDFT-Workbench/releases/download/v2.1.4-workbench.4/Ester-Studio-Electrochem-2.1.4-workbench.4-macOS-arm64.dmg) · [下载完整源码](https://github.com/369di-cmyk/SunDFT-Workbench/releases/download/v2.1.4-workbench.4/Ester-Studio-Electrochem-2.1.4-workbench.4-source.zip)
+2. 打开 DMG，将 **Ester Studio for macOS.app** 拖入「应用程序」。本版使用本地临时签名，尚未取得 Apple 公证。若系统要求确认，请先用 `shasum -a 256` 核对所下载文件，再按 Mac 安装说明打开。[SHA-256 校验清单](https://github.com/369di-cmyk/SunDFT-Workbench/releases/download/v2.1.4-workbench.4/SHA256SUMS.txt) · [Mac 安装与科学环境](README-MACOS.md)
+3. 首次启动请阅读原作者许可并确认计算资源。已有的 `.es` 工程可从「File → 打开项目」继续使用。此前独立工作台保存的 `.sundft.json` 可从电化学计算工作站导入。
+
+![Ester Studio 中的电化学计算工作站，显示 VASP 工作区和当前结构的输入准备情况](https://github.com/369di-cmyk/SunDFT-Workbench/releases/download/v2.1.4-workbench.4/workbench-overview.png)
 
 ## 从结构到计算输入
 
@@ -25,6 +29,8 @@ Ester Studio 原作者为 **Zixuan Zhang（Ahey1）**。**SUNDI（369di-cmyk）*
 
 ## 对应源码与复测
 
-本机对应源码附件为 **Ester-Studio-Electrochem-2.1.4-workbench.4-source.zip**。源码含完整 Ester Studio 产品树、原有科学模块、电化学计算工作站、依赖锁、两类打包脚本及上游第三方源码材料。Mac 科学环境按锁文件另行安装。Windows 构建脚本从 SHA-256 固定的官方 Windows 发行包组装预览版本。[构建说明](BUILDING-MACOS.md) · [分项验收与边界](TESTING.md) · [原 Mac 功能验收](MACOS-TESTING.md) · [Slurm 助手](CLUSTER.md)
+本次发行对应的完整源码附件为 **Ester-Studio-Electrochem-2.1.4-workbench.4-source.zip**。源码含完整 Ester Studio 产品树、原有科学模块、电化学计算工作站、依赖锁、两类打包脚本及上游第三方源码材料。Mac 科学环境按锁文件另行安装。Windows 构建脚本从 SHA-256 固定的官方 Windows 发行包组装预览版本。[构建说明](BUILDING-MACOS.md) · [分项验收与边界](TESTING.md) · [原 Mac 功能验收](MACOS-TESTING.md) · [Slurm 助手](CLUSTER.md)
+
+在 Apple M6、macOS 27.2.1 上，43 项科学内核回归全部通过。使用打包后的应用将 6 原子的 RuO₂ 扩成 12 原子、把已有薄层的总真空间距调为 15 Å，并将底层 6 个原子设为仅沿 c 移动。重新打开工程后核对了结构和保留的 540 eV 截断能。真实授权 VASP 求解、生产 Slurm 集群提交和 Intel Mac 仍待验证。[逐项验收、已知限制与测试方法](TESTING.md)
 
 安装、界面、输入文件与兼容性问题请发给本修改版维护者 SUNDI，附软件版本、操作系统与可分享的复现步骤。项目保留了上游稳定版检查流程。[反馈给 SUNDI](https://github.com/369di-cmyk/SunDFT-Workbench/issues)

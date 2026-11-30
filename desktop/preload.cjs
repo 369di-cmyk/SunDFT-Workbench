@@ -293,6 +293,7 @@ if (typeof location === 'undefined' || location.href !== 'about:blank') contextB
   cancelWorkerResources: id => invoke('sciyue:cancel-worker-resources', id),
   releaseWorkerResources: id => invoke('sciyue:release-worker-resources', id),
   reportPreparedTrajectoryMemory: bytes => invoke('sciyue:report-prepared-trajectory-memory', bytes),
+  openSunDftReference: url => invoke('sciyue:sundft-reference', url),
   beginBinaryExport: request => invoke('sciyue:begin-binary-export', request),
   appendBinaryExport: (token, bytes) => invoke('sciyue:append-binary-export', token, bytes),
   commitBinaryExport: token => invoke('sciyue:commit-binary-export', token),

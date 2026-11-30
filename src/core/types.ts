@@ -23,6 +23,8 @@ export interface TwoDStereoSource {
 export interface Atom {
   id?: string;
   sourceIndex?: number;
+  /** VASP Selective dynamics along the three direct lattice axes. */
+  vaspSelectiveDynamics?: [boolean, boolean, boolean];
   formalCharge?: number;
   element: string;
   x: number;

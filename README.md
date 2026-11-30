@@ -1,32 +1,30 @@
-# Ester Studio for macOS
+# Ester Studio
 
-**2.1.4-macos.1 · Apple Silicon · 非官方修改版**
+**电化学计算工作站** · VASP 工作区
 
-Ester Studio 是 **Zixuan Zhang（Ahey1）** 开发的计算化学桌面软件。**SUNDI（@369di-cmyk）** 负责本 macOS 移植、Mac 版测试与问题反馈。底层建模软件与科学工作流来自 Ester Studio 2.1.4。[原作者与官方发行](https://github.com/Ahey1/Ester-Studio/releases/tag/v2.1.4) · [Mac 版源码](https://github.com/369di-cmyk/Ester-Studio-macOS/tree/v2.1.4-macos.1)
+**2.1.4-workbench.4 · 本机预览 · 非官方修改版**
 
-## 安装
+在 Ester Studio 左侧选择 **电化学计算工作站**，即可进入 **VASP 工作区**。在这里准备计算输入和分析输出，结构编辑使用同一主窗口内的建模和高级建模模块。
 
-1. 下载 `Ester-Studio-2.1.4-macos.1-arm64.dmg`。同版本的 `SHA256SUMS.txt` 提供安装包及完整源码包的 SHA-256。
-2. 打开磁盘映像，把 **Ester Studio for macOS.app** 拖入「应用程序」，再从「应用程序」打开。应用采用本地临时签名，尚未取得 Apple Developer ID 签名和公证。若系统提示无法验证开发者，请先核对文件摘要和来源，再到「系统设置 → 隐私与安全性」确认打开。
-3. 要使用 RDKit、xTB 或势能面计算，从屏幕顶部 **Ester Studio for macOS → 安装或检查科学计算环境…** 安装一次。首次需要联网，下载的是锁定版本的 conda-forge 包。安装成功后重新打开应用。在本次测试中，环境、包缓存和安装器合计约 1.7 GiB。
-4. 在 **Settings → 界面 → 界面配色** 选择皮肤。本版在原有六套配色上新增 **鸢尾紫、琥珀铜、峡湾蓝**，可配合白天和夜间外观使用。
+Ester Studio 原作者为 **Zixuan Zhang（Ahey1）**。**SUNDI（369di-cmyk）** 负责 macOS 移植、新增的电化学计算工作站模块及反馈。此版基于原作者 2.1.4 和 macOS 移植 2.1.4-macos.1，沿用原作者的《Ester Studio 免费源码公开许可协议》2.1.4。商业使用须事先得到原作者书面许可。[上游版本](https://github.com/Ahey1/Ester-Studio/releases/tag/v2.1.4) · [macOS 移植基线](https://github.com/369di-cmyk/Ester-Studio-macOS/tree/v2.1.4-macos.1) · [协议全文](LICENSE.txt) · [署名与引用](NOTICE.md)
 
-用户设置与科学环境保存在 `~/Library/Application Support/Ester Studio macOS/`。工程位置由用户选择。复制或备份 `.es` 工程时请保留整个工程目录，其中包括工程索引及资源。
+## 在 Mac 上打开
 
-## 可以用来做什么
+打开本机预览安装包，将 **Ester Studio for macOS.app** 拖入「应用程序」。也可以直接从磁盘映像打开预览。包适用于 Apple Silicon，采用本地临时签名。首次进入请阅读原作者许可并确认计算资源。已有的 .es 工程可从「File → 打开项目」继续使用。[Mac 安装与科学环境](README-MACOS.md)
 
-已在 Apple M6 上验证 XYZ 导入、三维视口 PNG 导出、工程保存与重开、九套配色入口、zsh 终端、RDKit 格式转换、四种 xTB 优化、GFN2 单点与势能面、Gaussian/ORCA 输入文件生成，以及本机 ORCA 单文件运行及输出解析。每项测试的样例、通过条件、数值、可用范围和缺失功能均列入验收表。[逐项功能与测试记录](MACOS-TESTING.md)
+## 从结构到计算输入
 
-本机 ORCA 入口位于 **File → 运行本机 ORCA 输入文件…**。依次选择已获授权安装的 `orca` 主程序、内含坐标的独立 `.inp` 和输出父目录。程序为每次计算创建新目录，保存 `.out` 和 `stderr.log`。运行时保持应用打开。外部坐标、检查点和多阶段任务所需文件须按各程序要求另行组织。
+1. 在 **电化学计算工作站 → 导入文件** 读取 POSCAR、INCAR、KPOINTS 或已有计算输出。概览列出材料组成、原子数、体积、k 点网格及四个输入的准备情况。导入本地 POTCAR 时仅保存势元数据。
+2. 点击概览的 **在 Ester Studio 中建模**，进入原作者的三维视口。**高级建模 → 周期建模** 提供赋予或编辑晶胞、扩晶胞、按 Miller 指数切面和设置真空。已有薄层可直接设置总真空间距。原建模区可点选或框选冻结整个原子。「VASP 方向约束」可对选区、底层或全部原子设置沿 a、b、c 的可动方向。
+3. 切回工作站，选择 **模型与输入 → 用当前模型更新 POSCAR**。派生模型沿用 Ester Studio 的文档关系，更新几何会保留现有计算参数和 k 点设置。已映射的逐原子参数会按新原子顺序重排。如需为另一种材料准备输入，使用 **从当前模型新建计算输入**。有限分子可先在原建模区的 **赋予/编辑晶胞** 中设置周期盒和每侧留白。
+4. 在 **输入体检** 编辑或比较 INCAR，在 **工作流** 配置计算阶段、Slurm 目录或 NEB 图像，在 **结果分析** 从已有输出导出数据表和曲线。实际 VASP 求解使用自行配置的授权环境。
+5. 从主程序 **File → 保存项目** 保存整份 .es 工程。重开可恢复模型、计算输入、原文和资源参数。结果曲线需重新导入相应输出。工程文件名采用英文、数字和简单标点，项目显示名与父目录支持中文。
+6. **导出项目** 生成 .electrochem.json 便携文件。以前版本创建的 .sundft.json 和 .es 工程可继续打开。
 
-## 源码、许可与引用
+主程序的日间和夜间主题同步到工作站。窄窗口可以使用页签选择器。
 
-发行附件 `Ester-Studio-2.1.4-macos.1-source.zip` 含实际版本的产品源码、Mac 修改、依赖锁、打包和测试脚本，以及原作者随官方源码发布的第三方材料。Git 工作树中的大型上游第三方档案可按固定 SHA-256 从同一官方版本恢复。可从源码自行构建。[构建和复测](BUILDING-MACOS.md) · [第三方声明](MACOS-NOTICES.md)
+## 对应源码与复测
 
-本移植沿用 Zixuan Zhang 的《Ester Studio 免费源码公开许可协议》2.1.4。遵守协议可免费用于非商业目的。商业用途须事先取得原作者的书面许可。第三方组件各自遵循随附许可。公开研究成果请说明实际用途，引用官方版本，注明本修改版的名称、版本和来源，并按实际使用情况引用方法和外部软件。软件论文的引用条件见原协议第四条。[原版协议全文](LICENSE.txt) · [官方版本](https://github.com/Ahey1/Ester-Studio/releases/tag/v2.1.4)
+本机对应源码附件为 **Ester-Studio-Electrochem-2.1.4-workbench.4-source.zip**。源码含完整 Ester Studio 产品树、原有科学模块、电化学计算工作站、依赖锁、两类打包脚本及上游第三方源码材料。Mac 科学环境按锁文件另行安装。Windows 构建脚本从 SHA-256 固定的官方 Windows 发行包组装预览版本。[构建说明](BUILDING-MACOS.md) · [分项验收与边界](TESTING.md) · [原 Mac 功能验收](MACOS-TESTING.md) · [Slurm 助手](CLUSTER.md)
 
-## 反馈与后续更新
-
-Mac 安装、界面、计算和皮肤问题请反馈给 **SUNDI**。建议附 Mac 芯片、macOS 版本、移植版本、复现步骤及可公开分享的最小样例。应用「帮助」菜单也提供反馈入口。[向 Mac 移植维护者反馈](https://github.com/369di-cmyk/Ester-Studio-macOS/issues)
-
-本项目跟踪原作者的稳定版。仓库提供每周和手动两种上游版本检查。出现新版本后，维护者复核许可与第三方变更，合并上游源码，重新构建并完成 Mac 回归测试后发布。每个 Mac 标签固定对应的上游版本和修改源码。[上游版本记录](https://github.com/Ahey1/Ester-Studio/releases) · [本版上游记录](macos/upstream.json)
+安装、界面、输入文件与兼容性问题请发给本修改版维护者 SUNDI，附软件版本、操作系统与可分享的复现步骤。项目保留了上游稳定版检查流程。[反馈给 SUNDI](https://github.com/369di-cmyk/SunDFT-Workbench/issues)

@@ -1,3 +1,4 @@
+import { lowerSurfaceAtoms, type MovableAxes } from "../../core/modeling/vasp-constraints";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PeriodicCell, Structure, Vector3 } from "../../core/types";
 import {
@@ -43,12 +44,14 @@ export type PeriodicInspectRequest = {
 	parameters: CrystalParameters;
 };
 export type PeriodicModelingTask =
-	"cell-editor" | "supercell" | "symmetry" | "slab" | "wrap" | "finite-cluster" | "axes";
+	"cell-editor" | "supercell" | "symmetry" | "slab" | "vacuum" | "vasp-constraints" | "wrap" | "finite-cluster" | "axes";
 export const periodicModelingTasks: { id: PeriodicModelingTask; title: string }[] = [
 	{ id: "cell-editor", title: "赋予/编辑晶胞" },
 	{ id: "supercell", title: "扩晶胞" },
 	{ id: "symmetry", title: "对称性" },
 	{ id: "slab", title: "切面与真空" },
+	{ id: "vacuum", title: "调整已有薄层真空" },
+	{ id: "vasp-constraints", title: "VASP 方向约束" },
 	{ id: "finite-cluster", title: "跨胞片段整理" },
 	{ id: "axes", title: "晶胞轴重排" }
 ];
@@ -79,6 +82,12 @@ export interface PeriodicModelingDraft {
 	thickness: string;
 	thicknessMode: "angstrom" | "fractional";
 	slabVacuum: string;
+	gapAxis?: number;
+	gapSize?: string;
+	gapCentered?: boolean;
+	constraintScope?: "selected" | "bottom" | "all";
+	depth?: string;
+	movable?: MovableAxes;
 	inplane: string;
 	center: boolean;
 	position: string;
@@ -140,11 +149,21 @@ export function periodicSlabParameters(draft: PeriodicModelingDraft): CrystalPar
 }
 export function buildPeriodicModelingRequest(
 	draft: PeriodicModelingDraft,
-	structure: Structure
+	structure: Structure,
+	selectedIds: string[] = []
 ): PeriodicModelingRequest {
 	if (!structure.cell) throw new Error("周期工具需要完整晶胞，请先导入含晶胞的结构。");
 	cellInverse(structure.cell);
-	if (draft.tab === "symmetry")
+	if (draft.tab === "vacuum") {
+    return {type:"vacuum", axis:(draft.gapAxis ?? 2) as 0|1|2, vacuum:number(draft.gapSize ?? "15","总真空间距"), center:draft.gapCentered ?? true, unwrap:true};
+  }
+  if (draft.tab === "vasp-constraints") {
+    const atomIds = draft.constraintScope === "bottom" ? lowerSurfaceAtoms(structure, number(draft.depth ?? "0.5", "底层厚度")) :
+      draft.constraintScope === "all" ? structure.atoms.map(atom=>atom.id!) : selectedIds;
+    if (!atomIds.length) throw Error("请在原建模视图选择原子，或选择表面底层。");
+    return {type:"vasp-constraints", atomIds, movable:draft.movable ?? [false,false,false]};
+  }
+  if (draft.tab === "symmetry")
 		return {
 			type: "crystal",
 			operation: draft.symmetryOperation,
@@ -255,9 +274,9 @@ export default function PeriodicModelingPanel(props: PeriodicModelingPanelProps)
 	};
 	const operation = props.operation ?? chosen,
 		activeDraft = { ...draft, tab: operation ?? draft.tab },
-		key = JSON.stringify(activeDraft);
+		key = JSON.stringify([activeDraft,operation === "vasp-constraints" ? props.document.selection.atomIds : null]);
 	const preview = useStructureTransformPreview(props, key, operation === "cell-editor" ? undefined : () =>
-		buildPeriodicModelingRequest(activeDraft, structure)
+		buildPeriodicModelingRequest(activeDraft, structure, props.document.selection.atomIds)
 	);
 	const [inspection, setInspection] = useState<{ key: string; result: CrystalResult } | null>(null),
 		[inspecting, setInspecting] = useState(false);
@@ -285,7 +304,17 @@ export default function PeriodicModelingPanel(props: PeriodicModelingPanelProps)
 	} catch (cause) {
 		cellError = cause instanceof Error ? cause.message : String(cause);
 	}
-	const layer = useMemo(() => {
+	const constrainedIds = useMemo(() => {
+    if (operation !== "vasp-constraints") return [];
+    try {
+      const edit = buildPeriodicModelingRequest(activeDraft, structure, props.document.selection.atomIds);
+      return edit.type === "vasp-constraints" ? edit.atomIds : [];
+    } catch { return []; }
+  }, [operation, key, structure]);
+  useEffect(() => {
+    if (operation === "vasp-constraints" && props.previewActive !== false) props.onAtomHighlightChange?.(constrainedIds);
+  }, [operation, constrainedIds, props.previewActive]);
+  const layer = useMemo(() => {
 		if (operation !== "slab") return null;
 		try { return slabLayerGeometry(structure, draft.miller); }
 		catch { return null; /* invalid draft is reported by preparation */ }
@@ -528,7 +557,25 @@ export default function PeriodicModelingPanel(props: PeriodicModelingPanelProps)
 						</div>
 					)}
 					<fieldset disabled={props.disabled || Boolean(cellError)}>
-						{operation === "supercell" && (
+						{operation === "vacuum" && <div className="periodic-dft-controls">
+              <label>真空法向<select aria-label="真空法向" value={draft.gapAxis ?? 2} onChange={e=>set("gapAxis",Number(e.target.value))}>
+                <option value={0}>垂直 bc 面</option><option value={1}>垂直 ca 面</option><option value={2}>垂直 ab 面</option></select></label>
+              <label>目标总真空间距 / Å<NumericInput step="any" aria-label="目标总真空间距 / Å" value={draft.gapSize ?? "15"} onChange={e=>set("gapSize",e.target.value)}/></label>
+              <label className="structure-transform-check"><input type="checkbox" checked={draft.gapCentered ?? true} onChange={e=>set("gapCentered",e.target.checked)}/>薄层居中</label>
+            </div>}
+            {operation === "vasp-constraints" && <div className="periodic-dft-controls">
+              <label>作用范围<select aria-label="VASP 约束范围" value={draft.constraintScope ?? "selected"} onChange={e=>set("constraintScope",e.target.value as PeriodicModelingDraft["constraintScope"])}>
+                <option value="selected">视图选中的原子</option><option value="bottom">表面底层</option><option value="all">全部原子</option></select></label>
+              {draft.constraintScope === "bottom" && <label>从底面向内 / Å<NumericInput step="any" aria-label="底层厚度 / Å" value={draft.depth ?? "0.5"} onChange={e=>set("depth",e.target.value)}/></label>}
+              <div role="group" className="periodic-dft-axes" aria-label="允许移动的晶格方向"><span>允许移动的晶格方向</span>
+                {["a","b","c"].map((axis,i)=><label key={axis} className="structure-transform-check">
+                  <input type="checkbox" aria-label={axis+" 方向可动"} checked={draft.movable?.[i] ?? false} onChange={e=>{
+                    const flags:MovableAxes=[...(draft.movable ?? [false,false,false])]; flags[i]=e.target.checked; set("movable",flags);
+                  }}/>{axis}</label>)}
+              </div><p role="status">{constrainedIds.length} 个原子 · Selective dynamics {(draft.movable ?? [false,false,false]).map(v=>v?"T":"F").join(" ")}</p>
+              {draft.constraintScope === "bottom" && <p className="structure-transform-muted">沿 ab 面法向，从最大周期空隙后的第一层起计算。</p>}
+            </div>}
+            {operation === "supercell" && (
 							<>
 								<div className="structure-transform-row">
 									{fields("repeat", "复制倍数", ["a", "b", "c"])}

@@ -102,7 +102,7 @@ function prepareWritableDirectory(fs, directory, retries) {
   }
 }
 function createPortableProfile({ app, fs = nativeFS, executable, version, revision = '', root: trustedRoot, layout, runId = randomUUID() }) {
-  if (!app || typeof app.setPath !== 'function' || typeof executable !== 'string' || !path.isAbsolute(executable) || !/^\d+\.\d+\.\d+(?:-(?:dev|macos)\.[1-9]\d*)?$/.test(version) || (revision && !/^r(?:[2-9]|[1-9]\d+)$/.test(revision)) || !/^[A-Za-z0-9_-]{1,80}$/.test(runId)) throw new Error('Invalid host portable identity');
+  if (!app || typeof app.setPath !== 'function' || typeof executable !== 'string' || !path.isAbsolute(executable) || !/^\d+\.\d+\.\d+(?:-(?:dev|macos|sundft|workbench)\.[1-9]\d*)?$/.test(version) || (revision && !/^r(?:[2-9]|[1-9]\d+)$/.test(revision)) || !/^[A-Za-z0-9_-]{1,80}$/.test(runId)) throw new Error('Invalid host portable identity');
   const root = path.resolve(trustedRoot ?? path.dirname(executable)), tag = 'v' + version + (revision ? '-' + revision : '');
   try {
     if (layout) {

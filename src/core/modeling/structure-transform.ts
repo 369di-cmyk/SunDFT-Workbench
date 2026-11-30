@@ -1,9 +1,11 @@
+import type { MovableAxes } from './vasp-constraints';
 import type { Atom, PeriodicCell, Structure, Vector3 } from '../types';
 import type { ModelDocument, StructureTransformCandidate } from './contracts';
 import { builderPosition, builderRotate, builderUnit, builderVector } from '../builder-geometry';
 import { cartesianToFractional, cellInverse, fractionalToCartesian, canonicalPeriodicBond } from '../periodic';
 import { reindexStructureAtoms } from './graph-reindex';
-import { subsetStructure } from './graph';
+import { periodicSlabLayers } from "./vasp-constraints";
+import { getFrozenAtomIds, subsetStructure } from './graph';
 import { unwrapFinitePeriodicFragments } from './periodic-modeling';
 import weights from '../../data/atomic-weights.json';
 
@@ -25,8 +27,9 @@ export type StructureTransformEdit =
   | { type: 'finite-cluster'; keepCell?: boolean }
   | { type: 'cell'; cell: PeriodicCell; keep: 'cartesian' | 'fractional' }
   | { type: 'axes'; order: [0 | 1 | 2, 0 | 1 | 2, 0 | 1 | 2]; signs?: Vector3 }
+  | { type: 'vasp-constraints'; atomIds: string[]; movable: MovableAxes }
   | { type: 'supercell'; repeat: Vector3 }
-  | { type: 'vacuum'; axis: 0 | 1 | 2; vacuum: number; center: boolean };
+  | { type: 'vacuum'; axis: 0 | 1 | 2; vacuum: number; center: boolean; unwrap?: boolean };
 
 const { add, sub, scale, dot, cross } = builderVector;
 const IDENTITY: Matrix3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
@@ -77,6 +80,12 @@ function transformAtoms(structure: Structure, ids: Set<string>, fn: (point: Vect
   structure.atoms = structure.atoms.map(atom => { if (!ids.has(atom.id!)) return atom; const p = fn(builderPosition(atom)); checkVector(p); return { ...atom, x: p[0], y: p[1], z: p[2] }; });
 }
 
+function applyAtomImages(structure: Structure, shifts: Map<string,Vector3>) {
+    const cell = structure.cell!;
+    structure.atoms = structure.atoms.map(atom => { const p = add(builderPosition(atom), fractionalToCartesian(cell, shifts.get(atom.id!)!, false)); return { ...atom, x: p[0], y: p[1], z: p[2] }; });
+    structure.bonds = structure.bonds?.map(bond => ({ ...bond, image: (bond.image ?? [0, 0, 0]).map((value, axis) => value + shifts.get(structure.atoms[bond.a].id!)![axis] - shifts.get(structure.atoms[bond.b].id!)![axis]) as Vector3 }));
+}
+
 /** Build a complete preview from one immutable Store snapshot. No mutations,
  * runtime work, guessed bonds, freeze changes or implicit Store transactions. */
 export function prepareStructureTransform(document: ModelDocument, edit: StructureTransformEdit): StructureTransformCandidate {
@@ -114,18 +123,31 @@ export function prepareStructureTransform(document: ModelDocument, edit: Structu
     const byId = new Map<string | undefined, Atom>();
     for (const atom of structure.atoms) if (!byId.has(atom.id)) byId.set(atom.id, atom);
     mapping = mapping.map(entry => { const atom = byId.get(entry.atomId)!, f = cartesianToFractional(cell, builderPosition(atom)); return { ...entry, image: f.map((value, axis) => cell.pbc[axis] ? -Math.floor(value) || 0 : 0) as Vector3 }; });
-    const shifts = new Map(mapping.map(entry => [entry.atomId, entry.image]));
-    structure.atoms = structure.atoms.map(atom => { const p = add(builderPosition(atom), fractionalToCartesian(cell, shifts.get(atom.id!)!, false)); return { ...atom, x: p[0], y: p[1], z: p[2] }; });
-    structure.bonds = structure.bonds?.map(bond => ({ ...bond, image: (bond.image ?? [0, 0, 0]).map((value, axis) => value + shifts.get(structure.atoms[bond.a].id!)![axis] - shifts.get(structure.atoms[bond.b].id!)![axis]) as Vector3 }));
+    applyAtomImages(structure, new Map(mapping.map(entry => [entry.atomId, entry.image])));
   } else if (edit.type === 'finite-cluster') {
     const unwrapped = unwrapFinitePeriodicFragments(structure); structure = unwrapped.structure;
     mapping = mapping.map(entry => ({ ...entry, image: unwrapped.images[entry.atomId] }));
     if (!edit.keepCell) delete structure.cell;
+  } else if (edit.type === 'vasp-constraints') {
+    if (!structure.cell || !Array.isArray(edit.movable) || edit.movable.length !== 3 || edit.movable.some(value => typeof value !== 'boolean')) throw Error('VASP 方向约束需要完整晶胞和三个逻辑标记。');
+    const ids = selected(structure, edit.atomIds);
+    if (edit.movable.some(Boolean) && getFrozenAtomIds(document).some(id => ids.has(id))) throw Error('选中原子含整原子冻结。请先在建模区解冻，再设置可动方向。');
+    for (const atom of structure.atoms) if (ids.has(atom.id!)) atom.vaspSelectiveDynamics = [...edit.movable];
   } else if (edit.type === 'vacuum') {
     if (!structure.cell || ![0, 1, 2].includes(edit.axis) || !Number.isFinite(edit.vacuum) || edit.vacuum < 0 || typeof edit.center !== 'boolean') throw new Error('真空需要完整晶胞、轴与非负有限厚度。');
     const cell = structure.cell, other = [0, 1, 2].filter(axis => axis !== edit.axis), normal0 = builderUnit(cross(cell.vectors[other[0]], cell.vectors[other[1]]));
     const normal = dot(normal0, cell.vectors[edit.axis]) < 0 ? scale(normal0, -1) : normal0;
     if (!structure.atoms.length) throw new Error('真空操作需要原子。');
+    if (edit.unwrap && cell.pbc[edit.axis]) {
+      const { levels } = periodicSlabLayers(structure, edit.axis);
+      const shifts = new Map(levels.map(({ id, image }) => {
+        const shift: Vector3 = [0, 0, 0];
+        shift[edit.axis] = image;
+        return [id, shift] as const;
+      }));
+      mapping = mapping.map(entry => ({ ...entry, image: shifts.get(entry.atomId)! }));
+      applyAtomImages(structure, shifts);
+    }
     const projections = structure.atoms.map(atom => dot(sub(builderPosition(atom), cell.origin ?? [0, 0, 0]), normal)), low = Math.min(...projections), high = Math.max(...projections), height = high - low + edit.vacuum;
     if (height < 1e-8) throw new Error('目标晶胞法向高度不能为零。');
     cell.vectors[edit.axis] = add(cell.vectors[edit.axis], scale(normal, height - dot(cell.vectors[edit.axis], normal)));

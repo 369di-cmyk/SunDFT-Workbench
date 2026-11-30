@@ -3,7 +3,7 @@ import type { ClipboardPayload, ChemistryRequest, ModelCommand, ModelCoordinate,
 import type { BuilderAssignments } from '../core/builder-draft';
 import type { DynamicsCommand, DynamicsRequest } from './dynamics/contracts';
 
-export type WorkspaceModule = 'modeling' | 'advanced-modeling' | 'input' | 'advanced' | 'analysis' | 'plot';
+export type WorkspaceModule = 'modeling' | 'advanced-modeling' | 'input' | 'advanced' | 'analysis' | 'sundft' | 'plot';
 /** Shared views route history to the workspace owner, including derived tabs. */
 export interface WorkspaceHistoryOwner {
   undo(documentId?:string):boolean;

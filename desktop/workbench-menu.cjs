@@ -58,10 +58,11 @@ function installWorkbenchMenu({ Menu, MenuItem, BrowserWindow, windows, developm
   if (process.platform === 'darwin') {
     const { app, shell, dialog } = require('electron');
     const metadata = require('../package.json');
+    const { name, subtitle } = metadata.electrochemModule;
     app.setAboutPanelOptions({
       applicationName: metadata.productName, applicationVersion: metadata.displayVersion,
       copyright: 'Copyright © 2026 Zixuan Zhang',
-      credits: '非官方修改版 · macOS 移植维护 ' + metadata.macPort.maintainer + '\n上游源码 ' + metadata.macPort.upstream + '\n本版源码 ' + metadata.macPort.source + '/tree/' + metadata.macPort.tag,
+      credits: `非官方修改版 · ${name}（${subtitle}）\nmacOS 移植与模块维护 ${metadata.macPort.maintainer}\n上游源码 ${metadata.macPort.upstream}\n本版源码 ${metadata.macPort.sourceArchive}`,
     });
     const fileMenu = template[0].submenu;
     fileMenu.append(new MenuItem({ label: '运行本机 ORCA 输入文件…', click: (_item, window) => {
@@ -85,9 +86,10 @@ function installWorkbenchMenu({ Menu, MenuItem, BrowserWindow, windows, developm
     };
     template.push({ role: 'windowMenu' }, { label: '帮助', submenu: [
       { label: 'Mac 版安装说明', click: () => openLocalGuide('README-MACOS.md') },
+      { label: name + '使用说明', click: () => openLocalGuide('README.md') },
       { label: '查看已测与未移植功能', click: () => openLocalGuide('MACOS-TESTING.md') },
-      { label: 'Mac 版对应源码', click: () => shell.openExternal(metadata.macPort.source + '/tree/' + metadata.macPort.tag) },
-      { label: '向 Mac 版维护者反馈问题', click: () => shell.openExternal(metadata.macPort.source + '/issues') },
+      { label: '本机预览对应源码说明', click: () => dialog.showMessageBox({type:'info', message:`Ester Studio · ${name}（${subtitle}）对应源码`, detail:'本机预览附带完整源码包 ' + metadata.macPort.sourceArchive + '。解压后可查看 README.md 和构建脚本。'}) },
+      { label: '向修改版维护者 SUNDI 反馈', click: () => shell.openExternal(metadata.macPort.source + '/issues') },
       { label: 'Zixuan Zhang 的上游版本', click: () => shell.openExternal(metadata.macPort.upstream) },
     ]});
   }

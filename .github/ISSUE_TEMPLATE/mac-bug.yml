@@ -1,0 +1,25 @@
+name: Mac 版问题
+description: 向 SUNDI 反馈 macOS 移植的问题
+title: "[macOS] "
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Mac 移植版本
+      placeholder: 2.1.4-macos.1
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: 芯片和 macOS 版本
+      placeholder: 例如 Apple M6、macOS 27.2.1
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: 怎样复现，预期结果和实际结果是什么？
+      description: 可附能公开分享的最小样例、报错或截图。
+    validations:
+      required: true

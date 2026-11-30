@@ -1,0 +1,26 @@
+name: Check upstream Ester Studio release
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 2 * * 1'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Compare the published upstream tag with this port
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/macos/upstream.json" > "$RUNNER_TEMP/ester-upstream.json"
+          baseline=$(jq -r .tag "$RUNNER_TEMP/ester-upstream.json")
+          upstream=$(jq -r .repository "$RUNNER_TEMP/ester-upstream.json")
+          latest=$(gh api "repos/$upstream/releases/latest" --jq '.tag_name')
+          printf 'Port baseline: %s\n\nLatest upstream release: %s\n' "$baseline" "$latest" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$baseline" != "$latest" ]]; then
+            echo "::warning::A different upstream release is available. Review its license, source and Mac tests."
+            exit 1
+          fi

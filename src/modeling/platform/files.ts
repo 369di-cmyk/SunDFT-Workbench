@@ -1,3 +1,4 @@
+import { getFrozenAtomIds } from '../../core/modeling/graph';
 import type { BuilderAssignments } from '../../core/builder-draft';
 import { builderMaterialSignature, integrateBuilderResult } from '../../core/builder-integration';
 import { buildGaussian } from '../../core/gaussian';
@@ -557,7 +558,12 @@ export async function exportModel(document: ModelDocument, format: ModelFormat, 
     if (s.periodicSource) losses.push('此格式不写入来源的部分平移矢量；原子坐标按当前模型保留。');
   }
   if (gaussian) return { text: gaussianStructureExport(s), losses };
-  if (format === 'xyz' || format === 'extxyz' || format === 'cif' || format === 'poscar') return { text: exportStructure(s, format, withCell), losses };
+  if (format === 'poscar') {
+    const fixed=new Set(getFrozenAtomIds(document));
+    const atoms=s.atoms.map(atom=>fixed.has(atom.id!)?{...atom,vaspSelectiveDynamics:[false,false,false] as [boolean,boolean,boolean]}:atom);
+    return {text:exportStructure({...s,atoms},format,withCell),losses};
+  }
+  if (format === 'xyz' || format === 'extxyz' || format === 'cif') return { text: exportStructure(s, format, withCell), losses };
 
   validateGeometryAtoms(s.atoms);
   const defaultAtomId = (i: number) => `atom_${i + 1}`;

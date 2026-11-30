@@ -632,7 +632,7 @@ export function createWorkspaceRegistry() {
     assertProjectRestoreIdle();
     const preparedAgainst=mutationVersion;
     if(saved?.schema!=='sciyue-workspace-project'||saved.version!==1)throw new Error('项目工作区格式或版本无效。');
-    const data=saved,validModules=new Set<WorkspaceModule>(['modeling','advanced-modeling','input','advanced','analysis','plot']);
+    const data=saved,validModules=new Set<WorkspaceModule>(['modeling','advanced-modeling','input','advanced','analysis','sundft','plot']);
     const integer=(value:number)=>Number.isSafeInteger(value)&&value>=0;
     if(!validModules.has(data.module)||![data.activationEpoch,data.inputActivationEpoch,data.taskSerial].every(integer)||![data.documents,data.detachedDocuments,data.views,data.documentInputTasks,data.creations,data.creationRedo,data.linkedGroups].every(Array.isArray))throw new Error('项目工作区索引无效。');
     const prepared=new Map<string,WorkspaceDocumentEntry>(),preparedViews=new Map<string,WorkspaceViewEntry>(),preparedRefs=new Map<string,WorkspaceProjectAttachments>();

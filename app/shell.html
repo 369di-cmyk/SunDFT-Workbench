@@ -1,0 +1,72 @@
+<section
+  class="sun-shell"
+  aria-labelledby="module-name"
+  aria-describedby="module-subtitle"
+>
+  <header class="commandbar">
+    <div class="signature">
+      <span class="app-mark" aria-hidden="true"
+        ><svg class="icon"><use href="#sun-atom" /></svg></span
+      ><strong id="module-name"></strong
+      ><span id="module-subtitle" class="product-role"></span>
+    </div>
+    <div class="header-actions">
+      <button
+        id="undo"
+        class="icon-button history"
+        aria-label="撤销"
+        title="撤销"
+      >
+        <svg class="icon"><use href="#sun-undo" /></svg>
+      </button>
+      <button
+        id="redo"
+        class="icon-button history"
+        aria-label="重做"
+        title="重做"
+      >
+        <svg class="icon"><use href="#sun-redo" /></svg>
+      </button>
+      <details id="model-menu" class="menu">
+        <summary>
+          <svg class="icon"><use href="#sun-exchange" /></svg
+          ><span>模型与输入</span>
+        </summary>
+        <div class="popover exchange-menu">
+          <strong id="ester-model"></strong>
+          <button id="to-ester">在高级建模中打开 POSCAR</button>
+          <button id="from-ester">用当前模型更新 POSCAR</button>
+          <button id="new-from-ester">从当前模型新建计算输入</button>
+          <button id="current-ester" hidden>在高级建模中赋予晶胞</button>
+        </div>
+      </details>
+      <details id="settings-menu" class="menu">
+        <summary class="icon-button" aria-label="模块设置" title="模块设置">
+          <svg class="icon"><use href="#sun-settings" /></svg>
+        </summary>
+        <div class="popover">
+          <label for="theme">模块配色</label>
+          <select id="theme">
+            <option value="studio">跟随主程序</option>
+            <option value="sage">青瓷</option>
+            <option value="blue">海蓝</option>
+            <option value="plum">暮紫</option>
+          </select>
+          <button id="about">
+            <svg class="icon"><use href="#sun-info" /></svg>关于与引用
+          </button>
+        </div>
+      </details>
+      <button id="import" class="primary">
+        <svg class="icon"><use href="#sun-folder" /></svg>导入文件
+      </button>
+    </div>
+  </header>
+  <nav id="nav" aria-label="模块功能"></nav>
+  <label class="compact-nav" for="page-select"
+    >功能<select id="page-select"></select
+  ></label>
+  <main><div id="content"></div></main>
+  <input hidden type="file" id="files" multiple />
+  <div role="status" id="toast" aria-live="polite"></div>
+</section>

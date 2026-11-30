@@ -114,8 +114,9 @@ export function exportStructure(s:Structure,format:'xyz'|'extxyz'|'cif'|'poscar'
     if(!cell)throw new Error('POSCAR必须保留真实晶胞；无晶胞或关闭晶胞时请导出XYZ/CIF。');
     // Consecutive groups preserve atom order, even when one element occurs in multiple blocks.
     const species:string[]=[],counts:number[]=[];s.atoms.forEach(a=>{if(species.at(-1)===a.element)counts[counts.length-1]++;else{species.push(a.element);counts.push(1);}});
-    const lines=[name,'1',...cell.vectors.map(v=>v.map(f).join(' ')),species.join(' '),counts.join(' '),'Cartesian'];
-    s.atoms.forEach((a,i)=>lines.push(`${[a.x,a.y,a.z].map(f).join(' ')} id=${encodeURIComponent(a.id??`${s.id}:atom:${i+1}`)}`));
+    const selective=s.atoms.some(atom=>atom.vaspSelectiveDynamics);
+    const lines=[name,'1',...cell.vectors.map(v=>v.map(f).join(' ')),species.join(' '),counts.join(' '),...(selective?['Selective dynamics']:[]),'Cartesian'];
+    s.atoms.forEach((a,i)=>lines.push(`${[a.x,a.y,a.z].map(f).join(' ')}${selective?' '+(a.vaspSelectiveDynamics??[true,true,true]).map(axis=>axis?'T':'F').join(' '):''} id=${encodeURIComponent(a.id??`${s.id}:atom:${i+1}`)}`));
     lines.push(`# builder_metadata ${JSON.stringify({origin:cell.origin,pbc:cell.pbc,sourceIndices:s.atoms.map((a,i)=>a.sourceIndex??i+1),...(periodicMetadata?{periodicMetadata}:{})})}`);
     return lines.join('\n')+'\n';
   }

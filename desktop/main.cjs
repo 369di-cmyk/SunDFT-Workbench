@@ -561,7 +561,7 @@ const binaryExports = createBinaryExportStore({
   async chooseDestination(owner,request) {
     const window=ownerWindow(owner);
     if(isolatedIO){const config=await readTestDialogConfig();return config.savePath?{path:await testPath(config.savePath,false),overwriteConfirmed:config.confirmOverwrite===true}:null;}
-    const choice=await dialog.showSaveDialog(window,{title:'导出文件',defaultPath:portableExportPath(request.name),filters:[{name:request.extension.toUpperCase(),extensions:[request.extension]}],properties:['showOverwriteConfirmation']});
+    const choice=await dialog.showSaveDialog(window,{title:'导出文件',defaultPath:portableExportPath(request.name),filters:path.extname(request.name)?[{name:request.extension.toUpperCase(),extensions:[request.extension]}]:[],properties:['showOverwriteConfirmation']});
     return choice.canceled||!choice.filePath?null:{path:choice.filePath,overwriteConfirmed:true};
   },
 });
@@ -1669,6 +1669,18 @@ handle('choose-gxtb-backend',async window=>{
   return broadcastGxtbBackend(await gxtbBackend.select(choice.filePaths[0]));
 });
 handle('detect-gxtb-backend',async window=>{assertMultiwfnSettingsOwner(window.webContents.id);return broadcastGxtbBackend(await gxtbBackend.detect());});
+handle('sundft-reference',async (_window, raw)=>{
+  if(raw==='ester-guide:cluster'){
+    const error=await shell.openPath(path.join(appPath,'CLUSTER.md'));
+    if(error)throw new Error(error);
+    return;
+  }
+  const url=new URL(raw);
+  const allowed=url.protocol==='https:'&&!url.username&&!url.password&&!url.port&&(
+    (['vasp.at','www.vasp.at'].includes(url.hostname)&&url.pathname.startsWith('/wiki/'))||
+    (url.hostname==='github.com'&&/^\/(Ahey1\/Ester-Studio|369di-cmyk\/SunDFT-Workbench)(\/|$)/.test(url.pathname)));
+  assert(allowed,'未知资料地址');await shell.openExternal(url.href);
+});
 handle('open-gxtb-download',async window=>{assertMultiwfnSettingsOwner(window.webContents.id);await shell.openExternal(GXTB_DOWNLOAD_URL);return {opened:true};});
 handle('orbital-backend-info', async () => publicMultiwfnBackend(await orbitalBackend.info()));
 handle('choose-orbital-backend', async (window, request) => {

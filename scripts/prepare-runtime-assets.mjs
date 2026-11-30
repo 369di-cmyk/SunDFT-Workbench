@@ -8,3 +8,6 @@ await import('./prepare-workbench-preferences.mjs');
 await import('./prepare-structure-provenance.mjs');
 await import('./prepare-conformer-batch-runtime.mjs');
 await import('./prepare-task-system.mjs');
+
+await import('./prepare-sundft-geometry.mjs');
+await import('./prepare-sundft-icons.mjs');

@@ -1,3 +1,4 @@
+import { transformMovableAxes, type MovableAxes } from './vasp-constraints';
 import type { BuilderAssignments } from '../builder-draft';
 import { createBuilderDraft } from '../builder-draft';
 import { builderCoordinateValue, builderVector } from '../builder-geometry';
@@ -47,6 +48,15 @@ export function mapStructureTransformDocument(document: ModelDocument, candidate
   const basis = candidate.latticeImageBasis ?? identity();
   if (basis.length !== 3 || basis.some(row => !vector(row))) throw new Error('晶格镜像变换必须为有限3×3矩阵。');
   if (structure.cell) cellInverse(structure.cell);
+  if (candidate.operation !== 'vasp-constraints') {
+    for (const entry of candidate.atomMapping) {
+      const flags = sources(entry).map(id => sourceAtoms.get(id)!.vaspSelectiveDynamics);
+      if (!flags.some(Boolean)) continue;
+      const masks = flags.map(mask => transformMovableAxes(mask ?? [true,true,true] as MovableAxes, basis));
+      if (masks.some(mask => !equal(mask, masks[0]))) throw Error('合并的原子具有不同的 VASP 方向约束。请先核对约束。');
+      targetAtoms.get(entry.atomId)!.vaspSelectiveDynamics = masks[0];
+    }
+  }
   // Validate the candidate graph/cell before mapping any metadata. Use a local
   // draft only; creation cannot infer a periodic graph or mutate a Store.
   // The candidate owns geometry/graph; source-owned contact and 2D metadata
@@ -190,7 +200,7 @@ export function mapStructureTransformDocument(document: ModelDocument, candidate
   next.attachmentPorts = (document.attachmentPorts ?? []).flatMap(port => (bySource.get(port.hostAtomId) ?? []).map((entry, index) => {
     const hasDirection = candidate.directionTransforms?.[entry.atomId] !== undefined;
     const unchangedFrame = equal(original.cell, structure.cell) && ['x','y','z'].every(axis => sourceAtoms.get(entry.sourceAtomId)![axis as 'x'|'y'|'z'] === targetAtoms.get(entry.atomId)![axis as 'x'|'y'|'z']);
-    const translationOnly = ['translate','center','supercell','crop','reorder','wrap','finite-cluster','axes','vacuum','cell','p1'].includes(candidate.operation);
+    const translationOnly = ['translate','center','supercell','crop','reorder','wrap','finite-cluster','axes','vacuum','cell','p1','vasp-constraints'].includes(candidate.operation);
     if(!hasDirection&&!translationOnly&&!unchangedFrame)throw new Error('原生候选未提供待接端口的明确方向变换，不能静默保留旧方向。');
     const matrix = candidate.directionTransforms?.[entry.atomId] ?? identity();
     if (matrix.length !== 3 || matrix.some(row => !vector(row))) throw new Error('待接端口方向变换无效。');

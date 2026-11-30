@@ -178,3 +178,5 @@
 .sciyue-workspace-v18[data-shared-models=true] .workspace-analysis-panel>.postprocess-sidebar { border-inline-end:0; }
 /* A single shared canvas has no parallel green edge beside the primary gutter. */
 .sciyue-workspace-v18[data-shared-models=true] .workspace-document-surfaces .model-document-deck[data-mode=single] :is(.model-stage,.model-viewport) { border-inline-color:transparent; }
+
+.workspace-module-rail .workspace-dft-label { white-space: pre; line-height: 1.25; font-size: 10px; }

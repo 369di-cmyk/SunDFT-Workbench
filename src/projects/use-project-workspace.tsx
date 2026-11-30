@@ -172,8 +172,9 @@ export function useProjectWorkspace(p:ProjectWorkspacePorts){
     <InputSettingsLayout><InputSettingsStack>
       <p>完整项目文件：{nameChoice.name||'project'}.es</p>
       <InputSettingsRow>
-        <InputSettingsField label="项目名称" controlWidth="text">
-          <input autoFocus value={nameChoice.name} onChange={event=>setNameChoice(previous=>previous?{...previous,name:event.target.value}:previous)}/>
+        <InputSettingsField label="项目名称" controlWidth="text" caption={!validName&&
+          <span id="project-name-rule" role="status">工程文件名限 1–80 位，以英文字母或数字开头，可含点、下划线和连字符。请避开系统保留名及结尾的点。例如 Electrochem-01。</span>}>
+          <input autoFocus value={nameChoice.name} aria-invalid={nameChoice.name.length>0&&!validName} aria-describedby={validName?undefined:'project-name-rule'} onChange={event=>setNameChoice(previous=>previous?{...previous,name:event.target.value}:previous)}/>
         </InputSettingsField>
       </InputSettingsRow>
       <InputSettingsRow>

@@ -1,7 +1,7 @@
 {
   "name": "sciyue-input-studio",
-  "version": "2.1.4-macos.1",
-  "displayVersion": "2.1.4-macos.1",
+  "version": "2.1.4-workbench.4",
+  "displayVersion": "2.1.4-workbench.4",
   "releaseChannel": "release",
   "private": true,
   "type": "module",
@@ -16,7 +16,9 @@
     "preview": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
     "prepare:desktop": "node node_modules/electron/install.js",
     "desktop:start": "node scripts/desktop-start.mjs",
-    "desktop:dev": "node scripts/desktop-dev.mjs"
+    "desktop:dev": "node scripts/desktop-dev.mjs",
+    "test": "node --test tests/science.test.mjs",
+    "start": "npm run desktop:start"
   },
   "dependencies": {
     "@xterm/addon-fit": "0.11.0",
@@ -56,11 +58,15 @@
     "vitest": "5.0.3"
   },
   "productName": "Ester Studio for macOS",
+  "electrochemModule": {
+    "name": "电化学计算工作站",
+    "subtitle": "VASP 工作区"
+  },
   "macPort": {
     "author": "Zixuan Zhang",
     "maintainer": "SUNDI (@369di-cmyk)",
     "upstream": "https://github.com/Ahey1/Ester-Studio/releases/tag/v2.1.4",
-    "source": "https://github.com/369di-cmyk/Ester-Studio-macOS",
-    "tag": "v2.1.4-macos.1"
+    "source": "https://github.com/369di-cmyk/SunDFT-Workbench",
+    "sourceArchive": "Ester-Studio-Electrochem-2.1.4-workbench.4-source.zip"
   }
 }

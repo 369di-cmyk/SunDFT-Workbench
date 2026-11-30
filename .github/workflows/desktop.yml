@@ -1,55 +1,80 @@
-name: Windows desktop acceptance
+name: Integrated Ester Studio desktop
 on:
   push:
-    branches: [main]
-    paths:
-      - 'app/**'
-      - 'desktop/**'
-      - 'upstream/**'
-      - 'scripts/**'
-      - 'tests/**'
-      - 'package*.json'
-      - '.github/workflows/desktop.yml'
-      - 'licenses/**'
+    branches: [main, test-integrated-desktop]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  windows-x64:
+  windows:
     runs-on: windows-latest
-    timeout-minutes: 16
+    timeout-minutes: 35
     env:
       PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
+        with: { node-version: '24' }
       - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
+        with: { python-version: '3.12' }
       - run: npm ci --no-audit --no-fund
+      - run: npm run build
       - run: npm test
       - run: python tests/slurm_contract.py
-      - name: Build and unpack the Windows portable release
+      - run: python scripts/package.py win32-x64
+      - name: Open the released desktop and test the DFT module and project round trip
         shell: pwsh
         run: |
-          python scripts/package.py win32-x64
+          $zip=(Get-ChildItem release/*.zip).FullName
+          python -m zipfile -e "$zip" "$env:RUNNER_TEMP/sun-tested"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $archive = (Get-ChildItem dist/*.zip).FullName
-          python scripts/archive_digest.py "$archive"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Expand-Archive -LiteralPath $archive -DestinationPath "$env:RUNNER_TEMP/SunDFT-portable"
-      - name: Exercise the packaged executable and real exports
-        shell: pwsh
-        run: |
-          $env:SUNDFT_EXE = "$env:RUNNER_TEMP/SunDFT-portable/SunDFT Workbench/SunDFT Workbench.exe"
-          $env:SUNDFT_EXPORT_EVIDENCE = "$env:RUNNER_TEMP/exports"
+          $env:ELECTROCHEM_EXE="$env:RUNNER_TEMP/sun-tested/Ester-Studio-Electrochem/runtime/Ester-Studio-host.exe"
+          $env:ELECTROCHEM_EXPORT_EVIDENCE="$env:RUNNER_TEMP/sun-exports"
           node tests/desktop.cjs
-      - name: Compare exported values and public OUTCAR with independent readers
-        shell: pwsh
-        run: |
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m pip install ase==3.30.0 openpyxl==3.1.5
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python tests/independent.py --exports "$env:RUNNER_TEMP/exports"
-
+          python tests/independent.py --exports "$env:ELECTROCHEM_EXPORT_EVIDENCE"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tests/windows-launcher.cjs "$env:RUNNER_TEMP/sun-tested/Ester-Studio-Electrochem/Ester-Studio.exe"
+      - uses: actions/upload-artifact@v4
+        with: { name: Windows, path: 'release/*.zip', compression-level: 0, retention-days: 5 }
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '24' }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: npm ci --no-audit --no-fund
+      - run: npm run prepare:desktop
+      - run: npm run build
+      - run: npm test
+      - name: Build, mount, and test the signed Mac app
+        run: |
+          set -eu
+          version=$(node -p 'require("./package.json").version')
+          python3 macos/package.py "release/Ester Studio for macOS.app"
+          image="release/Ester-Studio-Electrochem-$version-macOS-arm64.dmg"
+          python3 macos/make-dmg.py "release/Ester Studio for macOS.app" "$image"
+          mkdir "$RUNNER_TEMP/mounted"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/mounted" "$image"
+          trap 'hdiutil detach "$RUNNER_TEMP/mounted"' EXIT
+          bundle="$RUNNER_TEMP/mounted/Ester Studio for macOS.app"
+          codesign --verify --deep --strict "$bundle"
+          node macos/test-ui.cjs "$bundle"
+          ELECTROCHEM_EXE="$bundle/Contents/MacOS/Ester Studio" ELECTROCHEM_EXPORT_EVIDENCE="$RUNNER_TEMP/exports" node tests/desktop.cjs
+          node macos/test-inputs.cjs
+          python3 -m pip install ase==3.30.0 openpyxl==3.1.5
+          python3 tests/independent.py --exports "$RUNNER_TEMP/exports"
+          python3 scripts/package-source.py "release/Ester-Studio-Electrochem-$version-source.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mac-and-source
+          path: |
+            release/*.dmg
+            release/*.zip
+          compression-level: 0
+          retention-days: 5

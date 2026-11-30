@@ -1,3 +1,5 @@
+import { electrochemModule } from "../../../package.json";
+import {modelPoscar,structureFromDft,linkedAtomOrder,modelLinkKey,type ModelLink} from './electrochem-structure';
 import {createWorkspaceFileActions,guardTwoDImport,type WorkspaceFileContext,type WorkspaceImportAgent} from '../mcp/workspace-file-actions';
 import {resolveResultCamera} from '../mcp/result-camera';
 import {captureStructureExportDocument} from '../../modeling/application/structure-export-snapshot';
@@ -53,7 +55,7 @@ import {ConformerRecoveryPanel} from './ConformerRecoveryPanel';
 import type {ConformerRecoveryBridge,ConformerRecoveryItem} from '../../modeling/advanced/conformer-recovery';
 import {bindAdvancedPathDesktopBridge,bindConformerSamplingDesktopBridge,bindAissDesktopBridge} from '../../modeling/advanced/desktop-bridge';
 import {createPortal,flushSync} from 'react-dom';
-import {Atom,FileCode2,ChartNoAxesCombined,X,Workflow,Boxes,ListChecks,FolderPlus} from 'lucide-react';
+import {Orbit,Atom,FileCode2,ChartNoAxesCombined,X,Workflow,Boxes,ListChecks,FolderPlus} from 'lucide-react';
 import AdvancedModelingNavigation,{type AdvancedModelingRoute} from './AdvancedModelingNavigation';
 import type {StructureTransformCandidate} from '../../core/modeling/contracts';
 import AdvancedWorkspace,{buildConformerResultCollections,conformerCollectionRevision} from '../advanced/AdvancedWorkspace';
@@ -225,6 +227,7 @@ export function createWorkspaceScientificEditGuard(entry:Pick<WorkspaceDocumentE
  };
 }
 
+const ElectrochemWorkspace=lazy(()=>import('./ElectrochemWorkspace'));
 export interface DocumentWorkspaceSurface extends MultiStructureSourceActions {
  onRetainedOptimization?(request:RetainedOrdinaryOptimizationRequest):Promise<PesRun|void>;
  onCipLabelsUsed?:ModelViewportProps['onCipLabelsUsed'];
@@ -2889,7 +2892,15 @@ function ProjectWorkspaceShell({renderDocument,projectUi}:{renderDocument(surfac
   try{await hostBridge?.dockWorkspaceDocument?.(authFor(id));}
   catch(cause){setError(cause instanceof Error?cause.message:String(cause));}
  }
- const modules:Array<[WorkspaceModule,string,typeof Atom]>=[['modeling','建模',Atom],['advanced-modeling','高级建模',Boxes],['input','输入文件',FileCode2],['advanced','高级任务',Workflow],['analysis','后处理',ChartNoAxesCombined]];
+ function openElectrochemModel(entry:WorkspaceDocumentEntry,assignCell=false){
+  const route:AdvancedModelingRoute={category:'periodic',task:assignCell?'cell-editor':null};
+  derivedModelingRoutes.current.set(entry.id,route);
+  if(entry.id===activePageId)setAdvancedModelingRoute(route);
+  activateDocument(entry.id);setMainDocumentId(entry.id);registry.setModule('advanced-modeling');
+ }
+ const [openedElectrochem,setOpenedElectrochem]=useState(false);
+ useEffect(()=>{if(state.module==='sundft')setOpenedElectrochem(true);},[state.module]);
+ const modules:Array<[WorkspaceModule,string,typeof Atom]>=[['modeling','建模',Atom],['advanced-modeling','高级建模',Boxes],['input','输入文件',FileCode2],['advanced','高级任务',Workflow],['analysis','后处理',ChartNoAxesCombined],['sundft',electrochemModule.name,Orbit]];
  const analysisColumns=useWorkspaceColumns("postprocess");
  const mcpWorkspaceColumns=useRef<HTMLDivElement>(null);
  const mcpLayout:WorkspaceLayoutPort={
@@ -3588,7 +3599,7 @@ function ProjectWorkspaceShell({renderDocument,projectUi}:{renderDocument(surfac
       case 'assign-cell':case 'edit-cell':case 'cell':return {category:'periodic',task:'cell-editor'};
       case 'crystal':return {category:'periodic',task:request.operation==='slab'||request.operation==='supercell'?request.operation:'symmetry'};
       case 'supercell':case 'wrap':case 'axes':case 'finite-cluster':return {category:'periodic',task:request.type};
-      case 'vacuum':return {category:'periodic',task:'slab'};
+      case 'vasp-constraints':case 'vacuum':return {category:'periodic',task:request.type};
       case 'matrix':return {category:'geometry',task:'rotate'};
       default:return {category:'geometry',task:request.type};
      }
@@ -4489,12 +4500,35 @@ function ProjectWorkspaceShell({renderDocument,projectUi}:{renderDocument(surfac
  <WorkspaceRenderBoundary onSave={asNew=>project.save(asNew)} status={project.status} projectName={project.project?.indexPath} resetKey={(project.project?.indexPath??'')+':'+projectIdentityEpoch.current} onReturn={()=>returnToAvailableModel(displayedDocumentId??undefined)} recoveryControls={<>{registry.getSnapshot().documents.map(entry=>runtimeRecovery(entry.id))}</>}><div ref={rootElement} className="sciyue-workspace-v18" data-testid="workspace-v18" data-project-path={project.project?.indexPath??''} data-project-busy={project.busy} data-module={taskWorkspace.opened?'tasks':state.module} data-model-left-panel={state.module==='modeling'&&leftToolOpen} data-shared-models={sharedLayout} data-source-picking={Boolean(sourcePick)} data-link-selecting={linkedControls.selecting}
   onScrollCapture={event=>{const node=event.target as HTMLElement;if(node.dataset.pageScroll)pageScroll.current.set(scrollPageKey+':'+node.dataset.pageScroll,{top:node.scrollTop,left:node.scrollLeft});}}
   onDragOverCapture={event=>{if(event.dataTransfer.types.includes('Files')){event.preventDefault();event.dataTransfer.dropEffect='copy';}}}
-  onDropCapture={event=>{if(event.target instanceof Element&&event.target.closest('[data-agent-compose],[data-es-assistant-composer],[data-testid="model-2d-window"],[data-postprocess-file-drop]'))return;if(taskWorkspace.opened||restoringDocumentViews){event.preventDefault();return;}if(event.dataTransfer.files.length){event.preventDefault();event.stopPropagation();void importFiles(Array.from(event.dataTransfer.files),'ask',undefined,'drop');}}}>
-  <nav className="workspace-module-rail" aria-label="功能模块" inert={restoringDocumentViews}><button type="button" className="workspace-symbol workspace-global-settings" aria-label="全局设置" title="全局设置" onClick={()=>setEnvironmentOpen(true)}>ES</button>{modules.map(([id,label,Icon])=><button key={id} title={label} aria-label={label} aria-pressed={!taskWorkspace.opened&&state.module===id} onClick={()=>navigateModule(id)}><Icon size={20}/><span>{label}</span></button>)}<button type="button" title="任务中心" aria-label="任务中心" aria-pressed={taskWorkspace.opened} onClick={()=>{closeTwoD();taskWorkspace.open();}}><ListChecks size={20}/><span>任务中心</span></button><small>{applicationVersion.label}</small></nav>
+  onDropCapture={event=>{if(event.target instanceof Element&&event.target.closest('[data-sundft-module],[data-agent-compose],[data-es-assistant-composer],[data-testid="model-2d-window"],[data-postprocess-file-drop]'))return;if(taskWorkspace.opened||restoringDocumentViews){event.preventDefault();return;}if(event.dataTransfer.files.length){event.preventDefault();event.stopPropagation();void importFiles(Array.from(event.dataTransfer.files),'ask',undefined,'drop');}}}>
+  <nav className="workspace-module-rail" aria-label="功能模块" inert={restoringDocumentViews}><button type="button" className="workspace-symbol workspace-global-settings" aria-label="全局设置" title="全局设置" onClick={()=>setEnvironmentOpen(true)}>ES</button>{modules.map(([id,label,Icon])=><button key={id} title={label} aria-label={label} aria-pressed={!taskWorkspace.opened&&state.module===id} onClick={()=>navigateModule(id)}><Icon size={20}/>{id==='sundft'?<span className="workspace-dft-label">{label.replace("计算工作站", "\n$&")}</span>:<span>{label}</span>}</button>)}<button type="button" title="任务中心" aria-label="任务中心" aria-pressed={taskWorkspace.opened} onClick={()=>{closeTwoD();taskWorkspace.open();}}><ListChecks size={20}/><span>任务中心</span></button><small>{applicationVersion.label}</small></nav>
   {/* Assistant and terminal belong to the window; a project restore replaces their workspace content. */}
   <AgentPanel onOpenImage={openAssistantImage}><div className="es-agent-workspace-content">
   <ProjectUiRestoreBoundary restoring={restoringDocumentViews}>{()=> <>{taskWorkspace.opened&&<div className="workspace-document-area" data-testid="external-task-workspace"><div className="workspace-tabs-row"><div className="workspace-layout-actions" style={{marginLeft:'auto'}}><button type="button" className="button-primary" onClick={()=>void citationOpenAction.current().catch(cause=>setError(cause instanceof Error?cause.message:String(cause)))}>导出文献</button></div></div>{taskWorkspace.center}</div>}
-  <div className="workspace-document-area" style={{'--shared-input-width':workbench.layout.paneSizes.leftWidth+'%',...(taskWorkspace.opened?{display:'none'}:{})} as CSSProperties}>
+  {(openedElectrochem||state.module==='sundft')&&<Suspense fallback={state.module==='sundft'?<div role="status">正在打开{electrochemModule.name}…</div>:null}>
+   <ElectrochemWorkspace key={projectUi.getGeneration()} store={projectUi} visible={state.module==='sundft'&&!taskWorkspace.opened}
+     label={active?.label??''} hasAtoms={Boolean(active&&!active.result&&!active.trajectory&&active.store.getSnapshot().draft.structure.atoms.length)}
+     hasCell={Boolean(active?.store.getSnapshot().draft.structure.cell)}
+     readModel={hash=>{if(!active||active.result||active.trajectory)throw Error('请先在建模区选择可编辑模型。');
+       const model=modelPoscar(active.store.getSnapshot(),active.label);
+       const link=projectUi.get<ModelLink|undefined>(modelLinkKey,undefined);
+       return {...model,documentId:active.id,sourceOrder:linkedAtomOrder(active,registry.getSnapshot().documents,link?.hash===hash?link:undefined,model.atomIds)};
+     }}
+     rememberModel={(documentId,atomIds,hash)=>projectUi.set(modelLinkKey,{documentId,atomIds,hash})}
+     openCurrentModel={()=>{if(active)openElectrochemModel(active,true);}}
+     openModel={(poscar,label,hash)=>{
+       const link=projectUi.get<ModelLink|undefined>(modelLinkKey,undefined);
+       const entries=registry.getSnapshot().documents;
+       let entry=link?.hash===hash?entries.find(doc=>doc.id===link.documentId):undefined;
+       if(entry&&active&&link&&linkedAtomOrder(active,entries,link,[]))entry=active;
+       if(!entry){
+         entry=registry.addSourceDocument(structureFromDft(poscar,label));
+         projectUi.set(modelLinkKey,{documentId:entry.id,atomIds:modelPoscar(entry.store.getSnapshot(),entry.label).atomIds,hash});
+       }
+       openElectrochemModel(entry);
+     }}/>
+  </Suspense>}
+  <div className="workspace-document-area" style={{'--shared-input-width':workbench.layout.paneSizes.leftWidth+'%',...(taskWorkspace.opened||state.module==='sundft'?{display:'none'}:{})} as CSSProperties}>
    {!analysisLayout&&modelTabs}
    {recoveryBridge&&<ConformerRecoveryPanel bridge={recoveryBridge} disabled={project.busy||reading||postprocess.busy||closingPending}
     pes={desktop?.listPesRecovery?{list:desktop.listPesRecovery,open:openSavedPesRun,opened:item=>{

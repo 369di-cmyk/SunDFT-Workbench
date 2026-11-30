@@ -44,3 +44,10 @@
 .settings-theme-swatch:is([data-theme-preview=iris],[data-theme-preview=amber],[data-theme-preview=fjord]) > i:nth-child(1) {background:oklch(97% .015 var(--port-hue));}
 .settings-theme-swatch:is([data-theme-preview=iris],[data-theme-preview=amber],[data-theme-preview=fjord]) > i:nth-child(2) {background:var(--port-bright);}
 .settings-theme-swatch:is([data-theme-preview=iris],[data-theme-preview=amber],[data-theme-preview=fjord]) > i:nth-child(3) {background:var(--port-accent);}
+
+/* The common module rail stays in place when switching from modeling to VASP. */
+.workspace-module-rail { width:74px; gap:4px; padding-inline:7px; }
+.workspace-module-rail button:not(.workspace-symbol) { min-height:48px; gap:4px; border-radius:8px; }
+.workspace-module-rail button[aria-pressed=true]::before { left:-7px; height:19px; }
+.workspace-module-rail button:focus-visible {outline:2px solid var(--ui-control-focus);outline-offset:1px}
+.workspace-module-rail small {overflow-wrap:anywhere;line-height:1.25;padding-block:4px;}

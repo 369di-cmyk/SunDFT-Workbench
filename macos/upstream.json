@@ -5,5 +5,6 @@
   "sourceArchive": "https://github.com/Ahey1/Ester-Studio/releases/download/v2.1.4/Ester-Studio-v2.1.4-source-code.zip",
   "sourceSha256": "62b4d20fd8888dc2a46fd008c34c5bcca91c3e6223ec2b29662f397a1400df40",
   "archiveRoot": "Ester-Studio-v2.1.4-source-code",
-  "portVersion": "2.1.4-macos.1"
+  "portVersion": "2.1.4-workbench.4",
+  "macPortBase": "2.1.4-macos.1"
 }

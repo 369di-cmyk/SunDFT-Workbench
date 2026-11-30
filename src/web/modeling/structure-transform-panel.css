@@ -327,3 +327,10 @@
 .advanced-modeling-card-heading { color:var(--ui-section-ink); }
 .advanced-modeling-actions > button.shared-input-action { min-height:var(--ui-control-height); }
 .structure-transform-tool :is(.structure-transform-muted,.cell-editor-facts) { color:var(--ui-note-ink); }
+
+.periodic-dft-controls { display: grid; gap: 12px; }
+.periodic-dft-controls > label:not(.structure-transform-check) { display: grid; gap: 4px; }
+.periodic-dft-controls > label > :is(input[type="number"],select) { width: 100%; min-width: 0; }
+.periodic-dft-axes { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; }
+.periodic-dft-axes > span { flex-basis: 100%; }
+.periodic-dft-controls p { margin: 0; }

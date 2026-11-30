@@ -29,7 +29,7 @@ export interface BorrowedBatchInput {
 
 const batchAssetSchema = 'sciyue-borrowed-batch-input/v1';
 const assetIdPattern = /^[a-f0-9]{64}$/;
-const modules = new Set<WorkspaceModule>(['modeling', 'advanced-modeling', 'input', 'advanced', 'analysis', 'plot']);
+const modules = new Set<WorkspaceModule>(['modeling', 'advanced-modeling', 'input', 'advanced', 'analysis', 'sundft', 'plot']);
 const identity = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
 const nonNegativeInteger = (value: number) => Number.isSafeInteger(value) && value >= 0;
 const sameInputOwner = (left: WorkspaceInputTask | null, right: WorkspaceInputTask | null) =>

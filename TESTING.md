@@ -1,4 +1,4 @@
-# Ester Studio 2.1.4-workbench.5 本地预览验收
+# Ester Studio 2.1.4-workbench.5 macOS 公开预览验收
 
 **电化学计算工作站** · VASP 工作区
 
@@ -13,7 +13,7 @@
 | 分子转周期结构 | 在原作者的晶胞编辑器中为水分子设置每侧留白 10 Å，读回三原子正交晶胞 21.20 × 20.95 × 20.00 Å。 |
 | 旧工程 | 分别用 2.1.4-macos.1 和 2.1.4-sundft.2 写出水分子 .es 工程和改过参数的 12 原子 .es 工程，在本版通过菜单打开。后者恢复中文项目名、结构和 540 eV 截断能。兼容旧 .sundft.json 扩展名。 |
 | 同工程保存 | 将原建模文档与改名的 DFT 输入保存到同一 .es 工程，关闭程序，启动新进程后从文件菜单重新打开。中文显示名与父目录可用，保存窗口对不符合原版规则的工程文件名显示原因。 |
-| 本次版本边界 | Apple Silicon 安装包在实机验收。上一公开版的 GitHub 托管 macOS 和 Windows x64 均已通过构建、打包及桌面工程往返测试。本次本地预览提供 Apple Silicon DMG，Windows 构建脚本随源码提供。 |
+| 本次版本边界 | Apple Silicon 安装包在实机验收。上一公开版的 GitHub 托管 macOS 和 Windows x64 均已通过构建、打包及桌面工程往返测试。本次公开预览提供 Apple Silicon DMG，Windows 构建脚本随源码提供。 |
 
 ## 工作站新增功能
 
@@ -31,7 +31,11 @@
 - tests/independent.py 与 ASE 3.30.0 和 openpyxl 3.1.5 独立比较。ASE 的公开 OUTCAR_example_1（SHA-256 a2d4f83580b9ac070c7cdf29f51b4c230648941feb203012e1870d32c727700e）包含一帧、18 个原子。最终自由能为 −68.22868532 eV，原始三维最大力为 2.395914408832043 eV/Å。独立回读与本版目录监控显示的末步自由能、最大原子力相符。ASE 同时检查教学结构坐标、周期距离、原建模区的超胞体积，并回读 GUI 导出的薄层、真空间距和约束行。openpyxl 回读 GUI 导出的 XLSX，与 CSV 一一比对。[ASE 公开测试数据](https://gitlab.com/ase/ase/-/tree/master/ase/test/testdata/vasp)
 - tests/slurm_contract.py 用调度器替身检查重复提交、连接中断后的记录、查询、取消与结果白名单。Mac 在 Apple Silicon、macOS 27.2.1 实测。此前独立版的 Windows 记录归档在其版本标签。
 
-## 上一公开版 2.1.4-workbench.4 的双平台复测
+## 公开发行的双平台复测
+
+GitHub Actions 为 2.1.4-workbench.5 的发布提交 `66aa14c` 分别安排了 macOS 和 Windows x64 的构建、打包与桌面复测，详细状态和日志可在运行页面查看。[本版复测记录](https://github.com/369di-cmyk/SunDFT-Workbench/actions/runs/46429115468)
+
+### 上一公开版 2.1.4-workbench.4
 
 2026 年 11 月 30 日，GitHub Actions 对 2.1.4-workbench.4 的发布提交 `e95980a` 完成两项独立复测。macOS 环境构建并挂载 DMG，验证应用签名，运行桌面界面测试，重新生成完整源码包。Windows x64 环境打包后启动桌面应用，检查 VASP 模块、工程保存重开及启动器。两端的 43 项内核回归均通过，并用 ASE 与 openpyxl 独立核对测试输出。真实授权 VASP 求解、生产集群和 Intel Mac 另需实测。[GitHub 双平台任务与日志](https://github.com/369di-cmyk/SunDFT-Workbench/actions/runs/46367588029)
 

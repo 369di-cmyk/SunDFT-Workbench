@@ -6,7 +6,7 @@ export const esc = (s) =>
         c
       ],
   );
-export function chart(rows, xKey, series, xLabel, yLabel) {
+export function chart(rows, xKey, series, xLabel, yLabel, integerX = false) {
   const W = 800,
     H = 295,
     L = 82,
@@ -36,6 +36,7 @@ export function chart(rows, xKey, series, xLabel, yLabel) {
     Y = (v) => T + ((y1 - v) / (y1 - y0)) * (H - B - T);
   const fmt = (x) => Number(x.toPrecision(5));
   let grid = "";
+  const ticks = new Set();
   for (let i = 0; i < 5; i++) {
     const y = y0 + ((y1 - y0) * i) / 4;
     grid +=
@@ -52,7 +53,11 @@ export function chart(rows, xKey, series, xLabel, yLabel) {
       '" text-anchor="end">' +
       fmt(y) +
       "</text>";
-    const x = x0 + ((x1 - x0) * i) / 4;
+    const position = x0 + ((x1 - x0) * i) / 4;
+    const tick = integerX ? Math.round(position) : position;
+    if (tick >= x0 && tick <= x1) ticks.add(tick);
+  }
+  for (const x of ticks) {
     grid +=
       '<text x="' +
       X(x) +

@@ -6,6 +6,8 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { randomUUID, createHash } = require('node:crypto');
 const security = require('./security.cjs');
+const { registerDirectories } = require('./vasp-directories.cjs');
+const crystalResources = require('./vasp-crystals.json');
 const { chemistryRuntime } = require('./runtime.cjs');
 const { createChemistryJob } = require('./chemistry-job.cjs');
 const { packagedBackendInfo, currentRuntimeEnvironment, resolveMdTblite } = require('./current-runtime.cjs');
@@ -778,7 +780,7 @@ function senderWindow(event) {
   assert(window && !retiredRendererOwners.has(event.sender.id) && !window.isDestroyed() && event.senderFrame === event.sender.mainFrame && allowedURL(event.senderFrame.url, development), 'Untrusted desktop IPC sender');
   return window;
 }
-const fileChannels = new Set(['export-citations', 'sy-project', 'describe-excitation-project-companions', 'read-excitation-project-companion', 'release-excitation-project-companions', 'begin-project-companion-bundle', 'append-project-companion-bundle', 'commit-project-companion-bundle', 'abort-project-companion-bundle', 'close-project-companion-bundle', 'open-files', 'claim-launch-import', 'read-launch-source', 'register-selected-output-source', 'pick-reference-file', 'read-file-chunk', 'choose-save-path', 'write-chosen-file', 'choose-gxtb-backend', 'set-gxtb-backend-path', 'detect-gxtb-backend', 'choose-orbital-backend', 'choose-multiwfn-work-directory', 'reset-multiwfn-work-directory', 'import-personal-fragments', 'export-personal-fragments', 'open-surface-session', 'import-surface-cube', 'register-surface-cube', 'read-registered-surface-cube', 'release-surface-cube', 'export-surface-cube', 'export-registered-surface-cube', 'open-interaction-session', 'export-interaction-cube', 'open-excitation-session', 'open-reactivity-session', 'export-excitation-cube', 'choose-advanced-output', 'write-advanced-output', 'abandon-advanced-output', 'open-hirshfeld-session', 'export-hirshfeld-cube', 'open-xtb-orbital-session']);
+const fileChannels = new Set(['vasp-folder-choose','vasp-folder-create','vasp-folder-scan','vasp-folder-inspect','vasp-folder-logs','vasp-folder-archive','export-citations', 'sy-project', 'describe-excitation-project-companions', 'read-excitation-project-companion', 'release-excitation-project-companions', 'begin-project-companion-bundle', 'append-project-companion-bundle', 'commit-project-companion-bundle', 'abort-project-companion-bundle', 'close-project-companion-bundle', 'open-files', 'claim-launch-import', 'read-launch-source', 'register-selected-output-source', 'pick-reference-file', 'read-file-chunk', 'choose-save-path', 'write-chosen-file', 'choose-gxtb-backend', 'set-gxtb-backend-path', 'detect-gxtb-backend', 'choose-orbital-backend', 'choose-multiwfn-work-directory', 'reset-multiwfn-work-directory', 'import-personal-fragments', 'export-personal-fragments', 'open-surface-session', 'import-surface-cube', 'register-surface-cube', 'read-registered-surface-cube', 'release-surface-cube', 'export-surface-cube', 'export-registered-surface-cube', 'open-interaction-session', 'export-interaction-cube', 'open-excitation-session', 'open-reactivity-session', 'export-excitation-cube', 'choose-advanced-output', 'write-advanced-output', 'abandon-advanced-output', 'open-hirshfeld-session', 'export-hirshfeld-cube', 'open-xtb-orbital-session']);
 function handle(channel, listener) {
   ipcMain.handle(`sciyue:${channel}`, (event, ...args) => {
     const window = senderWindow(event); assert(!quitting, 'APPLICATION_CLOSING: 应用正在关闭');
@@ -1669,6 +1671,7 @@ handle('choose-gxtb-backend',async window=>{
   return broadcastGxtbBackend(await gxtbBackend.select(choice.filePaths[0]));
 });
 handle('detect-gxtb-backend',async window=>{assertMultiwfnSettingsOwner(window.webContents.id);return broadcastGxtbBackend(await gxtbBackend.detect());});
+registerDirectories(handle,{dialog,shell});
 handle('sundft-reference',async (_window, raw)=>{
   if(raw==='ester-guide:cluster'){
     const error=await shell.openPath(path.join(appPath,'CLUSTER.md'));
@@ -1677,6 +1680,7 @@ handle('sundft-reference',async (_window, raw)=>{
   }
   const url=new URL(raw);
   const allowed=url.protocol==='https:'&&!url.username&&!url.password&&!url.port&&(
+    crystalResources.some(site=>site.url===url.href)||
     (['vasp.at','www.vasp.at'].includes(url.hostname)&&url.pathname.startsWith('/wiki/'))||
     (url.hostname==='github.com'&&/^\/(Ahey1\/Ester-Studio|369di-cmyk\/SunDFT-Workbench)(\/|$)/.test(url.pathname)));
   assert(allowed,'未知资料地址');await shell.openExternal(url.href);

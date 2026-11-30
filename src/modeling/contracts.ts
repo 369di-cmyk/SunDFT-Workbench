@@ -369,6 +369,7 @@ export interface DesktopBridge extends Partial<PesBridge>, Partial<WorkspaceDesk
   cancelWorkerResources?(id:string):Promise<void>;
   releaseWorkerResources?(id:string):Promise<void>;
   reportPreparedTrajectoryMemory?(bytes:number):Promise<void>;
+  vaspDirectories?: import("../../app/ui.mjs").VaspDirectories;
   openSunDftReference?(url:string): Promise<void>;
   beginBinaryExport?(request: {name:string;extension:string}): Promise<{token:string}|null>;
   appendBinaryExport?(token:string, bytes:Uint8Array): Promise<void>;

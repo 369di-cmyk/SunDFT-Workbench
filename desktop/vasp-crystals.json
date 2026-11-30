@@ -1,0 +1,27 @@
+[
+  {
+    "name": "Materials Project",
+    "description": "按化学式、元素或材料编号查找计算晶体结构和性质。",
+    "url": "https://next-gen.materialsproject.org/materials"
+  },
+  {
+    "name": "Crystallography Open Database",
+    "description": "按化学组成或晶胞条件检索开放晶体结构，下载 CIF。",
+    "url": "https://www.crystallography.net/cod/search.html"
+  },
+  {
+    "name": "CCDC Access Structures",
+    "description": "用 DOI、沉积号或文献资料查找实验结构。",
+    "url": "https://www.ccdc.cam.ac.uk/structures/"
+  },
+  {
+    "name": "NOMAD",
+    "description": "检索公开材料计算记录、结构以及相关的原始文件。",
+    "url": "https://nomad-lab.eu/prod/v1/gui/search/entries"
+  },
+  {
+    "name": "ICSD · NIST",
+    "description": "检索无机晶体的实验结构。完整数据库依机构授权访问。",
+    "url": "https://icsd.nist.gov/"
+  }
+]

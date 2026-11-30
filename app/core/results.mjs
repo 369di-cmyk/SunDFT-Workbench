@@ -3,12 +3,35 @@ import { minimumImage, dot3, cross3, norm3 } from "./lattice.mjs";
 const capt = "(" + numberPattern + ")",
   suffix = (s) => new RegExp(s + "\\s*=\\s*" + capt, "i");
 const atomsForce = /^\s*[+-]?(?:\d|\.\d)/;
-export function oszicar(text) {
+export function oszicarProgress(text) {
   const rows = [];
-  let lastScf = 0;
+  let lastScf = 0,
+    active = [],
+    completed = [];
   for (const l of text.split(/\r?\n/)) {
-    const scf = l.match(/^\s*(?:DAV|RMM|CG|DMP|SDA|RMM-DIIS):\s*(\d+)/);
-    if (scf) lastScf = Number(scf[1]);
+    const scf = l.match(
+      /^\s*(?:DAV|RMM(?:-DIIS)?|CG|DMP|SDA|EDDIAG|DIIS|CGA|DIA)\s*:\s*(\d+)\s*(.*)$/i,
+    );
+    if (scf) {
+      const step = Number(scf[1]);
+      if (active.length && step <= lastScf) active = [];
+      lastScf = step;
+      const fields = scf[2].trim().split(/\s+/);
+      const value = (i) => {
+        try {
+          return num(fields[i]);
+        } catch {
+          return null;
+        }
+      };
+      active.push({
+        step,
+        energy: value(0),
+        delta: value(1),
+        bandDelta: value(2),
+        rms: value(4),
+      });
+    }
     const step = l.match(/^\s*(\d+)\s+/);
     if (!step) continue;
     const free = l.match(suffix("\\bF")),
@@ -22,9 +45,15 @@ export function oszicar(text) {
         scf: lastScf || null,
         temp: temp ? num(temp[1]) : null,
       });
+      completed = active;
+      active = [];
       lastScf = 0;
     }
   }
+  return { rows, active, completed };
+}
+export function oszicar(text) {
+  const { rows } = oszicarProgress(text);
   if (!rows.length) throw Error("未找到完整的 OSZICAR 离子步能量行");
   return rows;
 }
@@ -39,18 +68,36 @@ export function outcar(raw) {
     electronic = false,
     footer = false;
   let lastScf = 0,
+    lastIonic = null,
+    unconverged = false,
     ionicEnergyBlock = false;
   const diagnostics = new Set();
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i],
       n = l.match(/\bNIONS\s*=\s*(\d+)/);
     if (n) natoms = +n[1];
-    if (/Iteration\s+\d+\s*\(\s*\d+\s*\)/.test(l)) {
+    const iteration = l.match(/\bIteration\s+(\d+)\s*\(\s*(\d+)\s*\)/i);
+    if (iteration) {
+      lastIonic = Number(iteration[1]);
+      unconverged = false;
+      ionic = false;
+      footer = false;
       electronic = false;
       ionicEnergyBlock = false;
-      lastScf = Number(l.match(/\(\s*(\d+)\s*\)/)[1]);
+      lastScf = Number(iteration[2]);
     }
-    if (/aborting loop because EDIFF is reached/i.test(l)) electronic = true;
+    if (/aborting loop because EDIFF (?:is|was) reached/i.test(l)) {
+      electronic = true;
+      unconverged = false;
+    }
+    if (
+      /EDIFF (?:is|was) not reached|electronic self.consistency was not achieved/i.test(
+        l,
+      )
+    ) {
+      unconverged = true;
+      electronic = false;
+    }
     if (
       /reached required accuracy\s*-\s*stopping structural energy minimi[sz]ation/i.test(
         l,
@@ -100,7 +147,12 @@ export function outcar(raw) {
     }
     const closed = /^\s*-{3,}\s*$/.test(lines[j] ?? "");
     if (count && closed && (!natoms || count === natoms))
-      forces.push({ step: forces.length + 1, maxForce: max, atoms: count });
+      forces.push({
+        step: lastIonic ?? forces.length + 1,
+        maxForce: max,
+        atoms: count,
+        ionicStep: lastIonic,
+      });
     else diagnostics.add("力块截断或原子计数不符");
     i = j - 1;
   }
@@ -108,6 +160,8 @@ export function outcar(raw) {
     !energies.length &&
     !forces.length &&
     !ionic &&
+    !electronic &&
+    !unconverged &&
     !footer &&
     !diagnostics.size &&
     !lastScf
@@ -120,6 +174,8 @@ export function outcar(raw) {
     electronic,
     footer,
     lastScf,
+    lastIonic,
+    unconverged,
     diagnostics: [...diagnostics],
   };
 }

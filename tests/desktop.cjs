@@ -168,6 +168,8 @@ async function main() {
       moduleName,
     );
     await shot("01-home");
+    await require("./desktop-directories.cjs")({app,w,nav,click,shot,dir,shellPage});
+    report("crystal links, real VASP folder creation/classification, protected archive, live convergence and reopening");
     assert.equal(await w.locator("canvas,[data-go=structure]").count(), 0);
     const inspectLayout = () =>
       w.evaluate((host) => {

@@ -1,6 +1,6 @@
 # 构建和复测 Apple Silicon 版
 
-上游作者 Zixuan Zhang。SUNDI 维护非官方整合版 2.1.4-workbench.4。以下命令从源码根目录运行。需要 Apple Silicon Mac、Xcode Command Line Tools、带 npm 的 Node.js（本次 24.22.3）、Python 3 和网络。
+上游作者 Zixuan Zhang。SUNDI 维护非官方整合版 2.1.4-workbench.5。以下命令从源码根目录运行。需要 Apple Silicon Mac、Xcode Command Line Tools、带 npm 的 Node.js（本次 24.22.3）、Python 3 和网络。
 
 发行的完整源码 ZIP 已包含 `third-party/`。Git 仓库将上游的大型第三方材料保存于完整源码附件中。Git 克隆后可以运行以下命令恢复。它会校验官方压缩包的 SHA-256，再逐个提取对应文件。已下载官方源码压缩包时可以使用 `--archive /path/to/official-source.zip`。
 
@@ -20,7 +20,7 @@ python3 macos/package.py "release/Ester Studio for macOS.app"
 指定一个全新的输出路径。打包器使用官方 Electron darwin-arm64、编译项目写锁辅助程序、嵌入原版协议、第三方声明和应用资源，然后用 macOS codesign 进行本地临时签名和完整性验证。构建 DMG 时请先运行同目录的打包脚本。
 
 ```sh
-python3 macos/make-dmg.py "release/Ester Studio for macOS.app" "release/Ester-Studio-Electrochem-2.1.4-workbench.4-macOS-arm64.dmg"
+python3 macos/make-dmg.py "release/Ester Studio for macOS.app" "release/Ester-Studio-Electrochem-2.1.4-workbench.5-macOS-arm64.dmg"
 ```
 
 ## 重做功能验收

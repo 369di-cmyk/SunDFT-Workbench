@@ -1,12 +1,12 @@
 # Ester Studio for macOS
 
-**2.1.4-workbench.4 · macOS 公开预览 · Apple Silicon · 非官方修改版**
+**2.1.4-workbench.5 · 本地预览 · Apple Silicon · 非官方修改版**
 
 Ester Studio 是 **Zixuan Zhang（Ahey1）** 开发的计算化学桌面软件。**SUNDI（@369di-cmyk）** 负责本 macOS 移植、Mac 版测试与问题反馈。底层建模软件与科学工作流来自 Ester Studio 2.1.4。[原作者与官方发行](https://github.com/Ahey1/Ester-Studio/releases/tag/v2.1.4) · [Mac 移植基线源码](https://github.com/369di-cmyk/Ester-Studio-macOS/tree/v2.1.4-macos.1)
 
 ## 安装
 
-1. 下载 `Ester-Studio-Electrochem-2.1.4-workbench.4-macOS-arm64.dmg`。同版本的 `SHA256SUMS.txt` 提供安装包及完整源码包的 SHA-256。[下载本版与查看发布说明](https://github.com/369di-cmyk/SunDFT-Workbench/releases/tag/v2.1.4-workbench.4)
+1. 打开本地预览目录中的 `Ester-Studio-Electrochem-2.1.4-workbench.5-macOS-arm64.dmg`。同版本的 `SHA256SUMS.txt` 提供安装包及完整源码包的 SHA-256。[上一公开版的发布说明](https://github.com/369di-cmyk/SunDFT-Workbench/releases/tag/v2.1.4-workbench.4)
 2. 打开磁盘映像，把 **Ester Studio for macOS.app** 拖入「应用程序」，再从「应用程序」打开。应用采用本地临时签名，尚未取得 Apple Developer ID 签名和公证。若系统提示无法验证开发者，请先核对文件摘要和来源，再到「系统设置 → 隐私与安全性」确认打开。
 3. 要使用 RDKit、xTB 或势能面计算，从屏幕顶部 **Ester Studio for macOS → 安装或检查科学计算环境…** 安装一次。首次需要联网，下载的是锁定版本的 conda-forge 包。安装成功后重新打开应用。在本次测试中，环境、包缓存和安装器合计约 1.7 GiB。
 4. 在 **Settings → 界面 → 界面配色** 选择皮肤。本版在原有六套配色上新增 **鸢尾紫、琥珀铜、峡湾蓝**，可配合白天和夜间外观使用。
@@ -23,7 +23,7 @@ Ester Studio 是 **Zixuan Zhang（Ahey1）** 开发的计算化学桌面软件�
 
 ## 源码、许可与引用
 
-发行附件 `Ester-Studio-Electrochem-2.1.4-workbench.4-source.zip` 含实际版本的产品源码、Mac 修改、依赖锁、打包和测试脚本，以及原作者随官方源码发布的第三方材料。Git 工作树中的大型上游第三方档案可按固定 SHA-256 从同一官方版本恢复。可从源码自行构建。[构建和复测](BUILDING-MACOS.md) · [第三方声明](MACOS-NOTICES.md)
+发行附件 `Ester-Studio-Electrochem-2.1.4-workbench.5-source.zip` 含实际版本的产品源码、Mac 修改、依赖锁、打包和测试脚本，以及原作者随官方源码发布的第三方材料。Git 工作树中的大型上游第三方档案可按固定 SHA-256 从同一官方版本恢复。可从源码自行构建。[构建和复测](BUILDING-MACOS.md) · [第三方声明](MACOS-NOTICES.md)
 
 本移植沿用 Zixuan Zhang 的《Ester Studio 免费源码公开许可协议》2.1.4。遵守协议可免费用于非商业目的。商业用途须事先取得原作者的书面许可。第三方组件各自遵循随附许可。公开研究成果请说明实际用途，引用官方版本，注明本修改版的名称、版本和来源，并按实际使用情况引用方法和外部软件。软件论文的引用条件见原协议第四条。[原版协议全文](LICENSE.txt) · [官方版本](https://github.com/Ahey1/Ester-Studio/releases/tag/v2.1.4)
 

@@ -1,0 +1,485 @@
+import resources from "../desktop/vasp-crystals.json" with { type: "json" };
+import { stages, exportWorkflow } from "./core/workflows.mjs";
+import { convergence } from "./core/convergence.mjs";
+import { chart, esc } from "./view.mjs";
+
+const icon = (kind) =>
+  '<svg class="icon" aria-hidden="true"><use href="#sun-' + kind + '"/></svg>';
+export function crystalLinks() {
+  return (
+    '<section id="crystal-resources" class="panel"><div class="panelhead"><h2>晶体数据库</h2></div><div class="crystal-links">' +
+    resources
+      .map(
+        (site) =>
+          '<a href="' +
+          esc(site.url) +
+          '"><span><b>' +
+          esc(site.name) +
+          "</b><small>" +
+          esc(site.description) +
+          "</small></span>" +
+          icon("open") +
+          "</a>",
+      )
+      .join("") +
+    "</div></section>"
+  );
+}
+function volume(n) {
+  const u = ["B", "KiB", "MiB", "GiB", "TiB"];
+  let i = 0;
+  while (n >= 1024 && i < u.length - 1) {
+    n /= 1024;
+    i++;
+  }
+  return (i ? Number(n.toFixed(1)) : n) + " " + u[i];
+}
+function metric(title, value) {
+  return (
+    "<div><dt>" + esc(title) + "</dt><dd>" + esc(value ?? "—") + "</dd></div>"
+  );
+}
+function monitorBody(m, selection) {
+  let mode = selection;
+  if (mode === "auto")
+    mode =
+      m.history.length >= 2
+        ? "energy"
+        : m.scf.length >= 2
+          ? "electronic"
+          : m.forceHistory.length
+            ? "force"
+            : "energy";
+  let trend = "";
+  if (mode === "energy")
+    trend = chart(
+      m.history,
+      "step",
+      [{ key: "free", color: "#177669" }],
+      "离子步",
+      "自由能 F (eV)",
+      true,
+    );
+  if (mode === "electronic")
+    trend = chart(
+      m.scf,
+      "step",
+      [{ key: "delta", color: "#2868a0" }],
+      "电子步",
+      "能量变化 ΔE (eV)",
+      true,
+    );
+  if (mode === "force")
+    trend = chart(
+      m.forceHistory,
+      "step",
+      [{ key: "maxForce", color: "#9b536c" }],
+      "离子步",
+      "原始最大原子力 (eV/Å)",
+      true,
+    );
+  return (
+    '<dl class="monitor-metrics">' +
+    metric("电子收敛", m.electronic) +
+    metric("离子收敛", m.ionic) +
+    metric("程序结束", m.terminal ? "已读到正常结束标记" : "待确认") +
+    metric(
+      "离子步 / 电子步",
+      (m.ionicStep ?? "—") + " / " + (m.electronicStep ?? "—"),
+    ) +
+    metric("自由能 F / eV", m.free) +
+    metric(
+      "最近完整力块 · 最大原子力 / eV·Å⁻¹",
+      m.maxForce == null ? "—" : Number(m.maxForce.toPrecision(6)),
+    ) +
+    '</dl><p class="monitor-meta">EDIFF ' +
+    esc(m.tags.EDIFF ?? "—") +
+    " eV · EDIFFG " +
+    esc(m.tags.EDIFFG ?? "—") +
+    (m.tags.EDIFFG < 0 ? " eV/Å" : m.tags.EDIFFG > 0 ? " eV" : "") +
+    " · NELM " +
+    esc(m.tags.NELM ?? "—") +
+    " · NSW " +
+    esc(m.tags.NSW ?? "—") +
+    "</p>" +
+    (m.errors.length
+      ? '<p class="note alert">' + esc(m.errors.join("、")) + "</p>"
+      : "") +
+    (trend
+      ? '<div class="run-trend">' + trend + "</div>"
+      : '<p class="muted">等待可绘制的完整记录。</p>') +
+    "<small>日志最后写入 " +
+    (m.updated ? esc(new Date(m.updated).toLocaleString()) : "—") +
+    (m.truncated ? " · 大日志显示最近片段，曲线最多 80 步" : "") +
+    "</small>"
+  );
+}
+function runTree(runs, selected) {
+  const root = { children: new Map(), path: "." };
+  for (const run of runs) {
+    if (run.path === ".") continue;
+    let node = root;
+    for (const part of run.path.split("/")) {
+      if (!node.children.has(part))
+        node.children.set(part, { children: new Map() });
+      node = node.children.get(part);
+    }
+    node.path = run.path;
+  }
+  function row(label, node) {
+    const name = node.path
+      ? '<button type="button" data-run-path="' +
+        esc(node.path) +
+        '" aria-current="' +
+        (node.path === selected ? "true" : "false") +
+        '">' +
+        icon("folder") +
+        esc(label) +
+        "</button>"
+      : "<span>" + esc(label) + "</span>";
+    const children = [...node.children]
+      .map(([part, child]) => row(part, child))
+      .join("");
+    return (
+      "<li>" + name + (children ? "<ul>" + children + "</ul>" : "") + "</li>"
+    );
+  }
+  return "<ul>" + row("项目根目录", root) + "</ul>";
+}
+function groupedFiles(list, query) {
+  const groups = new Map();
+  for (const f of list.files) {
+    if (!f.name.toLowerCase().includes(query.trim().toLowerCase())) continue;
+    if (!groups.has(f.category)) groups.set(f.category, []);
+    groups.get(f.category).push(f);
+  }
+  const order = [
+    "计算输入",
+    "运行记录",
+    "结构与轨迹",
+    "电子结构与续算",
+    "脚本与说明",
+    "其他文件",
+  ];
+  return (
+    order
+      .filter((g) => groups.has(g))
+      .map((g) => {
+        const files = groups.get(g);
+        return (
+          '<details class="file-group"' +
+          (g === "计算输入" || query ? " open" : "") +
+          "><summary>" +
+          esc(g) +
+          " <small>" +
+          files.length +
+          " 个文件</small></summary><ul>" +
+          files
+            .map(
+              (f) =>
+                "<li><span>" +
+                esc(f.name) +
+                "</span><small>" +
+                volume(f.size) +
+                "</small></li>",
+            )
+            .join("") +
+          "</ul></details>"
+        );
+      })
+      .join("") ||
+    (query ? "<p>没有匹配的文件。</p>" : "<p>此级目录暂无普通文件。</p>")
+  );
+}
+
+export function directoryPanel(host) {
+  const api = host.directories;
+  let folder = null,
+    selected = ".",
+    list = null,
+    model = null,
+    stamp = "",
+    auto = true,
+    term = "",
+    includeLarge = false,
+    trendChoice = "auto";
+  let $ = null,
+    project = null,
+    timer,
+    epoch = 0,
+    pollEpoch = -1,
+    disposed = false,
+    request = 0;
+  const announce = (t) => {
+    if ($ && $("#dir-status").textContent !== t)
+      $("#dir-status").textContent = t;
+  };
+  const visible = () => Boolean($ && !disposed);
+  const current = (n) => visible() && epoch === n;
+  function stopTimer() {
+    clearTimeout(timer);
+  }
+  function schedule() {
+    stopTimer();
+    if (visible() && folder && auto)
+      timer = setTimeout(() => void poll(), 3000);
+  }
+  function resetSelection() {
+    epoch++;
+    stopTimer();
+    list = null;
+    model = null;
+    stamp = "";
+    term = "";
+    includeLarge = false;
+  }
+  function defaultRun() {
+    return folder.runs.find((r) => r.hasVasp)?.path ?? ".";
+  }
+  function drawFiles() {
+    if (!list || !$) return;
+    $("#folder-files").innerHTML = groupedFiles(list, term);
+    $("#file-total").textContent =
+      list.files.length +
+      " 个文件" +
+      (list.limited ? " · 仅显示前 2500 个" : "");
+    $("#archive-run").disabled = !list.files.length || list.limited;
+  }
+  function showSelection() {
+    if (!$) return;
+    $("#folder-empty").hidden = Boolean(folder);
+    $("#folder-open").hidden = !folder;
+    if (!folder) return;
+    $("#root-name").textContent = folder.name;
+    $("#scan-limit").hidden = !folder.limited;
+    $("#run-select").innerHTML = folder.runs
+      .map(
+        (r) =>
+          '<option value="' +
+          esc(r.path) +
+          '">' +
+          esc(r.path === "." ? "项目根目录" : r.path) +
+          "</option>",
+      )
+      .join("");
+    $("#run-select").value = selected;
+    $("#monitor-trend").value = trendChoice;
+    $("#run-tree").innerHTML = runTree(folder.runs, selected);
+    $("#tree-count").textContent =
+      folder.runs.filter((r) => r.hasVasp).length + " 个算例";
+    $("#file-filter").value = term;
+    $("#large-files").checked = includeLarge;
+    $("#live-toggle").checked = auto;
+    $("#folder-files").textContent = "正在读取文件…";
+    $("#file-total").textContent = "";
+    $("#archive-run").disabled = true;
+    $("#monitor-state").textContent = model?.status ?? "正在读取日志…";
+    $("#monitor-data").innerHTML = model ? monitorBody(model, trendChoice) : "";
+    drawFiles();
+  }
+  async function poll(force = false) {
+    stopTimer();
+    if (!visible() || !folder) return;
+    const n = epoch;
+    if (pollEpoch === n) return;
+    if (!force && !host.isVisible()) {
+      schedule();
+      return;
+    }
+    pollEpoch = n;
+    try {
+      const response = await api.logs(
+        folder.token,
+        selected,
+        force ? "" : stamp,
+      );
+      if (!current(n)) return;
+      if (response.sample) {
+        const previous = model?.status;
+        model = convergence(response.sample);
+        stamp = response.stamp;
+        if (model.status !== previous)
+          $("#monitor-state").textContent = model.status;
+        $("#monitor-data").innerHTML = monitorBody(model, trendChoice);
+      }
+    } catch (e) {
+      if (current(n)) {
+        stamp = "";
+        model = null;
+        $("#monitor-data").textContent = "";
+        $("#monitor-state").textContent = "读取失败";
+        announce(e.message);
+      }
+    } finally {
+      if (pollEpoch === n) pollEpoch = -1;
+      if (current(n)) schedule();
+    }
+  }
+  async function loadRun() {
+    resetSelection();
+    announce("");
+    showSelection();
+    const n = epoch,
+      token = folder.token,
+      rel = selected;
+    await Promise.all([
+      poll(true),
+      (async () => {
+        try {
+          const fresh = await api.inspect(token, rel);
+          if (current(n)) {
+            list = fresh;
+            drawFiles();
+          }
+        } catch (e) {
+          if (current(n)) {
+            $("#folder-files").textContent = "无法列出此目录。";
+            announce(e.message);
+          }
+        }
+      })(),
+    ]);
+  }
+  async function attach(create) {
+    const serial = ++request;
+    const response = create
+      ? await api.create(
+          project.name,
+          exportWorkflow(
+            project,
+            project.workflow,
+            project.resources,
+            project.bandPath,
+          ),
+        )
+      : await api.choose();
+    if (!response) return;
+    if (!visible() || serial !== request) {
+      await api.release(response.token);
+      return;
+    }
+    const old = folder;
+    folder = response;
+    selected = defaultRun();
+    if (old) void api.release(old.token).catch(() => {});
+    await loadRun();
+  }
+  async function rescan() {
+    const n = epoch;
+    const idx = await api.scan(folder.token);
+    if (!current(n)) return;
+    Object.assign(folder, idx);
+    if (!idx.runs.some((r) => r.path === selected)) selected = defaultRun();
+    await loadRun();
+  }
+  function action(id, fn) {
+    const el = $("#" + id);
+    el.onclick = async () => {
+      if (!api) {
+        announce("请在 Ester Studio 桌面应用中选择目录。");
+        return;
+      }
+      const view = $;
+      el.disabled = true;
+      try {
+        await fn();
+      } catch (e) {
+        if ($ === view) announce(e.message);
+      } finally {
+        if ($ === view && el.isConnected) el.disabled = false;
+      }
+    };
+  }
+  return {
+    body(p) {
+      project = p;
+      const stageList = stages(p.workflow)
+        .map(
+          (s) =>
+            "<li><code>" +
+            esc(s.dir) +
+            "</code><span>" +
+            esc(s.label) +
+            "</span></li>",
+        )
+        .join("");
+      return (
+        '<div class="dir-toolbar actions"><button id="choose-folder" class="primary">' +
+        icon("folder") +
+        '选择已有目录</button><button id="create-folder">新建计算目录</button></div>' +
+        '<div id="dir-status" class="dir-status" role="status" aria-atomic="true"></div>' +
+        '<section id="folder-empty" class="panel"><div class="panelhead"><h2>当前工作流的目录结构</h2><button class="text-action" data-go="flow">更改工作流 ' +
+        icon("open") +
+        '</button></div><ul class="stage-tree">' +
+        stageList +
+        '</ul><p class="muted">新建目录会把当前项目的输入、提交脚本和阶段交接说明写到磁盘。已有计算可以直接选择根目录或某一算例。</p></section>' +
+        '<div id="folder-open" hidden><section class="panel folder-bar"><div><small>当前项目目录</small><h2 id="root-name"></h2></div><label>计算目录<select id="run-select"></select></label><div class="actions"><button id="scan-folders">刷新目录</button><button id="reveal-folder">打开所在目录 ' +
+        icon("open") +
+        '</button></div></section><p id="scan-limit" class="note" hidden>已达扫描范围或有目录无法读取，可直接选择下一级目录继续查看。</p>' +
+        '<details class="run-tree-panel"><summary>目录树 <small id="tree-count"></small></summary><div id="run-tree" aria-label="计算目录树"></div></details><div class="dir-grid"><section class="panel monitor-card"><div class="panelhead"><h2>收敛监控</h2><span class="monitor-state" id="monitor-state" role="status" aria-atomic="true"></span></div><div class="monitor-controls"><label><input type="checkbox" id="live-toggle">每 3 秒刷新</label><button id="read-logs">立即读取</button><label>曲线<select id="monitor-trend"><option value="auto">自动</option><option value="energy">离子步自由能</option><option value="electronic">电子步 ΔE</option><option value="force">最大原子力</option></select></label></div><div id="monitor-data"></div></section>' +
+        '<section class="panel"><div class="panelhead"><h2>算例文件</h2><small id="file-total"></small></div><label>筛选文件名<input type="search" id="file-filter" placeholder="例如 CHGCAR"></label><div id="folder-files"></div><div class="archive-actions"><label><input type="checkbox" id="large-files">归档时包含超过 32 MiB 的文件</label><button id="archive-run">保存分类副本</button><small>将此级目录的普通文件按用途复制到新位置，原算例可继续运行。</small></div></section></div></div>'
+      );
+    },
+    bind(find) {
+      $ = find;
+      epoch++;
+      showSelection();
+      action("choose-folder", () => attach(false));
+      action("create-folder", () => attach(true));
+      action("scan-folders", rescan);
+      action("reveal-folder", () => api.reveal(folder.token, selected));
+      action("read-logs", () => poll(true));
+      action("archive-run", async () => {
+        const n = epoch,
+          r = await api.archive(folder.token, selected, includeLarge);
+        if (r && current(n))
+          announce(
+            "已归档 " + r.count + " 个文件，跳过 " + r.skipped + " 个大文件。",
+          );
+      });
+      $("#run-tree").onclick = async (event) => {
+        const btn = event.target.closest("button[data-run-path]");
+        if (btn && btn.dataset.runPath !== selected) {
+          selected = btn.dataset.runPath;
+          await loadRun();
+          if ($)
+            $("#run-tree")?.querySelector('[aria-current="true"]')?.focus();
+        }
+      };
+      $("#run-select").onchange = async (e) => {
+        selected = e.target.value;
+        await loadRun();
+      };
+      $("#monitor-trend").onchange = (e) => {
+        trendChoice = e.target.value;
+        if (model)
+          $("#monitor-data").innerHTML = monitorBody(model, trendChoice);
+      };
+      $("#live-toggle").onchange = (e) => {
+        auto = e.target.checked;
+        if (auto) void poll(true);
+        else stopTimer();
+      };
+      $("#file-filter").oninput = (e) => {
+        term = e.target.value;
+        drawFiles();
+      };
+      $("#large-files").onchange = (e) => {
+        includeLarge = e.target.checked;
+      };
+      if (folder) void loadRun();
+    },
+    leave() {
+      stopTimer();
+      epoch++;
+      request++;
+      $ = null;
+    },
+    dispose() {
+      this.leave();
+      disposed = true;
+      if (folder) void api.release(folder.token).catch(() => {});
+      folder = null;
+    },
+  };
+}

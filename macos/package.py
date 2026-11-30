@@ -66,7 +66,7 @@ def bundle(output):
         props.pop('ElectronAsarIntegrity',None)
         props.update(CFBundleDisplayName=pkg['productName'],CFBundleName=pkg['productName'],
                      CFBundleIdentifier='io.github.369di-cmyk.esterstudio.macos',CFBundleExecutable='Ester Studio',
-                     CFBundleIconFile='Ester.icns',CFBundleShortVersionString='2.1.4',CFBundleVersion='21404',
+                     CFBundleIconFile='Ester.icns',CFBundleShortVersionString='2.1.4',CFBundleVersion='21405',
                      LSApplicationCategoryType='public.app-category.education',
                      NSHumanReadableCopyright='Copyright © 2026 Zixuan Zhang. Unofficial macOS port by SUNDI (@369di-cmyk).',
                      CFBundleDocumentTypes=[{'CFBundleTypeName':'Ester Studio Project','CFBundleTypeRole':'Editor',

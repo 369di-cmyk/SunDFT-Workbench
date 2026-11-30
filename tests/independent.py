@@ -28,11 +28,15 @@ import {initial} from './app/core/catalog.mjs';
 import {cart,parsePoscar,measure} from './app/core/inputs.mjs';
 import {hostModel,hostTransform} from './tests/host-geometry.mjs';
 import {outcar} from './app/core/results.mjs';
+import {convergence} from './app/core/convergence.mjs';
+import directories from './desktop/vasp-directories.cjs';
 import {xlsx} from './app/core/files.mjs';
 const f=process.argv[1],dir=process.argv[2],s=parsePoscar(initial.poscar),superstructure=hostTransform(hostModel(initial.poscar),{type:"supercell",repeat:[2,3,1]}).poscar;
 fs.writeFileSync(dir+'/POSCAR',initial.poscar);fs.writeFileSync(dir+'/super',superstructure);
 fs.writeFileSync(dir+'/export.xlsx',xlsx([{step:1,energy:-42.1},{step:2,energy:-42.58}]));
-const o=outcar(fs.readFileSync(f,'utf8'));console.log(JSON.stringify({outcar:o,coords:s.atoms.map(a=>cart(s,a)),dist:measure(s,0,5).distance}));
+fs.copyFileSync(f,dir+'/OUTCAR');
+const live=convergence(await directories.monitorSample(dir));
+const o=outcar(fs.readFileSync(f,'utf8'));console.log(JSON.stringify({monitor:{free:live.free,maxForce:live.maxForce},outcar:o,coords:s.atoms.map(a=>cart(s,a)),dist:measure(s,0,5).distance}));
 """
 with TemporaryDirectory() as td:
     p = Path(td)
@@ -53,6 +57,8 @@ with TemporaryDirectory() as td:
     np.testing.assert_allclose(
         [r["maxForce"] for r in result["outcar"]["forces"]], fmax, atol=1e-9, rtol=0
     )
+    np.testing.assert_allclose(result["monitor"]["free"], expected[-1], atol=1e-8, rtol=0)
+    np.testing.assert_allclose(result["monitor"]["maxForce"], fmax[-1], atol=1e-9, rtol=0)
     geometry = read(p / "POSCAR", format="vasp")
     np.testing.assert_allclose(geometry.positions, result["coords"], atol=1e-9)
     np.testing.assert_allclose(

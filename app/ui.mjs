@@ -1,4 +1,5 @@
 import metadata from "../package.json" with { type: "json" };
+import { crystalLinks, directoryPanel } from "./directories.mjs";
 import { extraPanel } from "./extras.mjs";
 
 import {
@@ -57,13 +58,15 @@ export function mountWorkbench(root, host) {
       }
     });
   }
+  const directories = directoryPanel(host);
   const pages = [
     ["home", "项目概览"],
     ["inputs", "输入与体检"],
     ["flow", "工作流与 Slurm"],
+    ["folders", "计算目录与收敛监控"],
     ["results", "结果分析"],
     ["extras", "扫描与续算"],
-    ["library", "参数手册"],
+    ["library", "资料与参数手册"],
   ];
   const headers = {
     extras: ["扫描与续算", "规划参数收敛测试、比较计算方法、检查续算条件。"],
@@ -71,7 +74,14 @@ export function mountWorkbench(root, host) {
     inputs: ["输入与体检", "保留原文，逐项核对参数和模板差异。"],
     flow: ["工作流与 Slurm", "逐步准备计算目录，明确上游文件和运行资源。"],
     results: ["结果分析", "从已有输出读取数据、绘图和导出。"],
-    library: ["参数手册", "查阅中文参数释义与 VASP 官方文档。"],
+    library: [
+      "资料与参数手册",
+      "查找晶体结构，查阅 INCAR 中文参数卡与 VASP 官方文档。",
+    ],
+    folders: [
+      "计算目录与收敛监控",
+      "按算例整理 VASP 文件，跟踪 OSZICAR 和 OUTCAR 的最新记录。",
+    ],
     about: ["关于与引用", "版本、原作者、修改者和反馈渠道。"],
   };
 
@@ -457,6 +467,7 @@ export function mountWorkbench(root, host) {
       '</button></div><div class="pipeline-items">' +
       stageList() +
       "</div></section>" +
+      '<div class="project-files home-resources"><span>工作资料</span><div class="actions"><button data-go="folders">计算目录与收敛监控</button><button data-go="library">晶体数据库</button></div></div>' +
       '<div class="project-files"><span>' +
       icon("folder") +
       '项目文件</span><div class="actions">' +
@@ -686,6 +697,7 @@ export function mountWorkbench(root, host) {
   function lib() {
     return (
       head() +
+      crystalLinks() +
       '<div class="panel"><label>搜索标签、中文名称或说明<input id="search" placeholder="如 EDIFFG、磁矩、色散" autocomplete="off"></label></div><div class="cards" id="cards"></div>'
     );
   }
@@ -736,13 +748,15 @@ export function mountWorkbench(root, host) {
   }
   function render() {
     if (!alive) return;
+    directories.leave();
     const short = {
       home: "概览",
       inputs: "输入体检",
       flow: "工作流",
       results: "结果分析",
       extras: "扫描与续算",
-      library: "参数手册",
+      library: "资料手册",
+      folders: "目录与监控",
     };
     $("#nav").innerHTML = pages
       .map(
@@ -754,7 +768,7 @@ export function mountWorkbench(root, host) {
           '" aria-current="' +
           (page === id ? "page" : "false") +
           '">' +
-          icon(id) +
+          icon(id === "folders" ? "folder" : id) +
           short[id] +
           "</button>",
       )
@@ -780,22 +794,24 @@ export function mountWorkbench(root, host) {
         ? home(s, issues)
         : page === "inputs"
           ? inputs(issues)
-          : page === "flow"
-            ? flow()
-            : page === "library"
-              ? lib()
-              : page === "extras"
-                ? ((a = extraPanel(p, save)), head() + a.body)
-                : page === "about"
-                  ? about()
-                  : ((a = analysisPanel({
-                      store: data,
-                      mode,
-                      notify,
-                      refresh: render,
-                      save,
-                    })),
-                    head() + a.body);
+          : page === "folders"
+            ? head() + directories.body(p)
+            : page === "flow"
+              ? flow()
+              : page === "library"
+                ? lib()
+                : page === "extras"
+                  ? ((a = extraPanel(p, save)), head() + a.body)
+                  : page === "about"
+                    ? about()
+                    : ((a = analysisPanel({
+                        store: data,
+                        mode,
+                        notify,
+                        refresh: render,
+                        save,
+                      })),
+                      head() + a.body);
     $("#content").innerHTML =
       (recovery ? '<p class="note alert">' + esc(recovery) + "</p>" : "") +
       body;
@@ -942,6 +958,7 @@ export function mountWorkbench(root, host) {
       paintCards();
       $("#search").oninput = (e) => paintCards(e.target.value);
     }
+    if (page === "folders") directories.bind($);
     if (a) a.bind($, act, all);
   }
   async function editInEster() {
@@ -1038,6 +1055,7 @@ export function mountWorkbench(root, host) {
   render();
   return () => {
     alive = false;
+    directories.dispose();
     document.removeEventListener("pointerdown", outside, true);
     clearTimeout(timer);
   };

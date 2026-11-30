@@ -77,6 +77,8 @@ export default function ElectrochemWorkspace(props: Props) {
         if (!bridge?.openSunDftReference) throw Error("桌面资料入口不可用。");
         await bridge.openSunDftReference(url);
       },
+      directories: bridge?.vaspDirectories,
+      isVisible: () => live.current.visible && !document.hidden,
       clusterHelper,
     });
     return () => {

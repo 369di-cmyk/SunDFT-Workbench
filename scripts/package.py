@@ -57,6 +57,8 @@ def package(source, output):
                     replaces[APP + p.relative_to(ROOT).as_posix()] = p
             for p in (ROOT / "desktop").glob("macos-*.cjs"):
                 replaces[APP + "desktop/" + p.name] = p
+            for name in ("vasp-directories.cjs", "vasp-crystals.json"):
+                replaces[APP + "desktop/" + name] = ROOT / "desktop" / name
             for name in ("README.md", "NOTICE.md", "TESTING.md", "CLUSTER.md"):
                 replaces[name] = ROOT / name
             replaces[APP + "CLUSTER.md"] = ROOT / "CLUSTER.md"

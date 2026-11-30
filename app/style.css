@@ -1014,3 +1014,241 @@ button.link {
 .model-constraints b {
   font-weight: 600;
 }
+
+.crystal-links {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+@container sundft (min-width:500px) {
+  .crystal-links {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container sundft (min-width:800px) {
+  .crystal-links {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container sundft (min-width:1080px) {
+  .crystal-links {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+.crystal-links a {
+  display: flex;
+  min-height: 58px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--ink);
+  text-decoration: none;
+}
+.crystal-links a:hover,
+.crystal-links a:focus-visible {
+  background: var(--light);
+  color: var(--brand);
+}
+.crystal-links small,
+.archive-actions small,
+.folder-bar small,
+.monitor-card > small {
+  display: block;
+  color: var(--mute);
+}
+.crystal-links .icon {
+  flex: none;
+  color: var(--brand);
+}
+.dir-toolbar,
+.home-resources {
+  margin-bottom: 12px;
+}
+.dir-status:not(:empty) {
+  margin: 0 0 10px;
+  color: var(--brand);
+  overflow-wrap: anywhere;
+}
+.stage-tree,
+.file-group ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.stage-tree li,
+.file-group li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--border);
+  padding: 7px 0;
+}
+.stage-tree li {
+  justify-content: flex-start;
+}
+.stage-tree code {
+  min-width: 10ch;
+  color: var(--brand);
+}
+.folder-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+}
+.folder-bar h2,
+.folder-bar label {
+  margin: 0;
+}
+.folder-bar h2,
+.file-group li span {
+  overflow-wrap: anywhere;
+}
+.folder-bar label {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.folder-bar select {
+  width: 100%;
+}
+.dir-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(250px, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.dir-grid .panel {
+  min-width: 0;
+}
+.monitor-controls,
+.archive-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.monitor-controls label,
+.archive-actions label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  min-height: 38px;
+}
+.monitor-controls label {
+  white-space: nowrap;
+}
+.monitor-controls select {
+  width: auto;
+  max-width: 100%;
+}
+.monitor-controls input,
+.archive-actions input {
+  width: auto;
+  min-height: 0;
+  margin: 0;
+}
+.monitor-state {
+  font-size: 12px;
+  color: var(--brand);
+  background: var(--light);
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+.monitor-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr));
+  gap: 14px 10px;
+  margin: 16px 0;
+}
+.monitor-metrics dt,
+.monitor-meta,
+.file-group small {
+  color: var(--mute);
+  font-size: 12px;
+}
+.monitor-metrics dd {
+  font-weight: 650;
+  margin: 3px 0 0;
+  overflow-wrap: anywhere;
+}
+.run-trend svg {
+  width: 100%;
+  height: auto;
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.file-group {
+  border-bottom: 1px solid var(--border);
+}
+.file-group summary {
+  cursor: pointer;
+  padding: 9px 0;
+  color: var(--ink);
+  font-weight: 600;
+}
+.file-group summary small {
+  margin-left: 5px;
+  font-weight: 400;
+}
+.file-group li {
+  font-family: var(--mono);
+  font-size: 12px;
+  border: 0;
+  padding: 3px 0;
+}
+.file-group li small {
+  white-space: nowrap;
+}
+.archive-actions {
+  border-top: 1px solid var(--border);
+  margin-top: 12px;
+  padding-top: 10px;
+}
+@container sundft (max-width:800px) {
+  .dir-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.run-tree-panel {
+  margin: 0 0 14px;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.run-tree-panel summary {
+  cursor: pointer;
+  min-height: 30px;
+  line-height: 30px;
+  font-weight: 650;
+}
+.run-tree-panel summary small {
+  color: var(--mute);
+  font-weight: 400;
+  margin-left: 6px;
+}
+#run-tree ul {
+  list-style: none;
+  margin: 3px 0;
+  padding-left: 18px;
+}
+#run-tree ul ul {
+  border-left: 1px solid var(--border);
+}
+#run-tree button {
+  font-family: var(--mono);
+  min-height: 30px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+#run-tree button[aria-current="true"] {
+  background: var(--light);
+  color: var(--brand);
+  font-weight: 650;
+}

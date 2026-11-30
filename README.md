@@ -33,4 +33,6 @@ Ester Studio 原作者为 **Zixuan Zhang（Ahey1）**。**SUNDI（369di-cmyk）*
 
 在 Apple M6、macOS 27.2.1 上，43 项科学内核回归全部通过。使用打包后的应用将 6 原子的 RuO₂ 扩成 12 原子、把已有薄层的总真空间距调为 15 Å，并将底层 6 个原子设为仅沿 c 移动。重新打开工程后核对了结构和保留的 540 eV 截断能。真实授权 VASP 求解、生产 Slurm 集群提交和 Intel Mac 仍待验证。[逐项验收、已知限制与测试方法](TESTING.md)
 
+GitHub Actions 也已在独立的 macOS 和 Windows x64 环境完成构建，并用打包后的桌面程序打开工程、检查 VASP 模块、重开工程和复读导出数据。Mac 任务另行挂载 DMG 并验证签名。本次公开下载提供 Apple Silicon 安装包。[查看两平台测试记录](https://github.com/369di-cmyk/SunDFT-Workbench/actions/runs/46367588029)
+
 安装、界面、输入文件与兼容性问题请发给本修改版维护者 SUNDI，附软件版本、操作系统与可分享的复现步骤。项目保留了上游稳定版检查流程。[反馈给 SUNDI](https://github.com/369di-cmyk/SunDFT-Workbench/issues)

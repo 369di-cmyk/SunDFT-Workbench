@@ -33,7 +33,7 @@
 
 ## 公开发行的双平台复测
 
-GitHub Actions 为 2.1.4-workbench.5 的发布提交 `66aa14c` 分别安排了 macOS 和 Windows x64 的构建、打包与桌面复测，详细状态和日志可在运行页面查看。[本版复测记录](https://github.com/369di-cmyk/SunDFT-Workbench/actions/runs/46429115468)
+2026 年 11 月 30 日，GitHub Actions 在 macOS 和 Windows x64 上分别通过了 2.1.4-workbench.5 发布提交 `66aa14c` 的构建、打包和 52 项自动测试。两个环境均运行了打包后的桌面程序，验证 VASP 目录与监控、工程保存重开和导出数据。Mac 任务另行挂载 DMG、验证应用签名并重新生成完整源码包。[macOS 测试日志](https://github.com/369di-cmyk/SunDFT-Workbench/actions/runs/46429115468/job/141883799657) · [Windows 测试日志](https://github.com/369di-cmyk/SunDFT-Workbench/actions/runs/46429115468/job/141883798984)
 
 ### 上一公开版 2.1.4-workbench.4
 

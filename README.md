@@ -40,6 +40,6 @@ Ester Studio 原作者为 **Zixuan Zhang（Ahey1）**。**SUNDI（369di-cmyk）*
 
 在 Apple M6、macOS 27.2.1 上通过了 52 项自动测试，其中 9 项覆盖新目录与监控功能。桌面程序测试使用真实文件夹追加、截断和重读日志。ASE 公开算例的自由能与最大原子力经过独立核对。原建模区的回归测试将 6 原子的 RuO₂ 扩成 12 原子，把薄层的总真空间距调为 15 Å，并将底层 6 个原子设为仅沿 c 移动。真实授权 VASP 求解、生产 Slurm 集群提交和 Intel Mac 仍待验证。[逐项验收、已知限制与测试方法](TESTING.md)
 
-本版的 GitHub Actions 包含独立的 macOS 和 Windows x64 构建、桌面应用操作及导出数据复核。具体步骤、平台状态和日志见同一份运行记录。[本版双平台测试](https://github.com/369di-cmyk/SunDFT-Workbench/actions/runs/46429115468)
+本版已通过 GitHub 独立 macOS 和 Windows x64 环境的构建、打包、52 项自动测试和桌面工程保存重开测试。macOS 任务另行挂载了 DMG 并验证应用签名。[本版双平台测试](https://github.com/369di-cmyk/SunDFT-Workbench/actions/runs/46429115468)
 
 安装、界面、输入文件与兼容性问题请发给本修改版维护者 SUNDI，附软件版本、操作系统与可分享的复现步骤。项目保留了上游稳定版检查流程。[反馈给 SUNDI](https://github.com/369di-cmyk/SunDFT-Workbench/issues)

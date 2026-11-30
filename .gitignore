@@ -1,8 +1,9 @@
-node_modules/
-dist/
-.cache/
-*.dmg
-*.zip
+/node_modules/
+/dist/
+/.cache/
+/release/
+/third-party/
+/macos/owner
 __pycache__/
+*.pyc
 .DS_Store
-

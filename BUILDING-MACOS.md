@@ -1,0 +1,52 @@
+# 构建和复测 Apple Silicon 版
+
+上游作者 Zixuan Zhang。SUNDI 维护非官方移植 2.1.4-macos.1。以下命令从源码根目录运行。需要 Apple Silicon Mac、Xcode Command Line Tools、带 npm 的 Node.js（本次 24.22.3）、Python 3 和网络。
+
+发行的完整源码 ZIP 已包含 `third-party/`。Git 仓库将上游的大型第三方材料保存于完整源码附件中。Git 克隆后可以运行以下命令恢复。它会校验官方压缩包的 SHA-256，再逐个提取对应文件。已下载官方源码压缩包时可以使用 `--archive /path/to/official-source.zip`。
+
+```sh
+python3 macos/restore-third-party.py
+```
+
+## 构建应用
+
+```sh
+npm ci
+npm run prepare:desktop
+npm run build
+python3 macos/package.py "release/Ester Studio for macOS.app"
+```
+
+指定一个全新的输出路径。打包器使用官方 Electron darwin-arm64、编译项目写锁辅助程序、嵌入原版协议、第三方声明和应用资源，然后用 macOS codesign 进行本地临时签名和完整性验证。构建 DMG 时请先运行同目录的打包脚本。
+
+```sh
+python3 macos/make-dmg.py "release/Ester Studio for macOS.app" "release/Ester-Studio-2.1.4-macos.1-arm64.dmg"
+```
+
+## 重做功能验收
+
+界面测试使用临时的用户配置目录和水分子 XYZ，运行打包好的应用并实际写入、读回工程和 PNG。测试结束后清理该临时目录。
+
+```sh
+node macos/test-ui.cjs "release/Ester Studio for macOS.app"
+node macos/test-inputs.cjs
+```
+
+需要科学功能时，在应用菜单安装科学环境，或运行下面的安装器。可预先设置环境变量 `ESTER_MACOS_SUPPORT_DIR` 指向一个专用的绝对目录。直接从源码运行的写锁测试需要已编译的辅助程序，下面的命令使用应用内已经编译的副本。
+
+```sh
+bash macos/install-science.command
+APP_RES="release/Ester Studio for macOS.app/Contents/Resources/app"
+node macos/test-science.cjs "$APP_RES"
+SCIENCE_PY=$(node -e 'process.stdout.write(require("./desktop/macos-runtime.cjs").chemistry(process.cwd()).executable)')
+node -e 'const r=require("./desktop/macos-runtime.cjs");process.stdout.write(JSON.stringify({...r.xtb(),...r.resident()}))' | "$SCIENCE_PY" -B macos/test-pes.py .
+```
+
+已经自行安装并获授权使用 ORCA 的用户可以检查本地执行器，同时检验生成器、求解和输出回读。
+
+```sh
+node macos/test-orca.cjs /absolute/path/to/orca
+node macos/test-inputs.cjs /absolute/path/to/orca
+```
+
+上游源码的提交、归档地址和 SHA-256 见版本记录。上游原始文件清单为 `source-export-manifest.json`，主要产品及第三方构建说明见 `BUILDING.md`。当前 Mac 工作树和完整源码附件使用根目录的原版协议。每周上游检查只读取发布状态；有新版本时，需要在 Mac 上重新构建、复测后发布。[上游基线](macos/upstream.json) · [功能验收表](MACOS-TESTING.md)

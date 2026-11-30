@@ -1,0 +1,44 @@
+.dynamics-panel {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.dynamics-panel .model-temperature-control {
+  position:relative; display:block; min-width:0; width:100%;
+}
+.dynamics-panel .model-temperature-control>.numeric-adaptive {
+  display:flex; width:100%; min-width:0;
+}
+.dynamics-panel .model-temperature-control>.numeric-adaptive>input {
+  padding-inline-end:calc(44px * var(--ui-font-scale,1))!important;
+}
+.dynamics-panel .model-temperature-unit {
+  position:absolute; inset-inline-end:calc(24px * var(--ui-font-scale,1)); top:50%; transform:translateY(-50%);
+  pointer-events:none; color:var(--ui-control-muted); font:inherit;
+}
+.dynamics-panel .xtb-electronic-fields { margin-top:0; }
+.dynamics-panel .input-settings-layout.input-settings-surface[data-input-layout=standard] .shared-input-stack { gap:4px; }
+.dynamics-compact-secondary,
+.dynamics-readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+.dynamics-compact-secondary { color: var(--ui-control-muted); }
+.dynamics-time,
+.dynamics-readout { font-variant-numeric: tabular-nums; }
+.dynamics-time output,
+.dynamics-readout output { font-weight: 600; }
+.dynamics-advanced {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dynamics-advanced summary { cursor: pointer; }
+.dynamics-advanced > :first-child + * { margin-block-start: 8px; }
+.dynamics-error,
+.dynamics-unavailable {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.dynamics-unavailable { color: var(--ui-control-muted); }

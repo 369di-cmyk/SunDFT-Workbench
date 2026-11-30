@@ -1,0 +1,5 @@
+.sampling-sphere-editor { min-width: 0; }
+.sampling-sphere-editor fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.sampling-sphere-minimum { font-variant-numeric: tabular-nums; }
+.sampling-sphere-error { color: #a52a2a; }
+.sampling-sphere-empty { color: var(--ui-control-muted); }

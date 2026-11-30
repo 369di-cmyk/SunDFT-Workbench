@@ -1,42 +1,32 @@
-# SunDFT Workbench
+# Ester Studio for macOS
 
-中文离线 VASP 工作台。导入现有输入，在三维晶胞里核对约束，检查模板差异，按依赖生成 Slurm 计算目录，再把已有输出转成图和数据。可在 Apple Silicon Mac 和 Windows x64 上使用。
+**2.1.4-macos.1 · Apple Silicon · 非官方修改版**
 
-**非官方修改版 0.1.0。** Ester Studio 原作者 Zixuan Zhang（Ahey1）。SUNDI（369di-cmyk）基于此前的 macOS 移植版复用周期几何内核，负责本工作台和反馈。遵循原作者的免费源码公开许可协议，非商业使用须遵守原协议，商业使用须事先取得原作者书面许可。[下载发行版](https://github.com/369di-cmyk/SunDFT-Workbench/releases/tag/v0.1.0) · [署名和科研引用](NOTICE.md) · [功能与验收](TESTING.md) · [报告问题](https://github.com/369di-cmyk/SunDFT-Workbench/issues)
+Ester Studio 是 **Zixuan Zhang（Ahey1）** 开发的计算化学桌面软件。**SUNDI（@369di-cmyk）** 负责本 macOS 移植、Mac 版测试与问题反馈。底层建模软件与科学工作流来自 Ester Studio 2.1.4。[原作者与官方发行](https://github.com/Ahey1/Ester-Studio/releases/tag/v2.1.4) · [Mac 版源码](https://github.com/369di-cmyk/Ester-Studio-macOS/tree/v2.1.4-macos.1)
 
 ## 安装
 
-- **Mac** 下载 macOS-arm64.dmg，打开并将 SunDFT Workbench 拖入“应用程序”。本版使用本地 ad-hoc 签名，未做 Apple 公证。来自互联网的首次打开可能需要在“系统设置 → 隐私与安全性”中针对该应用允许打开。支持 Apple Silicon，Electron 标注的最低系统为 macOS 13。
-- **Windows** 下载 Windows-x64.zip，完整解压到一个目录，运行里面的 SunDFT Workbench.exe。请保留同目录的 DLL 与 resources。便携包未做 Authenticode 签名。
-- 本机准备和分析无需 VASP 账号、云端 AI 或在线服务。需要实际计算时，由用户在有许可、有合适势文件的计算环境提交。
+1. 下载 `Ester-Studio-2.1.4-macos.1-arm64.dmg`。同版本的 `SHA256SUMS.txt` 提供安装包及完整源码包的 SHA-256。
+2. 打开磁盘映像，把 **Ester Studio for macOS.app** 拖入「应用程序」，再从「应用程序」打开。应用采用本地临时签名，尚未取得 Apple Developer ID 签名和公证。若系统提示无法验证开发者，请先核对文件摘要和来源，再到「系统设置 → 隐私与安全性」确认打开。
+3. 要使用 RDKit、xTB 或势能面计算，从屏幕顶部 **Ester Studio for macOS → 安装或检查科学计算环境…** 安装一次。首次需要联网，下载的是锁定版本的 conda-forge 包。安装成功后重新打开应用。在本次测试中，环境、包缓存和安装器合计约 1.7 GiB。
+4. 在 **Settings → 界面 → 界面配色** 选择皮肤。本版在原有六套配色上新增 **鸢尾紫、琥珀铜、峡湾蓝**，可配合白天和夜间外观使用。
 
-## 五分钟操作
+用户设置与科学环境保存在 `~/Library/Application Support/Ester Studio macOS/`。工程位置由用户选择。复制或备份 `.es` 工程时请保留整个工程目录，其中包括工程索引及资源。
 
-1. 初次打开会显示原创的六原子金红石 RuO₂ 教学晶胞。转动晶胞，点击两原子读取最近周期像的距离，在原子表检查 T/F。边界重复显示的是同一原子的镜像。
-2. 点击 **导入文件**，一起选择 INCAR、POSCAR、KPOINTS。首次导入实际输入时会清空教学输入。缺失项会在体检中显示。POTCAR 可从本地选择，仅元数据写入项目。
-3. 在 **输入与体检** 查看参数解释，修改原文或单个标签。把网上模板粘贴为自定义参考，分别看语义差异与两份原文。含位置相关额外数据的 CONTCAR 可保留原文，纯几何编辑须先另存处理。
-4. 在 **工作流与 Slurm** 选步骤，应用节点数、MPI 进程数、时限。导出 ZIP，各目录的“步骤说明”给出上游文件、验收条件及提交位置。变更泛函、结构、势和磁态后均需核实方法，网格与 ENCUT 仍需收敛测试。
-5. 导入已有结果，在 **结果分析** 选数据或曲线，导出 CSV、TSV、XLSX、SVG、PNG 或含来源和原始绘图数据的 ZIP。**扫描与续算** 可按节点小时预算生成参数扫描目录、比较两份项目的方法指纹，或检查续算输入。
+## 可以用来做什么
 
-同一会话中可撤销与重做。项目输入、资源和来源原文在本机自动保存，可导出 .sundft.json 在另一台机器继续。结果文件在内存中解析，重开项目后重新导入。每个结果文件上限 48 MiB，体数据首个网格最多 400 万点。内置演示没有物理收敛或材料性质的含义。
+已在 Apple M6 上验证 XYZ 导入、三维视口 PNG 导出、工程保存与重开、九套配色入口、zsh 终端、RDKit 格式转换、四种 xTB 优化、GFN2 单点与势能面、Gaussian/ORCA 输入文件生成，以及本机 ORCA 单文件运行及输出解析。每项测试的样例、通过条件、数值、可用范围和缺失功能均列入验收表。[逐项功能与测试记录](MACOS-TESTING.md)
 
-## 从源码运行与构建
+本机 ORCA 入口位于 **File → 运行本机 ORCA 输入文件…**。依次选择已获授权安装的 `orca` 主程序、内含坐标的独立 `.inp` 和输出父目录。程序为每次计算创建新目录，保存 `.out` 和 `stderr.log`。运行时保持应用打开。外部坐标、检查点和多阶段任务所需文件须按各程序要求另行组织。
 
-Node.js 24、npm、Python 3.10+。在干净目录安装开发依赖，启动任意平台桌面版：
+## 源码、许可与引用
 
-```sh
-npm ci
-npm test
-npm start
-```
+发行附件 `Ester-Studio-2.1.4-macos.1-source.zip` 含实际版本的产品源码、Mac 修改、依赖锁、打包和测试脚本，以及原作者随官方源码发布的第三方材料。Git 工作树中的大型上游第三方档案可按固定 SHA-256 从同一官方版本恢复。可从源码自行构建。[构建和复测](BUILDING-MACOS.md) · [第三方声明](MACOS-NOTICES.md)
 
-```sh
-npm run build:geometry
-python3 scripts/package.py darwin-arm64
-python3 scripts/package.py win32-x64
-```
+本移植沿用 Zixuan Zhang 的《Ester Studio 免费源码公开许可协议》2.1.4。遵守协议可免费用于非商业目的。商业用途须事先取得原作者的书面许可。第三方组件各自遵循随附许可。公开研究成果请说明实际用途，引用官方版本，注明本修改版的名称、版本和来源，并按实际使用情况引用方法和外部软件。软件论文的引用条件见原协议第四条。[原版协议全文](LICENSE.txt) · [官方版本](https://github.com/Ahey1/Ester-Studio/releases/tag/v2.1.4)
 
-打包脚本校验官方 Electron 的固定 SHA-256。macOS 打包需要 macOS 及命令行工具，Windows 便携包可跨平台打包。Linux 上开发启动需安装 Electron 的系统图形依赖。GitHub Actions 提供桌面回归，测试代码和实际验收范围见 TESTING.md。
+## 反馈与后续更新
 
+Mac 安装、界面、计算和皮肤问题请反馈给 **SUNDI**。建议附 Mac 芯片、macOS 版本、移植版本、复现步骤及可公开分享的最小样例。应用「帮助」菜单也提供反馈入口。[向 Mac 移植维护者反馈](https://github.com/369di-cmyk/Ester-Studio-macOS/issues)
 
-工作流页面也可导出 Python 集群助手，供已配置的 OpenSSH / Slurm 环境使用。可用命令、作业记录与恢复步骤见 [集群操作](CLUSTER.md)。
+本项目跟踪原作者的稳定版。仓库提供每周和手动两种上游版本检查。出现新版本后，维护者复核许可与第三方变更，合并上游源码，重新构建并完成 Mac 回归测试后发布。每个 Mac 标签固定对应的上游版本和修改源码。[上游版本记录](https://github.com/Ahey1/Ester-Studio/releases) · [本版上游记录](macos/upstream.json)

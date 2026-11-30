@@ -1,0 +1,48 @@
+/* Content layout only; fields, surfaces, type and actions use shared settings. */
+.advanced-configuration{display:flex;flex-direction:column;height:100%;min-width:0;min-height:0}
+.advanced-results{min-width:0;min-height:0}
+.advanced-configuration[hidden],.advanced-results[hidden]{display:none!important}
+.conformer-result-stage-list{display:grid;gap:7px}.conformer-result-stage{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;padding:8px 10px}.conformer-result-stage[aria-pressed=true]{border-color:var(--ui-control-border);background:var(--ui-control-selected-bg);color:var(--ui-control-selected-ink)}.conformer-result-stage span{white-space:nowrap;color:var(--ui-control-muted,#637c89)}
+.conformer-torsion-current{border-color:var(--ui-control-border);background:var(--ui-control-selected-bg)}
+.conformer-stage-results,.conformer-optimization-stages{display:grid;gap:12px;min-width:0}.conformer-result-card{min-width:0;scroll-margin-block:12px}.conformer-result-card [hidden]{display:none!important}.conformer-result-card .conformer-result-stage{width:100%;margin-bottom:8px}.conformer-energy-kind{margin:8px 0}.advanced-output-dialog{width:min(900px,calc(100vw - 40px));max-height:calc(100vh - 40px);overflow:auto}.advanced-output-dialog .input-settings-layout{min-height:0}.advanced-output-dialog>.shared-input-card-header{margin-bottom:12px}
+.advanced-workflow-entry {
+  display:flex; flex-direction:column; min-width:0; min-height:0; height:100%;
+  overflow-y:auto; scrollbar-gutter:stable;
+}
+.advanced-workflow-entry > .workflow-steps { flex:none; }
+.advanced-workflow-entry > .workflow-content-card.form-card {
+  flex:none; max-height:none; overscroll-behavior:auto;
+}
+.advanced-workflow-entry > .workflow-content-card > .engine-parameter-scroll {
+  flex:none; overflow:visible; scrollbar-gutter:auto;
+}
+.advanced-workflow-navigation{min-width:0}.advanced-workflow-current{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0;min-height:round(up,calc(44px * var(--ui-font-scale,1)),1px);padding:6px 8px;box-sizing:border-box;font:600 var(--ui-primary-size,16px)/1.5 "Segoe UI","Microsoft YaHei",system-ui,sans-serif}.advanced-workflow-current strong{font-weight:inherit}
+.advanced-configuration .conformer-configuration-surface.input-settings-layout .shared-input-field.conformer-choice-field{flex:0 1 auto;flex-wrap:nowrap;max-width:100%;min-width:0}.advanced-configuration .conformer-choice-field>.shared-input-field-control{flex:0 1 auto;min-inline-size:0}.advanced-configuration .conformer-choice-field>.shared-input-field-control>select{width:auto;inline-size:auto;max-width:100%;field-sizing:content}
+.conformer-choice-field>.shared-input-field-label{flex:none;white-space:nowrap}
+.input-settings-layout.input-settings-surface .mixed-sampling-card{margin:0;background:#fff;min-width:0}
+.mixed-sampling-card>summary{display:flex;align-items:center;flex-wrap:wrap;gap:8px;cursor:pointer;list-style:none}
+.mixed-sampling-card>summary::before{content:'▸';flex:0 0 auto}.mixed-sampling-card[open]>summary::before{content:'▾'}
+.mixed-sampling-card>summary>span:first-child{flex:1;min-width:0}
+.mixed-sampling-card-actions{display:inline-flex;align-items:center;flex-wrap:wrap;gap:8px}
+.mixed-sampling-card-status{font-size:.9em;font-weight:400}
+.mixed-sampling-card>.conformer-molecular-sampling-content{margin-top:10px}
+.conformer-sampling-card{display:grid;gap:8px;min-width:0}.conformer-card-progress{padding-inline:12px}.conformer-card-progress p{margin:0}.conformer-progress-row progress{flex:1 1 8em;min-width:0}.conformer-sampling-parameters,.conformer-advanced-groups,.conformer-deduplication{border:0;margin:0;padding:0;min-width:0}
+.advanced-configuration[data-testid=mixed-conformer-workspace]>.engine-parameter-scroll{min-width:0}
+.conformer-configuration-surface,.conformer-results-surface{padding:0;background:var(--ui-page-bg)}
+.conformer-progress-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.conformer-progress-row>p{margin:0}
+.conformer-equivalence-description{padding-inline-start:24px;min-width:0}.conformer-equivalence-description p{margin:0;overflow-wrap:anywhere}.conformer-stage-progress{display:grid;gap:8px}
+.conformer-inline-fact{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.conformer-clustering-row>.shared-input-checkbox{margin:0;white-space:nowrap}
+.conformer-run-error details{margin-top:6px}.conformer-run-error summary{cursor:pointer}.conformer-run-error pre{white-space:pre-wrap;overflow-wrap:anywhere;max-block-size:20em;overflow:auto;font:inherit}
+.conformer-manual-protection{display:grid;gap:8px;margin:0;padding:0;border:0;min-width:0}
+.advanced-coordinate-definition{min-width:0;border-block-start:1px solid var(--input-card-border);padding-block-start:var(--input-gap,8px)}
+.advanced-coordinate-readout{color:var(--ui-note-ink,#5A707A);font:inherit;overflow-wrap:anywhere}
+.advanced-coordinate-definition .interactive-selection-header .shared-input-card-title{color:var(--ui-field-ink,#3C5763)}
+.mixed-sampling-card>summary>.shared-input-section-label{color:var(--ui-section-ink,#13766E)}
+.conformer-result-stage[aria-pressed=true] span{color:inherit}
+.input-settings-layout.input-settings-surface .conformer-stop-action:not(:disabled){color:#a52a2a;border-color:#ad534b;background:#fff4f3}
+.input-settings-layout.input-settings-surface .conformer-stop-action:not(:disabled):hover{background:#fae8e8}
+.conformer-configuration-surface.input-settings-layout { --input-radius:12px; --input-card-bg:var(--ui-surface-bg); }
+.conformer-configuration-surface .shared-input-subcard { border-radius:10px; }
+.conformer-configuration-surface .mixed-sampling-card { border-radius:10px; }

@@ -1,0 +1,256 @@
+{
+  "version": "2.1.4-macos.1",
+  "upstream": "v2.1.4",
+  "files": [
+    {
+      "path": ".github/ISSUE_TEMPLATE/mac-bug.yml",
+      "upstreamSha256": null,
+      "portSha256": "a6b725ad933576fcdd82dac95b7a82a7eca11fc147c47dd699e6ca13e97e89fe"
+    },
+    {
+      "path": ".github/workflows/upstream.yml",
+      "upstreamSha256": null,
+      "portSha256": "7ca03cb4f909a967e17d153cc7b452c045b6edda4b9442c304438e37761f2c22"
+    },
+    {
+      "path": ".gitignore",
+      "upstreamSha256": null,
+      "portSha256": "d3a9a5c5f5f800d82056f11f522af0827bb7e2d0d06b9eb5b7e5b083091d5655"
+    },
+    {
+      "path": "BUILDING-MACOS.md",
+      "upstreamSha256": null,
+      "portSha256": "db187302090c16fdf40662a499cd18e097085990ca2145ebd236d6fefdbcc816"
+    },
+    {
+      "path": "MACOS-NOTICES.md",
+      "upstreamSha256": null,
+      "portSha256": "f50c987f79467a874d6ed1e5adbe8aefe88047b14c6603d2eb1e9067f5957c0c"
+    },
+    {
+      "path": "MACOS-TESTING.md",
+      "upstreamSha256": null,
+      "portSha256": "2c6b65265e63f1ac1be70b17e46f9c0dce348f747fd74960de945fbb30fb25df"
+    },
+    {
+      "path": "README-MACOS.md",
+      "upstreamSha256": null,
+      "portSha256": "a38ed6d1841aa4a682d370bce6b8eace65da7755b03fef0565c6ef44cd748404"
+    },
+    {
+      "path": "desktop/chemistry/macos_dylibs.py",
+      "upstreamSha256": null,
+      "portSha256": "2334d5edf72f83e8fcb9279f77837a9b81791eb80cc6df42eb2bb3ed18cc93b9"
+    },
+    {
+      "path": "desktop/chemistry/pes_core.py",
+      "upstreamSha256": "fecdf5d005a7c77635ce6472f1db42e607ed5ef3ec4a916d3126ef9220a49b26",
+      "portSha256": "69d695efed1939df9ec2f3043fb54ab9e2ade039f9877436c95c2dc6dad0786c"
+    },
+    {
+      "path": "desktop/chemistry/pes_libxtb.py",
+      "upstreamSha256": "77bf92d873b0f9c17e80b0c8730123eb7f8ed5d6e3789928e5f0f9cffaf6dedf",
+      "portSha256": "4a2de376e4d7b04d0e992dcee3488001f6d3452d4bfe868c1e2455897282c0de"
+    },
+    {
+      "path": "desktop/cpu-resources.cjs",
+      "upstreamSha256": "76d1f88aa8fe845b86de9fef5b601f5e953b7e0097650d44b3e84c7334e1e1df",
+      "portSha256": "32014e8ce0af5b9e3c1f50fead2b854a9fb03c00ff4ff4611f74f99adf4371f6"
+    },
+    {
+      "path": "desktop/current-runtime.cjs",
+      "upstreamSha256": "9721ee5cbb546b1f1710f655d0c087712a92288b14d609bf38ef65a7f4b1c435",
+      "portSha256": "3da407e7f4c108800c1cc4cf888af4ea9f2beb99cd215c9416e1ace2b5e4b784"
+    },
+    {
+      "path": "desktop/dynamics-host.cjs",
+      "upstreamSha256": "ab6506f74cb63dbccaf48e4d28bbd3b126b2af3386fd2901cae889543097d466",
+      "portSha256": "65d02af5ae066ae6281ac948cc8740dc26de3fbee668749257fd0f739a249475"
+    },
+    {
+      "path": "desktop/macos-orca.cjs",
+      "upstreamSha256": null,
+      "portSha256": "170800234a7e1a96a2f8f3952990734e39a16efcab6cc053de7d2621759c4704"
+    },
+    {
+      "path": "desktop/macos-process.cjs",
+      "upstreamSha256": null,
+      "portSha256": "ffde89d42aa15e2caa347929a150408472235412b3f7d551dac4337dfbcc3ecd"
+    },
+    {
+      "path": "desktop/macos-runtime.cjs",
+      "upstreamSha256": null,
+      "portSha256": "c2037f335c889042665077753cbbc7f9f1ce0e4f23062c791e2ab8935bf53a37"
+    },
+    {
+      "path": "desktop/main.cjs",
+      "upstreamSha256": "72a47a60ec290dda03575ff1d23fad6569d0bdd3b07ceed93a1d77fbe0912862",
+      "portSha256": "e597643cec2fb21146a6cccea2a629a1007b2320f3b0454455f80d0a384710a7"
+    },
+    {
+      "path": "desktop/mcp-assistant-skill.cjs",
+      "upstreamSha256": "dffe7256add7e66b49f6f1f54ac7f1457f08b5e1760d8e8e8d24684e6ff272e0",
+      "portSha256": "68ce08b656758352dbe1cde87706c028f156e7c3b8e2c45aa76d829b3226f112"
+    },
+    {
+      "path": "desktop/mcp-terminal.cjs",
+      "upstreamSha256": "273f07aa31ca3dfd7c7e80ed68ef01adf54effa8ecbe774bb69ec7298ebd1fa6",
+      "portSha256": "fc0c3abcecfc4eaf1aa60032f9e7951286d7bee03ce65cbe67e23eda7fd19380"
+    },
+    {
+      "path": "desktop/native-runtime-diagnostics.cjs",
+      "upstreamSha256": "2721326a4906ff53640e407e8268ed3bbcf4e620932694fdd600ccd1f5e010ab",
+      "portSha256": "618149f3499fc9671ecf4ec15b1ef2448a1a5d5ddf2e9f59e8164c04fd218887"
+    },
+    {
+      "path": "desktop/pes-runtime.cjs",
+      "upstreamSha256": "9709ad66e0818a8cf282162292be3c23d6a8096193bebf99c07035ab9453dc0a",
+      "portSha256": "9032b6518bb25e5e955647ec584fdd5add5516438f733a2708cbdc39ebc098cb"
+    },
+    {
+      "path": "desktop/portable-profile.cjs",
+      "upstreamSha256": "bc32f836a2dbce37271d30b1d2e42e791cb9374d6b092102bc04c1812bf91f04",
+      "portSha256": "1ac14a8492089f8282ac0ada824926281bf04cdb6f4bac24e1ed66ead625a5d0"
+    },
+    {
+      "path": "desktop/runtime.cjs",
+      "upstreamSha256": "8c01150b0aa6f3b78f9ebc04f987a8a4e9cfd12ca3ba2042cc91fd7b4adc629e",
+      "portSha256": "de1f05b874b5e021360bed75ad78ccb7ee38303c29a6822ef0146ebeec250c09"
+    },
+    {
+      "path": "desktop/task-system/platform/process-identity.cjs",
+      "upstreamSha256": "9c0e0017b5e6189c43e217e9a15d9e8c7804c84e3e62dd29bdd1a8b72361d040",
+      "portSha256": "8e31a483031f4b0aa2d5fcdde3826852438a85afe5fce1e8b2a718204fcd1bd2"
+    },
+    {
+      "path": "desktop/workbench-menu.cjs",
+      "upstreamSha256": "c49b9e7af695dca77ca74d71644f02e839c44e8841d0fbfbe540da3426decf9d",
+      "portSha256": "8317adf8298078ffd4a60e8033378b8fef9f50d533db6e21af325e9bf1f08a09"
+    },
+    {
+      "path": "desktop/xtb-runtime.cjs",
+      "upstreamSha256": "74ea7f8db9349052e4f0807957596e1ccf2908a078d96c1d0c2ccdc7ede26ba7",
+      "portSha256": "9afd08b216e4231cf124b7dff3875256fba9c21987e4d947d22ffa68801f2f11"
+    },
+    {
+      "path": "macos/install-science.command",
+      "upstreamSha256": null,
+      "portSha256": "5088538c2fc757b3c66ff45fc3cf5881cbb9f9533f9036fee630c62e40e8c27b"
+    },
+    {
+      "path": "macos/make-dmg.py",
+      "upstreamSha256": null,
+      "portSha256": "dada7df0fe18a2495119dcc7b85dcee5f95f367f034486d36a0612e59b13a3c5"
+    },
+    {
+      "path": "macos/owner.m",
+      "upstreamSha256": null,
+      "portSha256": "3fffec2d3f6855ca05e713ee1fde583e94040a8ca84bd40fa4953810aa2ed8e8"
+    },
+    {
+      "path": "macos/package.py",
+      "upstreamSha256": null,
+      "portSha256": "873114fd65d59750d79dfdb2e3fd46989bfc1ddc8bfdccf0bef87d21b34dac6b"
+    },
+    {
+      "path": "macos/prepare-science.py",
+      "upstreamSha256": null,
+      "portSha256": "be88c5fa14eb76b5c5f8848d409eccb2bb87edd5deb9a010e1b73904e0adf448"
+    },
+    {
+      "path": "macos/restore-third-party.py",
+      "upstreamSha256": null,
+      "portSha256": "9f430f73db902f5025a1cc84aa4049679193c267d4cdf5515d787aa0dbbf2f92"
+    },
+    {
+      "path": "macos/science-osx-arm64.lock",
+      "upstreamSha256": null,
+      "portSha256": "449807972343a0d9e4c1bd76ea5874ff04625155aa0d1a2b7db79073b6a2d934"
+    },
+    {
+      "path": "macos/test-inputs.cjs",
+      "upstreamSha256": null,
+      "portSha256": "88159f0bd6b23eb9652b9a9e84e07c962b0023581d2779d07551b13882d9dda6"
+    },
+    {
+      "path": "macos/test-orca.cjs",
+      "upstreamSha256": null,
+      "portSha256": "641bdd5265439b8c8a5adc1f99a53fd7aa52d2d9e081af4f0d40d0378d573045"
+    },
+    {
+      "path": "macos/test-pes.py",
+      "upstreamSha256": null,
+      "portSha256": "cd3cd6686ab68ce89e856734d1b27ff0759f5674f77537a92def32c32e6b9a70"
+    },
+    {
+      "path": "macos/test-science.cjs",
+      "upstreamSha256": null,
+      "portSha256": "69da9738f3cad0b48936d1a6e42ecc133ebda2515f922d11d06885ff1dd2dc20"
+    },
+    {
+      "path": "macos/test-ui.cjs",
+      "upstreamSha256": null,
+      "portSha256": "ba17edfe9f3bb8da1e375de31a1bcefa36bddc0da5a0cf0b2f7714a9be584cd3"
+    },
+    {
+      "path": "macos/upstream.json",
+      "upstreamSha256": null,
+      "portSha256": "57996f12be5a96596894f5269ddcb366b259ddc58932ff45ef19f6e7030cb0b7"
+    },
+    {
+      "path": "package-lock.json",
+      "upstreamSha256": "adf42b3ec1c1619d9cea4bb7b3f512b302dc082bb348025e2be515b3790fa8d4",
+      "portSha256": "6379fccb7758ef25c5e46e2b0e1afe14700cc407db636beb40bfd58867b427a7"
+    },
+    {
+      "path": "package.json",
+      "upstreamSha256": "3f2d8a6eeff17779721dac64b355569bb6eea9d0292abfa2df72d198956e16ed",
+      "portSha256": "22cc603d376ed82c5ad9943c512feae48a190391fb0f6aa4bac00dd18d084bf1"
+    },
+    {
+      "path": "src/main.tsx",
+      "upstreamSha256": "59e806aa5488631488c96bf97defd7b120ca066f61b19187a1cb4ea871f39408",
+      "portSha256": "73f0280e6ab2f82ba8bfbc60904d707bdb60ab77cbd0f14d02c3d7b9bd53b4c0"
+    },
+    {
+      "path": "src/web/FirstRunLicense.tsx",
+      "upstreamSha256": "35860b6576b8b138ae5f8f02dd012311a5a14a7df28a0d1c7174ce15ac29c1bd",
+      "portSha256": "1b6d7a3d11598457307613bd812b404a3b03d6d5179dce4649288b5ac02e2c4b"
+    },
+    {
+      "path": "src/web/InterfaceThemeControl.tsx",
+      "upstreamSha256": "8ad15e3c2313697193fea2a96b55f506f545a00f5c60ab922164867c8dee7b67",
+      "portSha256": "588963e50b630a29f9f41d163cb827cf9ec70dee916809ca5b20b2a481ab3981"
+    },
+    {
+      "path": "src/web/interface-theme-preferences.ts",
+      "upstreamSha256": "b390e9e8274a8d8bc0827ee80bc97ab4bc9e9e00e93a11fa0b008d5d00b2a00d",
+      "portSha256": "84e2c70f9ad8a2ff6ea5a533c17bae8afadaa9dd5d54863ccb8aa2402c5aade9"
+    },
+    {
+      "path": "src/web/macos-themes.css",
+      "upstreamSha256": null,
+      "portSha256": "c3db99398bf8b9dfc7ac6250749838e490ada3851e4b5cd2a82d1be9bb2960e7"
+    },
+    {
+      "path": "src/web/mcp/AgentTerminal.tsx",
+      "upstreamSha256": "4a6f36863b0dff361f9cde2ab3f9aa6b9de4e024b5e837f62d47bdaebe628f55",
+      "portSha256": "8860a36b846ae73c689dbfec78f824b4a9487076bfcf4c4d3a37cca951868799"
+    },
+    {
+      "path": "src/web/modeling/SettingsPanel.tsx",
+      "upstreamSha256": "91fa4c9d48897acd04db0863d196e450fd83b0d973d3a0c42b8a40cc9b6b2904",
+      "portSha256": "d8f2e5bfa1220bf870167c425f63a7dab8e53e3383f3751abc50f0fb7ff7e2ea"
+    },
+    {
+      "path": "README.md",
+      "upstreamSha256": "616ecaa40138b43e050b587cb2a7abf1a81d1c92c11583ea14d1667dc6c0e200",
+      "portSha256": "a38ed6d1841aa4a682d370bce6b8eace65da7755b03fef0565c6ef44cd748404"
+    },
+    {
+      "path": "README-UPSTREAM.md",
+      "upstreamSha256": null,
+      "portSha256": "616ecaa40138b43e050b587cb2a7abf1a81d1c92c11583ea14d1667dc6c0e200"
+    }
+  ]
+}

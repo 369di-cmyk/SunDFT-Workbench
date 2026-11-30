@@ -1,0 +1,145 @@
+'use strict';
+
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const { requiresResidentLibrary, usesFixedCellTblite } = require('./pes-security.cjs');
+const { resolveMdTblite } = require('./current-runtime.cjs');
+const lockPath = path.join(__dirname, 'packaging', 'pes-runtime.lock.json');
+const lock = require(lockPath);
+const digests = new Map();
+
+function digest(file) {
+  const signature = stat => JSON.stringify([stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs]);
+  const initial = signature(fs.statSync(file));
+  const previous = digests.get(file);
+  if (previous?.signature === initial) return previous.value;
+  const handle = fs.openSync(file, 'r');
+  try {
+    if (signature(fs.fstatSync(handle)) !== initial) throw new Error('PES runtime member changed before reading');
+    const value = crypto.createHash('sha256').update(fs.readFileSync(handle)).digest('hex');
+    if (signature(fs.fstatSync(handle)) !== initial) throw new Error('PES runtime member changed during reading');
+    digests.set(file, { signature: initial, value });
+    return value;
+  } finally {
+    fs.closeSync(handle);
+  }
+}
+
+function pythonEnvironment(executable) {
+  if (process.platform === 'darwin') return { ...process.env, PATH: [path.dirname(executable), '/usr/bin', '/bin'].join(':') };
+  const python = path.dirname(executable);
+  const windows = process.env.SystemRoot || 'C:\\Windows';
+  // Windows compares PATH keys case-insensitively. Use the bundled DLLs first.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toUpperCase() !== 'PATH'));
+  env.PATH = [path.join(python, 'Library', 'bin'), python, path.join(windows, 'System32'), windows].join(path.delimiter);
+  return env;
+}
+
+function ownedMember(root, relative) {
+  const displacement = typeof relative === 'string' ? path.relative(root, path.resolve(root, relative)) : '..';
+  if (typeof relative !== 'string' || !relative || path.isAbsolute(relative)
+    || path.isAbsolute(displacement) || displacement.split(path.sep).includes('..')) {
+    throw new Error('PES runtime member escaped its declared location');
+  }
+  const member = path.join(root, relative);
+  const identity = fs.lstatSync(member);
+  const actual = fs.realpathSync.native(member);
+  if (!identity.isFile() || path.relative(member, actual) !== '') {
+    throw new Error('PES runtime member escaped its declared location');
+  }
+  return member;
+}
+
+function resolveResidentLibrary(root, declaration = lock.residentLibrary) {
+  const displacement = typeof declaration?.subdirectory === 'string'
+    ? path.relative(root, path.resolve(root, declaration.subdirectory)) : '..';
+  if (!declaration || typeof declaration.subdirectory !== 'string' || !declaration.subdirectory
+    || path.isAbsolute(declaration.subdirectory)
+    || path.isAbsolute(displacement) || displacement.split(path.sep).includes('..')) {
+    throw new Error('The resident PES library is not declared in this runtime lock');
+  }
+  const libraryRoot = path.resolve(root, declaration.subdirectory);
+  const manifestPath = ownedMember(libraryRoot, declaration.manifestPath);
+  if (!/^[a-f0-9]{64}$/.test(declaration.manifestSha256 ?? '') || digest(manifestPath) !== declaration.manifestSha256) {
+    throw new Error('PES resident library manifest identity changed');
+  }
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  if (manifest.schema !== declaration.schema || manifest.platform !== 'win32-x64'
+    || !Array.isArray(manifest.files)) throw new Error('PES resident library manifest is invalid');
+  // The worker verifies the full native closure at load. The host rechecks the
+  // small set of members that may be reopened for every task.
+  const fallbackDirectory = manifest.parameterDirectory ?? 'data';
+  const additional = [['gfn0', 'param_gfn0-xtb.txt'], ['gfnff', '.param_gfnff.xtb']]
+    .map(([method, filename]) => manifest.parameters?.[method] ?? `${fallbackDirectory}/${filename}`)
+    .filter(relative => manifest.files.some(entry => entry.path === relative));
+  for (const relative of [manifest.libraryRelativePath, manifest.parameters?.gfn1, manifest.parameters?.gfn2, ...additional]) {
+    const entry = manifest.files.find(row => row.path === relative);
+    const member = ownedMember(libraryRoot, relative);
+    if (!entry || !/^[a-f0-9]{64}$/.test(entry.sha256 ?? '') || fs.statSync(member).size !== entry.bytes
+      || digest(member) !== entry.sha256) throw new Error('PES resident library or parameter identity changed');
+  }
+  return { libxtbRoot: libraryRoot, libxtbManifestSha256: declaration.manifestSha256 };
+}
+
+function pesRuntimeRoot({ packaged, resourcesPath, appPath }) {
+  if (process.platform !== 'win32' || process.arch !== 'x64') {
+    throw new Error('The bundled PES runtime requires Windows x64');
+  }
+  const parent = packaged ? resourcesPath : appPath;
+  if (typeof parent !== 'string' || !path.isAbsolute(parent)) {
+    throw new Error('PES runtime requires an absolute application location');
+  }
+  return path.join(parent, packaged ? lock.subdirectory : lock.developmentRoot);
+}
+
+function resolveMdResidentLibrary(location) {
+  if (process.platform === 'darwin') return require('./macos-runtime.cjs').resident();
+  return resolveResidentLibrary(pesRuntimeRoot(location));
+}
+
+function resolvePesRuntime({ request, ...location }) {
+  if (process.platform === 'darwin') {
+    const mac = require('./macos-runtime.cjs');
+    const runtime = mac.chemistry(location.appPath, 'pes_worker.py');
+    const resolved = { ...runtime, workerIdentity: digest(runtime.executable) + ':' + digest(runtime.args.at(-1)) };
+    if (requiresResidentLibrary(request)) Object.assign(resolved, mac.resident());
+    if (usesFixedCellTblite(request)) resolved.tblite = mac.tblite();
+    return resolved;
+  }
+  const root = pesRuntimeRoot(location);
+  try {
+    const manifest = JSON.parse(fs.readFileSync(ownedMember(root, 'runtime.json'), 'utf8'));
+    if (manifest.schema !== lock.schema || manifest.lockSha256 !== digest(lockPath)) {
+      throw new Error('The runtime manifest belongs to another dependency lock');
+    }
+    const executable = ownedMember(root, lock.entrypoints.python);
+    const bootstrap = ownedMember(root, lock.entrypoints.bootstrap);
+    const worker = ownedMember(root, lock.entrypoints.worker);
+    const entrypointIdentities = [
+      ['python', executable, lock.pythonSha256],
+      ['bootstrap', bootstrap, lock.bootstrapSha256],
+      ['worker', worker, manifest.entrypointSha256?.worker],
+    ];
+    for (const [name, file, expected] of entrypointIdentities) {
+      if (typeof expected !== 'string' || digest(file) !== expected) {
+        throw new Error(`PES runtime ${name} identity changed`);
+      }
+    }
+    const resolved = { executable, args: ['-I', '-B', bootstrap, '--pes-worker'], cwd: root,
+      workerIdentity: entrypointIdentities.map(([, , expected]) => expected).join(':') };
+    if (requiresResidentLibrary(request)) {
+      try { Object.assign(resolved, resolveResidentLibrary(root)); }
+      catch (error) { resolved.libxtbError = error.message; }
+    }
+    if (usesFixedCellTblite(request)) {
+      try { resolved.tblite = resolveMdTblite(location); }
+      catch (error) { resolved.tbliteError = error.message; }
+    }
+    return resolved;
+  } catch (error) {
+    throw new Error(`The bundled PES runtime is unavailable: ${error.message}`, { cause: error });
+  }
+}
+
+module.exports = { pythonEnvironment, resolvePesRuntime, resolveResidentLibrary, resolveMdResidentLibrary };

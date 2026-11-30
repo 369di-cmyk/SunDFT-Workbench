@@ -1,0 +1,9 @@
+{
+  "repository": "Ahey1/Ester-Studio",
+  "tag": "v2.1.4",
+  "productSourceCommit": "16a5d96dea13ba024fbbada5978c4bdcc8c125f3",
+  "sourceArchive": "https://github.com/Ahey1/Ester-Studio/releases/download/v2.1.4/Ester-Studio-v2.1.4-source-code.zip",
+  "sourceSha256": "62b4d20fd8888dc2a46fd008c34c5bcca91c3e6223ec2b29662f397a1400df40",
+  "archiveRoot": "Ester-Studio-v2.1.4-source-code",
+  "portVersion": "2.1.4-macos.1"
+}

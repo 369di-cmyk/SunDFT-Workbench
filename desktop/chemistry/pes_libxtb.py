@@ -1,0 +1,705 @@
+"""Owned, sequential libxtb PES E/G with one mutable electronic state per node.
+
+The desktop resolver supplies the verified runtime root. This module never
+searches the user PATH, imports a research installation, or spawns CLI E/G.
+Native Hessian and explicit bond-order requests keep their existing provider.
+"""
+from __future__ import annotations
+
+import ctypes as C
+import copy
+import hashlib
+import json
+import math
+import os
+import sys
+from pathlib import Path
+import re
+import threading
+import time
+
+import numpy as np
+
+from pes_core import (BOHR_ANGSTROM, PesCancelled, PesError, atom_numbers, electronic_accuracy, initial_positions,
+                      native_electronic_failure, native_shared_failure, require)
+
+P = C.c_void_p
+_resident_api = None
+
+
+def prepare_resident_api(runtime):
+    """Retain only immutable library identity and bindings in a resident worker."""
+    global _resident_api
+    root = runtime.get('libxtbRoot')
+    digest = runtime.get('libxtbManifestSha256')
+    if _resident_api is None:
+        _resident_api = LibXtbApi(root, 1, digest)
+    require(Path(root) == _resident_api.root and digest == _resident_api.manifest_sha256,
+            'Resident libxtb runtime identity changed', 'PES_LIBXTB_RUNTIME')
+    return _resident_api
+
+
+def close_resident_api():
+    global _resident_api
+    if _resident_api is not None:
+        _resident_api.close()
+        _resident_api = None
+
+
+def _digest(file):
+    with file.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def _member(root, relative):
+    from conformer_gfnff import ordinary_file
+    require(isinstance(relative, str) and not Path(relative).is_absolute(), 'Invalid libxtb runtime member', 'PES_LIBXTB_RUNTIME')
+    file = root / relative
+    require(file.resolve().is_relative_to(root), 'libxtb runtime member escaped its root', 'PES_LIBXTB_RUNTIME')
+    return ordinary_file(file)
+
+
+class LibXtbApi:
+    def __init__(self, root, threads, expected_manifest=None):
+        from conformer_gfnff import ordinary_directory
+        require(isinstance(root, str) and Path(root).is_absolute(), 'Missing trusted libxtb runtime root', 'PES_LIBXTB_RUNTIME')
+        self.root = ordinary_directory(Path(root))
+        manifest_file = _member(self.root, 'runtime.json')
+        self.manifest_sha256 = _digest(manifest_file)
+        require(expected_manifest is None or expected_manifest == self.manifest_sha256,
+                'libxtb runtime manifest identity changed', 'PES_LIBXTB_RUNTIME')
+        manifest = json.loads(manifest_file.read_text(encoding='utf-8'))
+        require(manifest.get('schema') == 'ester-pes-libxtb-runtime/v1' and manifest.get('version') == '6.8.0'
+                and manifest.get('apiVersion') == 20000 and isinstance(manifest.get('files'), list),
+                'Unsupported libxtb runtime identity', 'PES_LIBXTB_RUNTIME')
+        self.members = {}
+        for entry in manifest['files']:
+            relative = entry.get('path')
+            require(relative not in self.members, 'Duplicate libxtb runtime member', 'PES_LIBXTB_RUNTIME')
+            file = _member(self.root, relative)
+            require(file.stat().st_size == entry.get('bytes') and _digest(file) == entry.get('sha256'),
+                    'libxtb runtime member identity changed', 'PES_LIBXTB_RUNTIME')
+            self.members[relative] = entry
+        library_relative = manifest.get('libraryRelativePath', 'bin/libxtb.dll')
+        parameter_relative = manifest.get('parameterDirectory', 'data')
+        require(library_relative in self.members, 'libxtb library is absent from its manifest', 'PES_LIBXTB_RUNTIME')
+        self.library_file = _member(self.root, library_relative)
+        self.parameter_files = {}
+        self.parameter_sha256 = {}
+        for method in ('gfn0', 'gfn1', 'gfn2', 'gfnff'):
+            filename = '.param_gfnff.xtb' if method == 'gfnff' else f'param_{method}-xtb.txt'
+            relative = manifest.get('parameters', {}).get(method, f'{parameter_relative}/{filename}')
+            require(relative in self.members, 'libxtb parameter file is absent from its manifest', 'PES_LIBXTB_RUNTIME')
+            self.parameter_files[method] = _member(self.root, relative)
+            self.parameter_sha256[method] = _digest(self.parameter_files[method])
+        self.identity = dict(manifest.get('identity', {}), version='6.8.0', apiVersion=20000,
+                             manifestSha256=self.manifest_sha256, librarySha256=_digest(self.library_file))
+        self._directories = []
+        self._closed = False
+        try:
+            if os.name == 'nt':
+                self._directories.append(os.add_dll_directory(str(self.library_file.parent)))
+            self.lib = C.CDLL(str(self.library_file))
+            self._bind()
+            require(self.lib.xtb_getAPIVersion() == 20000, 'Loaded libxtb API version mismatch', 'PES_LIBXTB_RUNTIME')
+            self.loaded_modules = self._loaded_modules()
+            self._configure_threads(threads)
+        except BaseException:
+            self.close()
+            raise
+
+    def _bind(self):
+        def bind(name, result, arguments):
+            function = getattr(self.lib, name)
+            function.restype, function.argtypes = result, arguments
+        bind('xtb_getAPIVersion', C.c_int, [])
+        for name in ('Environment', 'Calculator', 'Results'):
+            bind('xtb_new' + name, P, [])
+            bind('xtb_del' + name, None, [C.POINTER(P)])
+        bind('xtb_delMolecule', None, [C.POINTER(P)])
+        bind('xtb_checkEnvironment', C.c_int, [P])
+        bind('xtb_getError', None, [P, C.c_char_p, C.POINTER(C.c_int)])
+        bind('xtb_setOutput', None, [P, C.c_char_p])
+        bind('xtb_releaseOutput', None, [P])
+        bind('xtb_setVerbosity', None, [P, C.c_int])
+        bind('xtb_newMolecule', P, [P, C.POINTER(C.c_int), P, P, P, P, P, P])
+        bind('xtb_updateMolecule', None, [P, P, P, P])
+        for method in ('0', '1', '2'):
+            bind('xtb_loadGFN' + method + 'xTB', None, [P, P, P, C.c_char_p])
+        bind('xtb_loadGFNFF', None, [P, P, P, C.c_char_p])
+        bind('xtb_setSolvent', None, [P, P, C.c_char_p, P, P, P, C.c_char_p])
+        bind('xtb_setAccuracy', None, [P, P, C.c_double])
+        bind('xtb_setElectronicTemp', None, [P, P, C.c_double])
+        bind('xtb_setMaxIter', None, [P, P, C.c_int])
+        bind('xtb_singlepoint', None, [P, P, P, P])
+        bind('xtb_getEnergy', None, [P, P, P])
+        bind('xtb_getGradient', None, [P, P, P])
+
+    def _loaded_modules(self):
+        if sys.platform == 'darwin':
+            from macos_dylibs import verified_loaded_modules
+            return verified_loaded_modules(self.root, self.members)
+        if os.name != 'nt':
+            return {'libxtb.dll': str(self.library_file)}
+        kernel = C.WinDLL('kernel32', use_last_error=True)
+        kernel.GetModuleHandleW.argtypes, kernel.GetModuleHandleW.restype = [C.c_wchar_p], P
+        kernel.GetModuleFileNameW.argtypes, kernel.GetModuleFileNameW.restype = [P, C.c_wchar_p, C.c_uint32], C.c_uint32
+        modules = {}
+        for relative, entry in self.members.items():
+            name = Path(relative).name
+            if Path(name).suffix.lower() != '.dll' or name.lower().startswith(('api-ms-', 'ext-ms-')):
+                continue
+            handle = self.lib._handle if name.lower() == 'libxtb.dll' else kernel.GetModuleHandleW(name)
+            if not handle:
+                continue
+            buffer = C.create_unicode_buffer(32768)
+            require(kernel.GetModuleFileNameW(handle, buffer, len(buffer)) > 0,
+                    'Cannot identify a loaded libxtb module', 'PES_LIBXTB_RUNTIME')
+            actual = Path(buffer.value)
+            require(_digest(actual) == entry['sha256'], 'Loaded libxtb dependency identity mismatch', 'PES_LIBXTB_RUNTIME')
+            if name.lower() in ('libxtb.dll', 'libopenblas.dll'):
+                require(actual.resolve() == (self.root / relative).resolve(),
+                        'The libxtb/BLAS module was loaded from another runtime', 'PES_LIBXTB_RUNTIME')
+            modules[name] = str(actual)
+        require('libxtb.dll' in modules and 'libopenblas.dll' in modules,
+                'Loaded libxtb/BLAS modules were not identified', 'PES_LIBXTB_RUNTIME')
+        return modules
+
+    def _configure_threads(self, threads):
+        require(type(threads) is int and threads > 0, 'Missing PES thread grant')
+        self.thread_settings = {'grantThreads': threads}
+        self._thread_controls = []
+        blas, omp = ('libopenblas.0.dylib', 'libomp.dylib') if sys.platform == 'darwin' else ('libopenblas.dll', 'libgomp-1.dll')
+        for name, symbol, getter, label in ((blas, 'openblas_set_num_threads', 'openblas_get_num_threads', 'blasThreads'),
+                                            (omp, 'omp_set_num_threads', 'omp_get_max_threads', 'ompThreads')):
+            file = self.loaded_modules.get(name)
+            require(file is not None, 'libxtb threading runtime was not identified', 'PES_LIBXTB_RUNTIME')
+            library = C.CDLL(file)
+            function = getattr(library, symbol)
+            function.argtypes, function.restype = [C.c_int], None
+            function(threads)
+            observe = getattr(library, getter)
+            observe.argtypes, observe.restype = [], C.c_int
+            actual = observe()
+            require(0 < actual <= threads, 'libxtb threading exceeds its actual resource grant', 'PES_LIBXTB_RUNTIME')
+            self.thread_settings[label] = actual
+            self._thread_controls.append((function, observe, label))
+
+    def bind_current_thread(self):
+        # libgomp's ICV is local to the calling thread. Even when callers use a
+        # serialized helper pool, every actual C invocation keeps this grant.
+        self.set_current_threads(self.thread_settings['grantThreads'])
+
+    def set_current_threads(self, threads):
+        require(type(threads) is int and threads > 0, 'Missing PES thread grant')
+        self.thread_settings['grantThreads'] = threads
+        for configure, observe, label in self._thread_controls:
+            configure(threads)
+            actual = observe()
+            require(0 < actual <= threads,
+                    'libxtb threading exceeds its actual resource grant', 'PES_LIBXTB_RUNTIME')
+            self.thread_settings[label] = actual
+
+    def close(self):
+        if self._closed:
+            return
+        self._closed = True
+        for handle in self._directories:
+            handle.close()
+        self._directories.clear()
+
+
+class _Node:
+    def __init__(self, owner, key, positions):
+        self.owner, self.key, self.lib = owner, key, owner.api.lib
+        self.env = self.mol = self.calc = self.res = None
+        self.output_open = False
+        self.calls = 0
+        self.closed = False
+        self.path = owner.log_directory / (hashlib.sha256(json.dumps(key).encode()).hexdigest() + '.log')
+        self.numbers = owner.numbers
+        # Each calculator parameterizes the same task reference, then updates
+        # only its own molecule. Current node coordinates never define a new FF.
+        reference = owner.reference_positions if owner.ff_model is not None else positions
+        self.positions = np.ascontiguousarray(reference / BOHR_ANGSTROM, dtype=np.float64)
+        self.gradient = np.zeros_like(self.positions)
+        try:
+            self.env = P(self.lib.xtb_newEnvironment())
+            require(bool(self.env), 'libxtb could not create an environment', 'PES_LIBXTB_FAILED')
+            self._output()
+            self.lib.xtb_setVerbosity(self.env, 2)
+            method = owner.request['method']
+            count, charge = C.c_int(len(self.numbers)), C.c_double(owner.request['charge'])
+            solver_spin = owner.request.get('uhf') if method == 'gfnff' else owner.request['uhf']
+            spin = C.c_int(solver_spin) if solver_spin is not None else None
+            self.mol = P(self.lib.xtb_newMolecule(self.env, C.byref(count), self.numbers.ctypes.data,
+                self.positions.ctypes.data, C.byref(charge), C.byref(spin) if spin is not None else None,
+                owner.lattice.ctypes.data if owner.lattice is not None else None,
+                owner.periodic.ctypes.data if owner.periodic is not None else None))
+            self.check()
+            self.calc = P(self.lib.xtb_newCalculator())
+            self.res = P(self.lib.xtb_newResults())
+            require(bool(self.mol) and bool(self.calc) and bool(self.res), 'libxtb native allocation failed', 'PES_LIBXTB_FAILED')
+            loader = 'xtb_loadGFNFF' if method == 'gfnff' else 'xtb_loadGFN' + method[-1] + 'xTB'
+            parameter = owner.api.parameter_files[method]
+            getattr(self.lib, loader)(self.env, self.mol, self.calc,
+                                     str(parameter).encode('utf-8'))
+            self.check()
+            solvent = owner.request.get('solvation')
+            if solvent:
+                self.lib.xtb_setSolvent(self.env, self.calc, solvent['solvent'].encode('ascii'), None, None, None, b'alpb')
+                self.check()
+            self.lib.xtb_setAccuracy(self.env, self.calc, owner.accuracy)
+            if owner.has_scc:
+                self.lib.xtb_setElectronicTemp(self.env, self.calc, owner.temperature)
+                self.lib.xtb_setMaxIter(self.env, self.calc, owner.scc_limit)
+            self.check()
+        except BaseException:
+            self.close()
+            raise
+        finally:
+            self._release_output()
+
+    def check(self, *, electronic=False):
+        if self.lib.xtb_checkEnvironment(self.env):
+            length = C.c_int(16384)
+            text = C.create_string_buffer(length.value)
+            self.lib.xtb_getError(self.env, text, C.byref(length))
+            message = text.value.decode('utf-8', errors='replace')
+            failure = (native_electronic_failure(message, has_scc=self.owner.has_scc)
+                       if electronic and not native_shared_failure(message) else None)
+            raise PesError(message or 'libxtb reported a native calculation failure',
+                           failure[0] if failure else 'PES_LIBXTB_FAILED')
+
+    def _output(self):
+        self.path.write_bytes(b'')
+        self.lib.xtb_setOutput(self.env, str(self.path).encode('utf-8'))
+        self.output_open = True
+
+    def _release_output(self):
+        if self.output_open and self.env:
+            self.lib.xtb_releaseOutput(self.env)
+            self.output_open = False
+
+    def evaluate(self, positions):
+        self.owner.ctx.check_cancelled()
+        self._output()
+        started = time.perf_counter()
+        cold = self.calls == 0
+        try:
+            self.positions[:] = positions / BOHR_ANGSTROM
+            self.lib.xtb_updateMolecule(self.env, self.mol, self.positions.ctypes.data, None)
+            self.check()
+            self.owner.ctx.check_cancelled()
+            self.owner.invocations += 1
+            self.owner.evaluation_started()
+            self.lib.xtb_singlepoint(self.env, self.mol, self.calc, self.res)
+            self.check(electronic=True)
+            self.owner.ctx.check_cancelled()
+            energy = C.c_double()
+            self.lib.xtb_getEnergy(self.env, self.res, C.byref(energy))
+            self.lib.xtb_getGradient(self.env, self.res, self.gradient.ctypes.data)
+            self.check()
+            require(math.isfinite(energy.value) and np.isfinite(self.gradient).all(),
+                    'libxtb returned nonfinite energy or gradient', 'PES_XTB_EVALUATION')
+        finally:
+            self._release_output()
+        log = self.path.read_text(encoding='utf-8', errors='replace')
+        iterations = re.findall(r'convergence criteria satisfied after\s+(\d+) iterations', log)
+        if self.owner.has_scc:
+            require(bool(iterations), 'libxtb did not confirm electronic convergence', 'PES_XTB_SCC')
+        self.calls += 1
+        electronic = dict(provider='libxtb', nodeId=self.key[1], coldStart=cold,
+                          sccIterations=int(iterations[-1]) if self.owner.has_scc else None,
+                          convergenceCriterion='scc-log-and-environment' if self.owner.has_scc else 'environment-and-finite-eg',
+                          seconds=time.perf_counter() - started, settingsId=self.owner.settings_id)
+        if self.owner.ff_model is not None:
+            electronic['ffModelId'] = self.owner.ff_model['modelId']
+        return dict(energyHartree=float(energy.value), gradientHartreePerBohr=self.gradient.copy(), electronicState=electronic)
+
+    def close(self):
+        if self.closed:
+            return
+        self.closed = True
+        errors = []
+        try:
+            self._release_output()
+        except Exception as error:
+            errors.append(str(error))
+        for name, field in (('Results', 'res'), ('Calculator', 'calc'), ('Molecule', 'mol'), ('Environment', 'env')):
+            pointer = getattr(self, field)
+            if pointer:
+                try:
+                    getattr(self.lib, 'xtb_del' + name)(C.byref(pointer))
+                except Exception as error:
+                    errors.append(str(error))
+                setattr(self, field, None)
+        if errors:
+            raise PesError('; '.join(errors), 'PES_RESOURCE_CLEANUP')
+
+
+class LibXtbEvaluator:
+    def __init__(self, request, runtime, workspace, *, native=None):
+        from conformer_gfnff import ordinary_directory
+        self.request, self.native = copy.deepcopy(request), native
+        self.workspace = ordinary_directory(Path(workspace))
+        require(request.get('method') in ('gfn0', 'gfn1', 'gfn2', 'gfnff'), 'Unsupported libxtb E/G method')
+        self.has_scc = request['method'] in ('gfn1', 'gfn2')
+        parameters = request.get('parameters', {})
+        self.accuracy = electronic_accuracy(request)
+        self.lattice = self.periodic = None
+        cell = request['structure'].get('cell')
+        if cell and any(cell.get('pbc', ())):
+            require(request['method'] in ('gfn0', 'gfnff'),
+                    'Fixed-cell GFN1/GFN2 require a tblite evaluator')
+            require(not request.get('solvation'), 'Periodic libxtb requests do not use ALPB')
+            self.lattice = np.ascontiguousarray(np.asarray(cell['vectors'], dtype=np.float64) / BOHR_ANGSTROM)
+            self.periodic = np.ascontiguousarray(cell['pbc'], dtype=np.bool_)
+            require(self.lattice.shape == (3, 3) and np.isfinite(self.lattice).all() and self.periodic.shape == (3,),
+                    'Invalid fixed-cell geometry')
+        self.temperature = parameters.get('electronicTemperatureK', 300.) if self.has_scc else None
+        self.scc_limit = parameters.get('maxSccIterations', request.get('maxSccIterations', 250)) if self.has_scc else None
+        require(type(self.accuracy) in (int, float) and math.isfinite(self.accuracy) and self.accuracy > 0,
+                'Electronic accuracy must be positive')
+        require(not self.has_scc or type(self.temperature) in (int, float) and math.isfinite(self.temperature) and self.temperature >= 0,
+                'Electronic temperature must be nonnegative')
+        require(not self.has_scc or type(self.scc_limit) is int and 0 < self.scc_limit <= 2147483647,
+                'SCC iteration limit must fit the positive libxtb C-int argument')
+        self.ff_model = copy.deepcopy(request.get('ffModel')) if request['method'] == 'gfnff' else None
+        self.reference_positions = None
+        if request['method'] == 'gfnff':
+            model = self.ff_model
+            require(isinstance(model, dict) and model.get('schemaVersion') == 1 and model.get('method') == 'gfnff'
+                    and isinstance(model.get('modelId'), str) and model['modelId'], 'Missing fixed GFN-FF model', 'PES_FF_MODEL')
+            reference = model.get('reference', {})
+            atoms = reference.get('atoms', [])
+            source = request['structure']['atoms']
+            source_multiplicity = (request['structure'].get('multiplicity') if request.get('operation') == 'md'
+                                   else request['uhf'] + 1)
+            require(model.get('atomOrder') == [atom['id'] for atom in source]
+                    and [(a.get('id'), a.get('element')) for a in atoms] == [(a['id'], a['element']) for a in source]
+                    and reference.get('charge') == request['charge'] and reference.get('multiplicity') == source_multiplicity
+                    and model.get('solvation') == request.get('solvation'),
+                    'GFN-FF reference atom order, electronic state or solvent mismatch', 'PES_FF_MODEL')
+            self.reference_positions = np.asarray([[a.get(key) for key in ('x', 'y', 'z')] for a in atoms], dtype=float)
+            require(self.reference_positions.shape == (len(source), 3) and np.isfinite(self.reference_positions).all(),
+                    'Invalid GFN-FF reference geometry', 'PES_FF_MODEL')
+        self.shared_api = _resident_api is not None
+        self.api = (prepare_resident_api(runtime) if self.shared_api else
+                    LibXtbApi(runtime.get('libxtbRoot'), request['threads'], runtime.get('libxtbManifestSha256')))
+        if self.shared_api:
+            self.api.set_current_threads(request['threads'])
+        self.parameter_identity = dict(provider='libxtb', parameterSource='locked-runtime-file',
+            parameterSha256=self.api.parameter_sha256[request['method']],
+            librarySha256=self.api.identity.get('librarySha256'), version=self.api.identity['version'],
+            apiVersion=self.api.identity.get('apiVersion'))
+        if self.ff_model is not None and self.ff_model.get('parameterIdentity') is not None:
+            if self.ff_model['parameterIdentity'] != self.parameter_identity:
+                if not self.shared_api:
+                    self.api.close()
+                raise PesError('GFN-FF model parameters differ from the loaded runtime', 'PES_FF_MODEL_RUNTIME')
+        self.numbers = np.ascontiguousarray(atom_numbers(request), dtype=np.int32)
+        self.settings = dict(runIdentity=request.get('runIdentity'), atomIds=[atom['id'] for atom in request['structure']['atoms']],
+                             method=request['method'], charge=request['charge'], solvation=request.get('solvation'),
+                             accuracy=self.accuracy, electronicTemperatureK=self.temperature, maxSccIterations=self.scc_limit,
+                             threads=request['threads'], memoryBudgetBytes=request.get('memoryBudgetBytes'),
+                             threading=dict(self.api.thread_settings),
+                             engineIdentity=self.api.identity)
+        if 'uhf' in request:
+            self.settings['uhf'] = request['uhf']
+        if self.ff_model is not None:
+            self.settings['ffModel'] = self.ff_model
+        self.settings_id = hashlib.sha256(json.dumps(self.settings, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+        self.log_directory = self.workspace / 'libxtb'
+        self.log_directory.mkdir(exist_ok=True)
+        ordinary_directory(self.log_directory)
+        self.nodes, self.lock = {}, threading.RLock()
+        self.closed = False
+        self.calls = self.cold_starts = self.warm_starts = self.failures = self.releases = 0
+        self.invocations = self.cancelled_calls = self.created_nodes = self.reset_nodes = 0
+        self.last = None
+        self.last_failure = None
+
+    def bind(self, context):
+        self.ctx = context
+        if self.native is not None:
+            self.native.bind(context)
+
+    def evaluation_started(self):
+        if self.invocations == 1:
+            self.ctx.emit('evaluation-started', dict(physicalEvaluationStartedAtMs=time.time_ns() / 1e6,
+                          backend='libxtb', clockSource='native-boundary'))
+
+    def __call__(self, positions, *, need_bond_orders=False):
+        return self.evaluate_node(positions, node_id=None, need_bond_orders=need_bond_orders)
+
+    def evaluate_node(self, positions, *, node_id=None, need_bond_orders=False):
+        with self.lock:
+            require(not self.closed, 'libxtb evaluator is closed')
+            self.ctx.check_cancelled()
+            if need_bond_orders:
+                require(self.request['method'] != 'gfnff', 'GFN-FF has no wavefunction bond orders', 'PES_BOND_ORDERS_INVALID')
+                require(self.native is not None, 'This task cannot read native wavefunction bond orders', 'PES_BOND_ORDERS_INVALID')
+                # WBO is still the independently validated native provider.
+                return self.native(positions, need_bond_orders=True)
+            self.api.bind_current_thread()
+            key = ('default', None) if node_id is None else ('node', node_id)
+            node = self.nodes.get(key)
+            try:
+                if node is None:
+                    node = _Node(self, key, np.asarray(positions, dtype=float))
+                    self.nodes[key] = node
+                    self.created_nodes += 1
+                result = node.evaluate(np.asarray(positions, dtype=float))
+                state = result['electronicState']
+                self.calls += 1
+                self.cold_starts += int(state['coldStart'])
+                self.warm_starts += int(not state['coldStart'])
+                self.last = dict(state, energyHartree=result['energyHartree'])
+                return result
+            except BaseException as error:
+                if isinstance(error, PesCancelled):
+                    self.cancelled_calls += 1
+                else:
+                    self.failures += 1
+                if node is not None:
+                    try:
+                        if not isinstance(error, PesCancelled):
+                            self._retain_failure(node, positions, error)
+                    finally:
+                        self.nodes.pop(key, None)
+                        node.close()
+                        self.releases += 1
+                        self.reset_nodes += 1
+                raise
+
+    def _retain_failure(self, node, positions, error):
+        # One latest failure per physical node, not a per-E/G coordinate/log
+        # history. Accepted scientific results are owned by the outer workflow.
+        evidence = dict(nodeId=node.key[1], settings=self.settings, settingsId=self.settings_id,
+                        positionsAngstrom=np.asarray(positions).tolist(), error=str(error),
+                        code=getattr(error, 'code', 'PES_LIBXTB_FAILED'))
+        self.last_failure = evidence
+        target = node.path.with_suffix('.failure.json')
+        try:
+            target.write_text(json.dumps(evidence, allow_nan=False), encoding='utf-8')
+            if node.path.exists():
+                node.path.with_suffix('.failure.log').write_bytes(node.path.read_bytes())
+        except OSError as storage:
+            if isinstance(error, PesError):
+                error.diagnostics = dict(error.diagnostics or {}, recoveryWarning=str(storage))
+
+    def release_node(self, node_id):
+        with self.lock:
+            node = self.nodes.pop(('node', node_id), None)
+            if node is not None:
+                node.close()
+                self.releases += 1
+                try:
+                    node.path.unlink(missing_ok=True)
+                except OSError:
+                    pass  # The owned task cache still holds this rebuildable log.
+
+    def physical_hessian(self, positions, step):
+        if self.native is None or self.request['method'] in ('gfn0', 'gfnff'):
+            return None  # Existing central differences use this same task model.
+        return self.native.physical_hessian(positions, step)
+
+    def evidence(self):
+        result = dict(engine='libxtb', version='6.8.0', engineIdentity=self.api.identity,
+                    loadedModules=self.api.loaded_modules, providerSettings=self.settings, settingsId=self.settings_id,
+                    spinTreatment='requested-unpaired-electrons', maxSccIterations=self.scc_limit,
+                    accuracy=self.accuracy, electronicTemperatureK=self.temperature,
+                    libxtbEvaluations=self.calls, coldStarts=self.cold_starts, warmStarts=self.warm_starts,
+                    attemptedLibxtbEvaluations=self.invocations, cancelledElectronicEvaluations=self.cancelled_calls,
+                    createdElectronicNodes=self.created_nodes, resetElectronicNodes=self.reset_nodes,
+                    activeElectronicNodes=len(self.nodes), releasedElectronicNodes=self.releases,
+                    failedElectronicEvaluations=self.failures, lastEvaluation=self.last,
+                    lastElectronicFailure=self.last_failure,
+                    nativeHessianCalls=getattr(self.native, 'hessian_evaluations', 0),
+                    attemptedNativeHessianCalls=getattr(self.native, 'hessian_attempts', 0),
+                    solvationEvidence=(dict(model='alpb', solvent=self.request['solvation']['solvent'],
+                        sourceField='libxtb:xtb_setSolvent', settingsId=self.settings_id)
+                        if self.calls > 0 and self.request.get('solvation') else None),
+                    nativeAuxiliaryProvider=self.native.evidence() if self.native is not None else None)
+        if self.ff_model is not None:
+            result['ffModel'] = copy.deepcopy(self.ff_model)
+            result['ffModelRuntime'] = dict(initialization='shared-reference-geometry-per-node',
+                modelId=self.ff_model['modelId'], parameterSource='locked-runtime-file', engineIdentity=self.api.identity,
+                parameterIdentity=self.parameter_identity,
+                referenceSha256=hashlib.sha256(json.dumps(self.ff_model['reference'], sort_keys=True,
+                    separators=(',', ':')).encode()).hexdigest())
+        return result
+
+    def close(self):
+        with self.lock:
+            if self.closed:
+                return
+            self.closed = True
+            errors = []
+            for key, node in list(self.nodes.items()):
+                try:
+                    node.close()
+                    self.releases += 1
+                except Exception as error:
+                    errors.append(str(error))
+                finally:
+                    self.nodes.pop(key, None)
+            try:
+                if self.shared_api:
+                    self.api.set_current_threads(1)
+                else:
+                    self.api.close()
+            except Exception as error:
+                errors.append(str(error))
+            if errors:
+                raise PesError('; '.join(errors), 'PES_RESOURCE_CLEANUP')
+
+
+class TbliteEvaluator:
+    """Fixed-cell GFN1/2 through the bundled tblite C API, with one SCC state."""
+    def __init__(self, request, descriptor):
+        library = Path(descriptor['library'])
+        if not library.is_absolute():
+            raise RuntimeError('An absolute tblite library path is required')
+        actual_hash = _digest(library)
+        if actual_hash != descriptor['sha256']:
+            raise RuntimeError('tblite library identity changed')
+        self.dll_directory = os.add_dll_directory(str(library.parent)) if os.name == 'nt' else None
+        self.handles = {}
+        self.node_results = {}
+        self.identity = {'librarySha256': actual_hash}
+        try:
+            self.dll = C.CDLL(str(library))
+            self._bind()
+            encoded_version = self.get_version()
+            self.version = f'{encoded_version // 10000}.{encoded_version // 100 % 100}.{encoded_version % 100}'
+            if self.version != descriptor['version']:
+                raise RuntimeError('Loaded tblite library version differs')
+            self.identity['version'] = self.version
+            self._initialize(request)
+            from threadpoolctl import ThreadpoolController
+            self.thread_limit = ThreadpoolController().limit(limits=request['threads'])
+        except BaseException:
+            self.close()
+            raise
+
+    def _function(self, name, result, *arguments):
+        fn = getattr(self.dll, f'tblite_{name}')
+        fn.restype, fn.argtypes = result, arguments
+        setattr(self, name, fn)
+
+    def _bind(self):
+        p, i, d = C.c_void_p, C.c_int, C.c_double
+        self._function('get_version', i)
+        for kind in ('error', 'context', 'result'):
+            self._function(f'new_{kind}', p)
+        for kind in ('error', 'context', 'structure', 'calculator', 'result'):
+            self._function(f'delete_{kind}', None, C.POINTER(p))
+        for kind, getter in (('error', 'get_error'), ('context', 'get_context_error')):
+            self._function(f'check_{kind}', i, p)
+            self._function(getter, None, p, C.c_char_p, C.POINTER(i))
+        self._function('new_structure', p, p, i, p, p, C.POINTER(d), C.POINTER(i), p, p)
+        self._function('update_structure_geometry', None, p, p, p, p)
+        for method in ('gfn1', 'gfn2'):
+            self._function(f'new_{method}_calculator', p, p, p, p)
+        self._function('set_context_verbosity', None, p, i)
+        self._function('set_calculator_accuracy', None, p, p, d)
+        self._function('set_calculator_temperature', None, p, p, d)
+        self._function('set_calculator_max_iter', None, p, p, i)
+        self._function('get_singlepoint', None, p, p, p, p)
+        self._function('get_result_energy', None, p, p, C.POINTER(d))
+        self._function('get_result_gradient', None, p, p, p)
+
+    def _own(self, kind, pointer):
+        if not pointer:
+            raise RuntimeError(f'tblite returned an empty {kind} handle')
+        handle = C.c_void_p(pointer)
+        self.handles[kind] = handle
+        return handle
+
+    def _check(self, operation, *, context=False):
+        if context:
+            handle = self.handles['context']
+            status, getter = self.check_context(handle), self.get_context_error
+        else:
+            handle = self.handles['error']
+            status, getter = self.check_error(handle), self.get_error
+        if status:
+            buffer = C.create_string_buffer(4096)
+            getter(handle, buffer, C.byref(C.c_int(len(buffer))))
+            message = buffer.value.decode('utf-8', errors='replace').strip()
+            raise RuntimeError(f'{operation}: {message or f"tblite status {status}"}')
+
+    def _initialize(self, request):
+        self.error = self._own('error', self.new_error())
+        self.context = self._own('context', self.new_context())
+        self.set_context_verbosity(self.context, 0)
+        numbers = np.ascontiguousarray(atom_numbers(request), dtype=np.int32)
+        from ase import units
+        self.bohr_angstrom = units.Bohr
+        coordinates = np.ascontiguousarray(initial_positions(request) / self.bohr_angstrom)
+        cell = request['structure']['cell']
+        lattice = np.ascontiguousarray(np.asarray(cell['vectors']) / self.bohr_angstrom, dtype=np.float64)
+        pbc = np.ascontiguousarray(cell['pbc'], dtype=np.bool_)
+        pointer = self.new_structure(self.error, len(numbers), numbers.ctypes.data, coordinates.ctypes.data,
+            C.byref(C.c_double(request['charge'])), C.byref(C.c_int(request['uhf'])), lattice.ctypes.data, pbc.ctypes.data)
+        self._check('tblite structure')
+        self.structure = self._own('structure', pointer)
+        constructor = getattr(self, f'new_{request["method"]}_calculator')
+        pointer = constructor(self.context, self.structure, None)
+        self._check('tblite calculator', context=True)
+        self.calculator = self._own('calculator', pointer)
+        parameters = request['parameters']
+        self.set_calculator_accuracy(self.context, self.calculator, parameters['accuracy'])
+        self.set_calculator_max_iter(self.context, self.calculator, parameters['maxSccIterations'])
+        self.set_calculator_temperature(self.context, self.calculator, parameters['electronicTemperatureK'] * units.kB / units.Hartree)
+        self._check('tblite electronic settings', context=True)
+        self.result = self._own('result', self.new_result())
+        self.gradient = np.empty_like(coordinates)
+
+    def evaluate_node(self, positions, *, node_id=None, on_start=None):
+        result = self.result
+        if node_id is not None:
+            result = self.node_results.get(node_id)
+            if result is None:
+                pointer = self.new_result()
+                if not pointer:
+                    raise RuntimeError('tblite returned an empty result handle')
+                result = self.node_results[node_id] = C.c_void_p(pointer)
+        coordinates = np.ascontiguousarray(positions / self.bohr_angstrom, dtype=np.float64)
+        self.update_structure_geometry(self.error, self.structure, coordinates.ctypes.data, None)
+        self._check('tblite updated geometry')
+        if on_start is not None:
+            on_start()
+        self.get_singlepoint(self.context, self.structure, self.calculator, result)
+        self._check('tblite energy and gradient', context=True)
+        energy = C.c_double(float('nan'))
+        self.gradient.fill(np.nan)
+        self.get_result_energy(self.error, result, C.byref(energy))
+        self._check('tblite energy')
+        self.get_result_gradient(self.error, result, self.gradient.ctypes.data)
+        self._check('tblite gradient')
+        return {'energyHartree': energy.value, 'gradientHartreePerBohr': self.gradient}
+
+    def release_node(self, node_id):
+        result = self.node_results.pop(node_id, None)
+        if result is not None:
+            self.delete_result(C.byref(result))
+
+    def evidence(self):
+        return self.identity
+
+    def close(self):
+        for node_id in list(self.node_results):
+            self.release_node(node_id)
+        thread_limit = getattr(self, 'thread_limit', None)
+        if thread_limit is not None:
+            thread_limit.restore_original_limits()
+            self.thread_limit = None
+        for kind in reversed(tuple(self.handles)):
+            handle = self.handles.pop(kind)
+            getattr(self, f'delete_{kind}')(C.byref(handle))
+        if self.dll_directory is not None:
+            self.dll_directory.close()
+            self.dll_directory = None

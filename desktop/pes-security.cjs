@@ -1,0 +1,451 @@
+'use strict';
+
+const { isDeepStrictEqual } = require('node:util');
+const { assert, plain, string, validateStructure } = require('./security.cjs');
+const { sessionIdentity, SOLVATION_SOLVENTS } = require('./xtb-security.cjs');
+
+const SCHEMA = 'es-pes/v1';
+const PERIODIC_CAPABILITIES = require('./pes-periodic-capabilities.json');
+const ALGORITHMS = new Map([
+  ['scan', new Set(['slsqp', 'sella-scan', 'lbfgs-scan', 'fire2-scan'])],
+  ['ts', new Set(['prfo', 'rfo', 'qn', 'dimer', 'climb'])],
+  ['hessian', new Set(['numeric'])],
+  ['irc', new Set(['sella-irc'])],
+  ['opt', new Set(['lbfgs', 'precon-exp', 'fire2', 'sella-xyz', 'sella-ric'])],
+  ['path', new Set(['ci-neb', 'de-gsm', 'fsm'])],
+]);
+const ELEMENTS = 'H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn'.split(' ');
+const COUNTS = new Map([['B', 2], ['A', 3], ['D', 4]]);
+const FRAME_STATUSES = new Set(['accepted', 'available', 'candidate', 'completed', 'converged', 'evaluated', 'failed', 'geometry', 'not-converged', 'partial', 'stopped', 'unconverged']);
+const RESULT_STATUSES = new Set(['completed', 'partial', 'not-converged', 'stopped', 'failed']);
+
+function usesFixedCellTblite(request) {
+  return ['gfn1', 'gfn2'].includes(request?.method) && Boolean(request?.structure?.cell?.pbc?.some(Boolean));
+}
+
+function requiresResidentLibrary(request) {
+  if (usesFixedCellTblite(request)) return false;
+  if (request?.operation === 'opt' || request?.operation === 'irc') return ['gfn0', 'gfn1', 'gfn2', 'gfnff'].includes(request.method);
+  return request?.operation === 'hessian' && (['gfn0', 'gfnff'].includes(request.method) ||
+      request.parameters?.policyVersion === 'v212' && ['gfn1', 'gfn2'].includes(request.method)) ||
+    ['ts', 'scan', 'path'].includes(request?.operation) && (request.method === 'gfnff' ||
+      request.parameters?.executionProfile === 'pes-v222' && ['gfn0', 'gfn1', 'gfn2'].includes(request.method));
+}
+
+function keys(value, allowed, label) {
+  assert(plain(value) && Object.keys(value).every(key => allowed.includes(key)), label);
+}
+
+function integer(value, minimum = 0) {
+  return Number.isSafeInteger(value) && value >= minimum;
+}
+
+function finiteVector(value, length) {
+  return Array.isArray(value) && value.length === length && value.every(Number.isFinite);
+}
+
+// Validate the complete JSON tree without a byte, node or collection limit.
+// Iterative traversal also avoids treating data nesting as JS call depth.
+function validateData(root, label, { request = false } = {}) {
+  const pending = [root], seen = new Set();
+  while (pending.length) {
+    const value = pending.pop();
+    if (value === null || ['string', 'boolean'].includes(typeof value)) continue;
+    if (typeof value === 'number') {
+      assert(Number.isFinite(value), label);
+      continue;
+    }
+    assert(plain(value) || Array.isArray(value), label);
+    // Structured clones can share values. The ancestor-only check in the
+    // final JSON.stringify rejects cycles while repeated values remain valid.
+    if (seen.has(value)) continue;
+    seen.add(value);
+    if (Array.isArray(value)) {
+      for (let i = 0; i < value.length; i++) pending.push(value[i]);
+    } else {
+      for (const key of Object.keys(value)) {
+        assert(!['__proto__', 'constructor', 'prototype'].includes(key), label);
+        if (request) assert(!/^(?:workspace|runtime|executable|cwd|filePath|command|argv|env|jobRoot)$/i.test(key), label);
+        if (!request || value[key] !== undefined) pending.push(value[key]);
+      }
+    }
+  }
+  return root;
+}
+
+function validateIdentity(value) {
+  keys(value, ['groupId', 'taskId', 'runId'], 'Invalid PES run identity');
+  for (const field of ['groupId', 'taskId', 'runId']) sessionIdentity(value[field]);
+  return value;
+}
+
+function validateStructureScope(value, periodic = false) {
+  const ids = validateStructure(value);
+  assert(ids.size > 0 && value.dimension !== 2 && value.periodicSource?.completeness !== 'partial'
+    && (periodic || !value.periodicSource && !value.cell?.pbc.some(Boolean)), 'PES requires a complete 3D structure');
+  assert(value.atoms.every(atom => ELEMENTS.includes(atom.element)), 'Unsupported PES element');
+  return ids;
+}
+
+function atomList(value, ids, length) {
+  assert(Array.isArray(value) && (length === undefined || value.length === length)
+    && value.every(id => ids.has(id)) && new Set(value).size === value.length, 'Invalid PES atom list');
+}
+
+function latticeImages(images, count, cell) {
+  assert(Array.isArray(images) && images.length === count && images.every(image =>
+    Array.isArray(image) && image.length === 3 && image.every((value, axis) =>
+      Number.isSafeInteger(value) && (value === 0 || cell?.pbc[axis]))), 'Invalid PES lattice images');
+}
+
+function coordinate(row, ids, field, cell) {
+  keys(row, ['id', 'type', 'atomIds', field, 'images'], 'Invalid PES coordinate');
+  if (field === 'value') assert(string(row.id), 'Invalid PES constraint identity');
+  else sessionIdentity(row.id);
+  assert(COUNTS.has(row.type), 'Invalid PES coordinate type');
+  if (row.images === undefined) atomList(row.atomIds, ids, COUNTS.get(row.type));
+  else {
+    assert(Array.isArray(row.atomIds) && row.atomIds.length === COUNTS.get(row.type)
+      && row.atomIds.every(id => ids.has(id)), 'Invalid PES atom list');
+    latticeImages(row.images, row.atomIds.length, cell);
+    const endpoints = new Set(row.atomIds.map((id, index) => JSON.stringify([id, row.images[index]])));
+    assert(endpoints.size === row.atomIds.length, 'Duplicate PES coordinate image endpoint');
+  }
+  if (field === 'name') assert(string(row.name), 'Invalid PES coordinate name');
+  else assert(Number.isFinite(row.value) && (row.type !== 'B' || row.value > 0)
+    && (row.type !== 'A' || row.value > 0 && row.value < 180), 'Invalid PES coordinate target');
+}
+
+function distinctIds(rows, label) {
+  assert(new Set(rows.map(row => row.id)).size === rows.length, label);
+}
+
+function validateStart(raw) {
+  keys(raw, ['schema', 'id', 'runIdentity', 'sourceDocumentId', 'operation', 'algorithm', 'method', 'structure', 'charge', 'uhf',
+    'solvation', 'constraints', 'coordinates', 'parameters', 'threads', 'memoryBudgetBytes', 'ffModel', 'resourceOverrides'], 'Invalid PES request fields');
+  assert(raw.schema === SCHEMA && ALGORITHMS.get(raw.operation)?.has(raw.algorithm), 'PES method is unavailable in this version');
+  sessionIdentity(raw.id);
+  validateIdentity(raw.runIdentity);
+  assert(string(raw.sourceDocumentId), 'Missing PES source document');
+  assert(['gfn0', 'gfn1', 'gfn2', 'gfnff'].includes(raw.method) || raw.operation === 'opt' && raw.method === 'gxtb', 'Invalid PES electronic method');
+  assert(raw.operation !== 'irc' || raw.method !== 'gfnff', 'This fixed-topology method is unavailable for IRC');
+  const ids = validateStructureScope(raw.structure, true);
+  const cell = raw.structure.cell;
+  const periodic = cell?.pbc.some(Boolean) === true;
+  if (periodic) {
+    assert(cell.pbcProvenance?.kind !== 'unconfirmed', 'PES requires confirmed periodic directions');
+    assert(PERIODIC_CAPABILITIES[raw.method]?.[raw.operation]?.includes(raw.algorithm),
+      'PES operation is unavailable for this fixed-cell method');
+  } else {
+    assert(raw.algorithm !== 'precon-exp', 'PES method requires a periodic cell');
+  }
+  const electrons = raw.structure.atoms.reduce((sum, atom) => sum + ELEMENTS.indexOf(atom.element) + 1, 0) - raw.charge;
+  assert(Number.isSafeInteger(raw.charge) && integer(electrons) && integer(raw.uhf)
+    && (raw.uhf <= electrons && (electrons - raw.uhf) % 2 === 0),
+    'PES charge and spin do not match the source atoms');
+  if (raw.method === 'gfnff') validateFfModel(raw.ffModel, raw);
+  else assert(raw.ffModel === undefined, 'Unexpected PES force-field model');
+  assert((raw.threads === undefined || integer(raw.threads, 1))
+    && (raw.memoryBudgetBytes === undefined || integer(raw.memoryBudgetBytes, 1)), 'Invalid requested PES resources');
+  if (raw.resourceOverrides !== undefined) {
+    keys(raw.resourceOverrides, ['xtbSingleTaskThreads', 'xtbBatchParallelism'], 'Invalid PES resource overrides');
+    assert(Object.values(raw.resourceOverrides).every(value => value === undefined || integer(value, 1)),
+      'Invalid PES resource override thread count');
+  }
+  if (raw.solvation !== undefined) {
+    keys(raw.solvation, ['model', 'solvent'], 'Invalid PES solvation');
+    assert(!raw.structure.cell?.pbc.some(Boolean) && raw.solvation.model === 'alpb' && SOLVATION_SOLVENTS.alpb[raw.method]?.includes(raw.solvation.solvent), 'Unsupported PES method/solvent');
+  }
+  keys(raw.constraints, ['frozenAtomIds', 'coordinates', 'centroids'], 'Invalid PES constraints');
+  atomList(raw.constraints.frozenAtomIds, ids);
+  assert(Array.isArray(raw.constraints.coordinates) && Array.isArray(raw.coordinates), 'Invalid PES coordinate collections');
+  for (const row of raw.constraints.coordinates) coordinate(row, ids, 'value', cell);
+  for (const row of raw.coordinates) coordinate(row, ids, 'name', cell);
+  const centroids = raw.constraints.centroids ?? [];
+  assert(Array.isArray(centroids), 'Invalid PES centroid constraints');
+  for (const row of centroids) {
+    keys(row, ['id', 'atomIds', 'value'], 'Invalid PES centroid');
+    sessionIdentity(row.id);
+    atomList(row.atomIds, ids);
+    assert(row.atomIds.length > 0 && (row.value === undefined || finiteVector(row.value, 3)), 'Invalid PES centroid target');
+  }
+  distinctIds([...raw.constraints.coordinates, ...centroids], 'Duplicate PES constraint identity');
+  const coordinateIds = new Set(raw.constraints.coordinates.map(row => row.id));
+  assert(centroids.every(row => [0, 1, 2].every(axis => !coordinateIds.has(`${row.id}:${axis}`))),
+    'Duplicate PES constraint identity');
+  distinctIds(raw.coordinates, 'Duplicate PES coordinate identity');
+  assert(plain(raw.parameters), 'Invalid PES parameters');
+  assert(raw.parameters.device === undefined && raw.parameters.netGpuBatchLimit === undefined,
+    'This PES method uses its CPU evaluator');
+  assert(raw.parameters.executionProfile === undefined || raw.parameters.executionProfile === 'pes-v222', 'Unsupported PES execution profile');
+  assert(raw.algorithm !== 'sella-scan' || raw.parameters.executionProfile === 'pes-v222', 'Sella scan requires its PES execution profile');
+  // Optional fields are omitted from the JSON request. All user values in
+  // parameters are finite JSON and remain independent of runtime paths.
+  validateData(raw.parameters, 'Invalid PES parameter data', { request: true });
+  if (raw.operation === 'path') {
+    assert(raw.parameters.keyframes === undefined || Array.isArray(raw.parameters.keyframes), 'Invalid PES path keyframes');
+    const endpoints = [raw.parameters.reactant ?? raw.structure, ...(raw.parameters.keyframes ?? []).map(row => row?.structure), raw.parameters.product];
+    for (const snapshot of endpoints) {
+      const target = validateStructureScope(snapshot, periodic);
+      if (periodic) assert(isDeepStrictEqual(snapshot.cell?.pbc, cell.pbc) && snapshot.cell?.vectors.every((row, i) =>
+        row.every((value, j) => Math.abs(value - cell.vectors[i][j]) <= 1e-8)), 'PES path cell or periodic directions changed');
+      assert(target.size === ids.size && snapshot.atoms.every((atom, index) => atom.id === raw.structure.atoms[index].id &&
+        atom.element === raw.structure.atoms[index].element), 'PES path atom order changed');
+    }
+    if (raw.parameters.periodicPath !== undefined) {
+      const path = raw.parameters.periodicPath;
+      assert(periodic, 'Periodic path images require a fixed periodic cell');
+      keys(path, ['endpointImages'], 'Invalid PES periodic path');
+      assert(Array.isArray(path.endpointImages) && path.endpointImages.length === endpoints.length, 'Invalid PES path anchor images');
+      for (const images of path.endpointImages) if (images !== null) latticeImages(images, ids.size, cell);
+    }
+  } else assert(raw.parameters.periodicPath === undefined, 'Periodic anchors are only available for PES paths');
+  // Serialize once at the trust boundary. This also rejects cycles and any
+  // truly unrepresentable input without limiting legitimate science sizes.
+  return JSON.parse(JSON.stringify(raw));
+}
+
+function validateFfModel(model, request) {
+  keys(model, ['schemaVersion', 'modelId', 'method', 'reference', 'atomOrder', 'parameterIdentity', 'solvation'], 'Invalid PES force-field model');
+  assert(model.schemaVersion === 1 && model.method === 'gfnff' && string(model.modelId), 'Invalid PES force-field model identity');
+  keys(model.reference, ['atoms', 'charge', 'multiplicity'], 'Invalid PES force-field reference');
+  assert(model.reference.charge === request.charge && model.reference.multiplicity === request.uhf + 1, 'PES force-field reference electronic state changed');
+  assert(isDeepStrictEqual(model.solvation, request.solvation), 'PES force-field reference solvation changed');
+  assert(Array.isArray(model.reference.atoms) && model.reference.atoms.length === request.structure.atoms.length &&
+    Array.isArray(model.atomOrder) && model.atomOrder.length === request.structure.atoms.length, 'Invalid PES force-field reference atoms');
+  model.reference.atoms.forEach((atom, index) => {
+    keys(atom, ['id', 'element', 'x', 'y', 'z'], 'Invalid PES force-field reference atom');
+    const current = request.structure.atoms[index];
+    assert(atom.id === current.id && atom.element === current.element && model.atomOrder[index] === current.id &&
+      [atom.x, atom.y, atom.z].every(Number.isFinite), 'PES force-field reference atom order changed');
+  });
+  if (model.parameterIdentity !== undefined) {
+    assert(plain(model.parameterIdentity), 'Invalid PES force-field parameter identity');
+    validateData(model.parameterIdentity, 'Invalid PES force-field parameter identity', { request: true });
+  }
+}
+
+function frameId(value) { return string(value, 1024) && /^[A-Za-z0-9_.:-]+$/.test(value); }
+
+function validateFrame(frame, request, conformerTerminal = false) {
+  assert(plain(frame) && frameId(frame.id) && frameId(frame.seriesId) && frameId(frame.phase)
+    && frame.id.startsWith(`${request.runIdentity.runId}:${frame.seriesId}:`)
+    && integer(frame.step) && FRAME_STATUSES.has(frame.status), 'Invalid PES frame identity/status');
+  const atoms = request.structure.atoms;
+  assert(Array.isArray(frame.positions) && frame.positions.length === atoms.length
+    && frame.positions.every(row => finiteVector(row, 3)), 'Invalid PES frame geometry');
+  assert(frame.energyHartree === undefined || frame.energyHartree === null || Number.isFinite(frame.energyHartree), 'Invalid PES frame energy');
+  assert(frame.converged === undefined || typeof frame.converged === 'boolean', 'Invalid PES convergence status');
+  assert(frame.cv === undefined || Array.isArray(frame.cv) && frame.cv.every(Number.isFinite), 'Invalid PES frame coordinates');
+  if (conformerTerminal) return frame;
+  const frozen = new Set(request.constraints.frozenAtomIds);
+  for (const [index, atom] of atoms.entries()) {
+    if (frozen.has(atom.id)) assert(['x', 'y', 'z'].every((axis, i) => atom[axis] === frame.positions[index][i]), 'PES frame moved a frozen atom');
+  }
+  return frame;
+}
+
+function validatePathRecord(record, request) {
+  assert(plain(record) && frameId(record.id) && frameId(record.seriesId) && frameId(record.phase)
+    && record.id === `${request.runIdentity.runId}:${record.seriesId}:${record.phase}:${record.step}`
+    && integer(record.step) && ['initial', 'first-energy', 'interval', 'final'].includes(record.kind)
+    && Array.isArray(record.frames) && record.frames.length > 0, 'Invalid PES path record');
+  const ids = new Set();
+  for (const item of record.frames) {
+    assert(plain(item) && !Object.hasOwn(item, 'positions') && frameId(item.id) && !ids.has(item.id)
+      && item.id.startsWith(`${record.id}:`) && item.seriesId === record.seriesId && item.phase === record.phase
+      && item.step === record.step && FRAME_STATUSES.has(item.status) && integer(item.bead, 1)
+      && (item.energyHartree === null || Number.isFinite(item.energyHartree)), 'Invalid PES path frame index');
+    ids.add(item.id);
+  }
+  assert(record.pathId === undefined || frameId(record.pathId), 'Invalid PES logical path identity');
+  assert(record.reactantFrameId === undefined || record.frames.some(item => item.id === record.reactantFrameId
+    && item.bead === 1), 'Invalid PES reactant frame identity');
+  assert(record.connections === undefined || Array.isArray(record.connections)
+    && record.connections.every(edge => Array.isArray(edge) && edge.length === 2 && edge.every(id => ids.has(id))
+      && record.frames.find(item => item.id === edge[1]).bead === record.frames.find(item => item.id === edge[0]).bead + 1),
+  'Invalid PES path connections');
+  return record;
+}
+
+function validateScanPoint(point) {
+  assert(plain(point) && integer(point.pointIndex) && Array.isArray(point.indices)
+    && point.indices.length >= 1 && point.indices.length <= 2 && point.indices.every(value => integer(value))
+    && finiteVector(point.targets, point.indices.length)
+    && ['converged', 'unconverged', 'stopped', 'failed', 'missing'].includes(point.status)
+    && (point.energyHartree === null || Number.isFinite(point.energyHartree))
+    && (point.actual === undefined || finiteVector(point.actual, point.indices.length))
+    && (point.frameId === undefined || frameId(point.frameId)), 'Invalid PES scan point');
+  return point;
+}
+
+function hessianSize(space, fullSize) {
+  if (space === undefined) return fullSize;
+  keys(space, ['kind', 'activeDofs'], 'Invalid PES Hessian space');
+  if (space.kind === 'cartesian-full') {
+    assert(space.activeDofs === undefined, 'A full PES Hessian has no active index list');
+    return fullSize;
+  }
+  const active = space.activeDofs;
+  assert(space.kind === 'cartesian-active' && Array.isArray(active)
+    && active.every((index, i) => integer(index) && index < fullSize && (i === 0 || index > active[i - 1])),
+  'Invalid active PES Hessian indices');
+  return active.length;
+}
+
+function validateHessian(result, request, frames, files) {
+  const atomIds = request.structure.atoms.map(atom => atom.id);
+  const hessian = result.hessian;
+  assert(plain(hessian) && isDeepStrictEqual(hessian.atomIds, atomIds) && frames.has(hessian.frameId)
+    && isDeepStrictEqual(hessian.geometryAngstrom, frames.get(hessian.frameId).positions), 'Invalid PES Hessian source');
+  const size = hessianSize(hessian.space, atomIds.length * 3);
+  if (files?.hessianMatrix) {
+    assert(hessian.matrixHartreePerBohr2 === undefined && isDeepStrictEqual(files.hessianMatrix.shape, [size, size]),
+      'Invalid PES Hessian binary shape');
+  } else {
+    assert(Array.isArray(hessian.matrixHartreePerBohr2) && hessian.matrixHartreePerBohr2.length === size
+      && hessian.matrixHartreePerBohr2.every(row => finiteVector(row, size)), 'Invalid PES Hessian matrix');
+  }
+  if (files?.modeDisplacements) assert(isDeepStrictEqual(files.modeDisplacements.shape,
+    [hessian.vibrationalDegreesOfFreedom, atomIds.length, 3]), 'Invalid PES vibration binary shape');
+  assert(Array.isArray(result.frequencies) && result.frequencies.length === hessian.vibrationalDegreesOfFreedom
+    && result.frequencies.every((mode, i) => plain(mode) && mode.mode === i + 1 && Number.isFinite(mode.wavenumberCm1)
+      && mode.imaginary === (mode.wavenumberCm1 < 0)
+      && (files?.modeDisplacements ? mode.displacements === undefined
+        : Array.isArray(mode.displacements) && mode.displacements.length === atomIds.length
+          && mode.displacements.every(row => finiteVector(row, 3)))), 'Invalid PES vibration modes');
+}
+
+function validateResult(result, request, alreadyAcceptedFrames, files) {
+  assert(plain(result) && RESULT_STATUSES.has(result.status) && plain(result.provenance) && Array.isArray(result.frames), 'Invalid PES result');
+  const frames = new Map();
+  // The trusted conformer batch receives native terminal coordinates as evidence.
+  // Ordinary PES frames and all of its trial/evaluation rules use exact freezes.
+  const conformerTerminal = request.operation === 'opt' && request.parameters?.batchFinalOnly === true
+    && ['completed', 'not-converged'].includes(result.status);
+  for (const frame of result.frames) {
+    if (alreadyAcceptedFrames?.get(frame.id) !== frame) validateFrame(frame, request, conformerTerminal);
+    assert(!frames.has(frame.id), 'Duplicate PES result frame');
+    frames.set(frame.id, frame);
+  }
+  if (result.pathRecords !== undefined) {
+    assert(Array.isArray(result.pathRecords), 'Invalid PES path records');
+    distinctIds(result.pathRecords, 'Duplicate PES path record');
+    result.pathRecords.forEach(record => validatePathRecord(record, request));
+    assert(result.lastPathRecordId == null || result.pathRecords.some(record => record.id === result.lastPathRecordId),
+      'Invalid PES final path record');
+  }
+  if (result.scanPoints !== undefined) {
+    assert(Array.isArray(result.scanPoints), 'Invalid PES scan points');
+    const seen = new Set();
+    for (const point of result.scanPoints) {
+      validateScanPoint(point);
+      assert(!seen.has(point.pointIndex), 'Duplicate PES scan point');
+      seen.add(point.pointIndex);
+    }
+  }
+  if (result.series !== undefined) {
+    assert(Array.isArray(result.series) && result.series.every(item => plain(item) && frameId(item.id)), 'Invalid PES series');
+    distinctIds(result.series, 'Duplicate PES result series');
+    for (const item of result.series) {
+      if (item.frameIds !== undefined) assert(Array.isArray(item.frameIds)
+        && item.frameIds.every(id => frames.get(id)?.seriesId === item.id), 'PES result series has an invalid frame reference');
+    }
+  }
+  if (files || (request.operation === 'hessian' && result.status === 'completed') || result.hessian !== undefined || result.frequencies !== undefined) {
+    validateHessian(result, request, frames, files);
+  }
+  return result;
+}
+
+function validateNumericFiles(value) {
+  keys(value, ['hessianMatrix', 'modeDisplacements'], 'Invalid PES terminal numeric files');
+  const known = { hessianMatrix: ['hessian-matrix.f64', 2], modeDisplacements: ['vibration-displacements.f64', 3] };
+  assert(Object.keys(value).length > 0, 'Empty PES terminal numeric files');
+  for (const [kind, file] of Object.entries(value)) {
+    const [name, rank] = known[kind];
+    keys(file, ['name', 'shape', 'bytes', 'sha256'], 'Invalid PES terminal numeric file fields');
+    assert(file.name === name && integer(file.bytes) && /^[a-f0-9]{64}$/.test(file.sha256)
+      && Array.isArray(file.shape) && file.shape.length === rank && file.shape.every(dimension => integer(dimension))
+      && file.shape.reduce((count, dimension) => count * dimension, 8) === file.bytes, 'Invalid PES terminal numeric file');
+  }
+}
+
+function validateEvent(value, request, nextSeq, alreadyAcceptedFrames) {
+  assert(plain(value) && value.schema === SCHEMA && isDeepStrictEqual(value.runIdentity, request.runIdentity)
+    && integer(value.seq) && value.seq === nextSeq, 'PES worker identity/sequence changed');
+  const base = ['schema', 'runIdentity', 'seq', 'event'];
+  validateData(value, 'Invalid PES worker data');
+  if (value.event === 'progress') {
+    keys(value, [...base, 'stage', 'completed', 'total', 'elapsedSeconds'], 'Invalid PES progress fields');
+    assert(frameId(value.stage) && (value.completed === undefined || integer(value.completed))
+      && (value.total === undefined || integer(value.total, 1) && integer(value.completed) && value.completed <= value.total)
+      && (value.elapsedSeconds === undefined || Number.isFinite(value.elapsedSeconds) && value.elapsedSeconds >= 0), 'Invalid PES progress');
+  } else if (value.event === 'evaluation-started') {
+    keys(value, [...base, 'physicalEvaluationStartedAtMs', 'backend', 'clockSource'], 'Invalid PES evaluation start fields');
+    assert(Number.isFinite(value.physicalEvaluationStartedAtMs) && value.physicalEvaluationStartedAtMs > 0
+      && frameId(value.backend) && value.clockSource === 'native-boundary', 'Invalid PES evaluation start');
+  } else if (value.event === 'optimization-timing') {
+    keys(value, [...base, 'timing'], 'Invalid PES optimization timing fields');
+    assert(request.operation === 'opt' && request.parameters?.batchFinalOnly !== true, 'Unexpected PES optimization timing');
+    validateOptimizationTiming(value.timing);
+  } else if (value.event === 'frame' || value.event === 'terminal-frame') {
+    keys(value, [...base, 'frame'], 'Invalid PES frame envelope');
+    validateFrame(value.frame, request);
+  } else if (value.event === 'path-record') {
+    keys(value, [...base, 'record', 'artifact'], 'Invalid PES path record envelope');
+    validatePathRecord(value.record, request);
+    const artifact = value.artifact;
+    assert(plain(artifact) && /^[a-f0-9]{64}\.json$/.test(artifact.name)
+      && /^[a-f0-9]{64}$/.test(artifact.sha256) && integer(artifact.bytes, 1), 'Invalid PES path asset');
+    keys(artifact, ['name', 'sha256', 'bytes'], 'Invalid PES path asset fields');
+  } else if (value.event === 'scan-point') {
+    keys(value, [...base, 'point'], 'Invalid PES scan point envelope');
+    validateScanPoint(value.point);
+  } else {
+    keys(value, [...base, 'status', 'result', 'error', 'resultFrameIds', 'resultNumericFiles'], 'Invalid PES worker terminal fields');
+    assert(value.event === 'terminal' && ['completed', 'stopped', 'failed'].includes(value.status), 'Invalid PES worker terminal');
+    if (value.resultFrameIds !== undefined) {
+      const { resultFrameIds, result, ...terminal } = value;
+      assert(alreadyAcceptedFrames && Array.isArray(resultFrameIds) && resultFrameIds.every(frameId)
+        && new Set(resultFrameIds).size === resultFrameIds.length
+        && plain(result) && Array.isArray(result.frames), 'Invalid PES terminal ordered frame references');
+      const listed = new Set(resultFrameIds), newFrames = new Map();
+      for (const frame of result.frames) {
+        assert(plain(frame) && listed.has(frame.id) && !newFrames.has(frame.id)
+          && !alreadyAcceptedFrames.has(frame.id), 'PES terminal changed or repeated an accepted frame');
+        newFrames.set(frame.id, frame);
+      }
+      assert([...alreadyAcceptedFrames.keys()].every(id => listed.has(id)), 'PES terminal omitted a live frame');
+      const frames = resultFrameIds.map(id => {
+        const frame = alreadyAcceptedFrames.get(id) ?? newFrames.get(id);
+        assert(frame, 'Unknown PES terminal frame reference');
+        return frame;
+      });
+      value = { ...terminal, result: { ...result, frames } };
+    }
+    if (value.result !== undefined) {
+      if (value.resultNumericFiles !== undefined) validateNumericFiles(value.resultNumericFiles);
+      validateResult(value.result, request, alreadyAcceptedFrames, value.resultNumericFiles);
+      const incomplete = ['partial', 'not-converged'].includes(value.result.status);
+      assert(value.result.status === value.status || incomplete && value.status !== 'stopped', 'PES worker terminal/result status mismatch');
+      assert(value.status === 'failed' || value.result.error == null, 'PES worker cannot complete or stop with a result failure');
+    }
+    if (value.error !== undefined) {
+      keys(value.error, ['message', 'detail'], 'Invalid PES worker error');
+      assert(value.status === 'failed' && string(value.error.message, 8192)
+        && (value.error.detail === undefined || typeof value.error.detail === 'string'),
+        'Invalid PES worker failure');
+    }
+    assert((value.status !== 'completed' && value.resultNumericFiles === undefined) || value.result !== undefined, 'Missing completed PES result');
+  }
+  return value;
+}
+
+function validateOptimizationTiming(timing) {
+  keys(timing, ['phase', 'contextMs'], 'Invalid PES worker context timing fields');
+  assert(timing.phase === 'worker-context-ready', 'Unknown PES worker optimization timing phase');
+  assert(Number.isFinite(timing.contextMs) && timing.contextMs >= 0, 'Invalid PES worker context timing');
+}
+
+module.exports = { SCHEMA, validateStart, validateIdentity, validateEvent, validateFrame, validatePathRecord, requiresResidentLibrary, usesFixedCellTblite };

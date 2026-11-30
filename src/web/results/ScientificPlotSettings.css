@@ -1,0 +1,13 @@
+.scientific-plot-settings{margin:0 0 8px;color:var(--ui-control-ink);font:400 var(--ui-control-font)/var(--ui-control-line) var(--ui-font-family);min-width:0}
+.scientific-plot-settings>summary{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;cursor:pointer}
+.scientific-plot-settings>summary>span{color:var(--ui-section-ink,#13766e);font:600 var(--ui-control-font)/var(--ui-control-line) var(--ui-font-family)}
+.scientific-plot-settings>summary>span::before{content:'▸ '}.scientific-plot-settings[open]>summary>span::before{content:'▾ '}
+.scientific-plot-settings button{cursor:pointer}
+.scientific-plot-settings-body{display:flex;flex-direction:column;gap:8px;padding-top:8px;min-width:0}
+.scientific-plot-setting-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-width:0}
+.scientific-plot-settings label{display:inline-flex;align-items:center;flex-wrap:nowrap;gap:8px;max-width:100%;min-width:0;color:var(--ui-label-ink,#506b75)}
+.scientific-plot-settings :is(button,input,select){box-sizing:border-box;font:inherit;min-width:0;max-width:100%;min-height:var(--ui-control-height);border:1px solid var(--ui-control-border);border-radius:var(--ui-control-radius);background:var(--ui-control-bg);color:var(--ui-field-ink,#3c5763);padding:var(--ui-control-padding)}
+.scientific-plot-settings input{width:min(100%,calc(24ch + 18px))}.scientific-plot-settings input[type=number]{width:min(100%,calc(5ch + 18px))}
+.scientific-plot-settings .scientific-plot-title-field{display:flex}.scientific-plot-title-field input{flex:1}
+.scientific-plot-settings .scientific-plot-name-field{display:flex;margin-top:8px}.scientific-plot-name-field span{overflow-wrap:anywhere}.scientific-plot-name-field input{flex:1 1 12ch}
+.scientific-plot-settings details>summary{cursor:pointer}

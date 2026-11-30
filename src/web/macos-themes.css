@@ -1,0 +1,46 @@
+/* The port palettes color interface chrome only. Each keeps the original molecular color scale. */
+[data-interface-theme=iris], [data-theme-preview=iris] {
+  --port-hue: 282; --port-accent: #694493; --port-bright: #cfa6f5;
+}
+[data-interface-theme=amber], [data-theme-preview=amber] {
+  --port-hue: 58; --port-accent: #8b491d; --port-bright: #efb278;
+}
+[data-interface-theme=fjord], [data-theme-preview=fjord] {
+  --port-hue: 224; --port-accent: #176180; --port-bright: #8acfe6;
+}
+:root:is([data-interface-theme=iris], [data-interface-theme=amber], [data-interface-theme=fjord]) {
+  --port-ink: oklch(29% .035 var(--port-hue));
+  --port-secondary: oklch(43% .045 var(--port-hue));
+  --port-paper: oklch(98% .009 var(--port-hue));
+  --port-rail: oklch(94% .022 var(--port-hue));
+  --port-line: oklch(84% .035 var(--port-hue));
+  --port-wash: oklch(91% .045 var(--port-hue));
+  --port-card: #fff;
+  --ui-font-family:system-ui,"PingFang SC",sans-serif;
+  --ui-section-ink:var(--port-accent); --ui-control-ink:var(--port-ink); --ui-field-ink:var(--port-ink);
+  --ui-note-ink:var(--port-secondary); --ui-label-ink:var(--port-secondary); --ui-control-muted:var(--port-secondary);
+  --ui-control-accent:var(--port-accent); --ui-control-focus:var(--port-accent);
+  --ui-control-border:var(--port-line); --ui-control-bg:var(--port-card); --ui-control-hover-bg:var(--port-rail);
+  --ui-control-selected-bg:var(--port-wash); --ui-control-selected-ink:var(--port-ink); --ui-tool-selected-border:var(--port-accent);
+  --ui-action-primary-bg:var(--port-accent); --ui-action-primary-hover:color-mix(in srgb,var(--port-accent) 84%,black);
+  --ui-action-tonal-bg:var(--port-wash); --ui-action-tonal-ink:var(--port-ink); --ui-action-tonal-border:var(--port-line);
+  --ui-action-tonal-hover:color-mix(in srgb,var(--port-wash) 86%,var(--port-accent));
+  --ui-page-bg:var(--port-paper); --ui-sidebar-bg:var(--port-paper); --ui-subcard-bg:var(--port-paper);
+  --ui-workspace-rail-bg:var(--port-rail); --ui-workspace-tabs-bg:var(--port-rail); --ui-workspace-group-bg:var(--port-rail);
+  --ui-workspace-nav-selected:var(--port-wash); --ui-workspace-active-tab-line:var(--port-accent);
+  --ui-workspace-active-tab-bg:var(--port-card); --ui-analysis-tools-bg:var(--port-paper);
+  --ui-table-header-bg:var(--port-rail); --ui-table-line:var(--port-line); --ui-divider-line:var(--port-line);
+  --ui-surface-bg:var(--port-card); --ui-parameter-card-bg:var(--port-card); --ui-surface-border:var(--port-line);
+  --teal:var(--ui-action-primary-bg); --teal-dark:var(--ui-action-primary-hover);
+}
+:root[data-interface-paradigm=dark-studio]:is([data-interface-theme=iris], [data-interface-theme=amber], [data-interface-theme=fjord]) {
+  --port-ink: oklch(92% .018 var(--port-hue)); --port-secondary: oklch(80% .032 var(--port-hue));
+  --port-paper: oklch(20% .022 var(--port-hue)); --port-card: oklch(25% .025 var(--port-hue));
+  --port-rail: oklch(17% .018 var(--port-hue)); --port-line: oklch(39% .035 var(--port-hue));
+  --port-wash: oklch(32% .062 var(--port-hue));
+  --ui-section-ink:var(--port-bright); --ui-control-accent:var(--port-bright); --ui-control-focus:var(--port-bright);
+  --ui-workspace-active-tab-line:var(--port-bright); --ui-tool-selected-border:var(--port-bright);
+}
+.settings-theme-swatch:is([data-theme-preview=iris],[data-theme-preview=amber],[data-theme-preview=fjord]) > i:nth-child(1) {background:oklch(97% .015 var(--port-hue));}
+.settings-theme-swatch:is([data-theme-preview=iris],[data-theme-preview=amber],[data-theme-preview=fjord]) > i:nth-child(2) {background:var(--port-bright);}
+.settings-theme-swatch:is([data-theme-preview=iris],[data-theme-preview=amber],[data-theme-preview=fjord]) > i:nth-child(3) {background:var(--port-accent);}

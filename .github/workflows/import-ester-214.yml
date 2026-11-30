@@ -1,0 +1,30 @@
+name: Import the verified Ester Studio macOS source
+on:
+  push:
+    branches: [integrate-ester-studio-214]
+    paths: [.github/workflows/import-ester-214.yml]
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Bring the published Ester Studio host into the integration history
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=b93cec56fe5dc17d6bad54c54c4f0d41fd3e4f97
+          host=02101d387e37c166924aef470d76bfbb7035b430
+          git fetch --no-tags https://github.com/369di-cmyk/Ester-Studio-macOS.git "$host"
+          test "$(git rev-parse "$host^{tree}")" = a1ed3db60bef511bbc09b93301c15b1997454afc
+          git read-tree "$host"
+          git rm --cached -qr --ignore-unmatch .github
+          git reset -q "$base" -- .github
+          git config user.name SUNDI
+          git config user.email 369di-cmyk@users.noreply.github.com
+          tree=$(git write-tree)
+          snapshot=$(git commit-tree "$tree" -p "$base" -m "Import the published Ester Studio macOS source at $host")
+          git push origin "$snapshot:refs/heads/ester-host-2.1.4-macos.1"

@@ -45,7 +45,7 @@
     {
       "path": "MACOS-TESTING.md",
       "upstreamSha256": null,
-      "portSha256": "b1cb5d68666ffa00edf2f3bcf6f7f6d54bcfeed5b11cde87f236739ba1efae78"
+      "portSha256": "7f6077b7953afd38f5e88fc5750acd72b72b50dd4f57a5a5dd4b3e9a89e07374"
     },
     {
       "path": "NOTICE.md",
@@ -171,6 +171,11 @@
       "path": "desktop/chemistry/pes_delta_alpb_process.py",
       "upstreamSha256": "6005d37e957fc2589bb9767d58c0f6115b51f1a2c62d1e5e544aa1c89371704c",
       "portSha256": "324f60775d9d373d68dc977d54e9af1baa3d9ad2212a11b4e111f6c55c85baf2"
+    },
+    {
+      "path": "desktop/chemistry/pes_delta_alpb_worker.py",
+      "upstreamSha256": "8f78b567ae0db1d8616af92f7be25ba5bdda0861da948fdc4baa2bef1a040fd0",
+      "portSha256": "e1b2f7a3068145853d7b29f5e73be2a8f45858ae2e7b3917dddbb45c0fe7bf32"
     },
     {
       "path": "desktop/chemistry/pes_libxtb.py",
@@ -410,7 +415,7 @@
     {
       "path": "desktop/packaging/net-mac-members-orb.json",
       "upstreamSha256": null,
-      "portSha256": "4b38580ee47ea83bdfe5b3a9da314f1b904b48872f669ffd4b931d4051a63083"
+      "portSha256": "3ea8b6961fca65adbbb9bedecc29d5f23a28592abbace105f51c2d1c30534a3e"
     },
     {
       "path": "desktop/packaging/net-mac-members-pet.json",
@@ -425,7 +430,7 @@
     {
       "path": "desktop/packaging/net-mac-recipe.json",
       "upstreamSha256": null,
-      "portSha256": "0ccb93b72d83f9132ec614c864c4426c3af2bdf4d8d88fd2a4ce4b626d76284a"
+      "portSha256": "118fb9f7052a94acac55e028b24fe5a5a07cd5534a5de4f36a9587b048c76d4d"
     },
     {
       "path": "desktop/pes-runtime.cjs",
@@ -515,7 +520,7 @@
     {
       "path": "macos/build-net-inventory.py",
       "upstreamSha256": null,
-      "portSha256": "dd4b1df068bdfb6b9a628ba7d721eda3a97ebb7c2547928a91b7075b32ef9798"
+      "portSha256": "8c2b596cfdb0bc141cacca6ca47da69797e8e36d5a6a97688dd34ceb9bfab821"
     },
     {
       "path": "macos/install-science.command",
@@ -530,7 +535,7 @@
     {
       "path": "macos/net-wheels-arm64.json",
       "upstreamSha256": null,
-      "portSha256": "e966e995c6bba32dcb62f8986e9b42e8c7ca6d953eca05c65d0c9cad6600981e"
+      "portSha256": "d8bf4bc91f2cee95301eb379e7012b5dafb71f890b2cdc03e35c7fbe36830d4a"
     },
     {
       "path": "macos/owner.m",

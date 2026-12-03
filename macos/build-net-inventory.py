@@ -8,7 +8,7 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGING = ROOT / 'desktop' / 'packaging'
-RENAMES = {'torch-2.10.0+cu128': 'torch-2.10.0', 'warp-lang-1.19.0+cu12': 'warp-lang-1.19.0',
+RENAMES = {'dm-tree-0.1.8': 'dm-tree-0.1.9', 'torch-2.10.0+cu128': 'torch-2.10.0', 'warp-lang-1.19.0+cu12': 'warp-lang-1.19.0',
            '2.10.0+cu128': '2.10.0', '1.19.0+cu12': '1.19.0'}
 
 
@@ -51,6 +51,8 @@ def main(directory):
     recipe = json.loads((PACKAGING / 'net-install-recipe.json').read_text())
     profile = copy.deepcopy(recipe['profiles']['win32-x64'])
     wheels = json.loads((ROOT / 'macos/net-wheels-arm64.json').read_text())
+    # The upstream 0.1.8 arm64 extension has unresolved Abseil symbols.
+    profile['packages']['orb']['dm-tree'] = '0.1.9'
     inventories = []
     for inventory in profile['memberFiles']:
         file = inventory['file']
@@ -65,7 +67,7 @@ def main(directory):
             members[key] = rows
             item = profile['archive'][key]
             item.update(url=wheel['url'], bytes=wheel['bytes'], sha256=wheel['sha256'],
-                        version=item['version'].split('+cu')[0])
+                        version=wheel['filename'].split('-')[1])
             for row in rows:
                 if row['path'].endswith('.dist-info/METADATA'):
                     item['metadataPath'] = row['target']

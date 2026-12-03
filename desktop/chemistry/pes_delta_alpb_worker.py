@@ -56,7 +56,9 @@ def main():
                 require(init.get('action') == 'init' and not data, 'Expected Δ-ALPB lane initialization')
                 _parent_owned(init['parentPid'])
                 request = init['request']
-                evaluator = LibXtbEvaluator(request, init['runtime'], Path.cwd(), quiet_scc=True)
+                # The separately installed Mac library reports SCC convergence in its log.
+                # Keep the upstream quiet mode for the binary qualified for that protocol.
+                evaluator = LibXtbEvaluator(request, init['runtime'], Path.cwd(), quiet_scc=sys.platform != 'darwin')
                 evaluator.bind(SimpleNamespace(check_cancelled=lambda: None, emit=lambda *_args: None))
                 write_packet(output, dict(ack, evidence=evaluator.evidence()))
             except Exception as error:

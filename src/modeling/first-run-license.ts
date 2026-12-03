@@ -9,7 +9,7 @@ export interface FirstRunLicenseSnapshot {
 }
 export interface FirstRunLicenseBridge {
   readFirstRunLicense(): Promise<FirstRunLicenseSnapshot>;
-  acknowledgeFirstRunLicense(request: { licenseSha256: string }): Promise<FirstRunLicenseSnapshot>;
+  acknowledgeFirstRunLicense(request: { licenseSha256: string; remember?: boolean }): Promise<FirstRunLicenseSnapshot>;
 }
 export function shouldOpenInitialResourceSetup(license: { ready: boolean; setupOwner: boolean }, resources: ComputeResourceSnapshot | null): boolean {
   return license.ready && license.setupOwner && resources !== null && needsComputeResourceConfirmation(resources);

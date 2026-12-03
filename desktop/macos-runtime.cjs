@@ -10,7 +10,7 @@ const toolsRoot = path.join(__dirname, '..', 'macos');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const lockDigest = hash(fs.readFileSync(path.join(toolsRoot, 'science-osx-arm64.lock')));
 function supportDirectory() {
-  const base = process.env.ESTER_MACOS_SUPPORT_DIR || path.join(os.homedir(), 'Library', 'Application Support', 'Ester Studio macOS');
+  const base = process.env.ESTER_MACOS_SUPPORT_DIR || path.join(os.homedir(), 'Library', 'Application Support', 'Ester Studio Design Preview');
   if (!path.isAbsolute(base)) throw new Error('Mac 应用数据目录需要绝对路径。');
   return path.normalize(base);
 }

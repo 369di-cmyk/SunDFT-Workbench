@@ -382,6 +382,10 @@ function registerDirectories(handle, { dialog, shell }) {
     await checkedDirectory(folder);
     return folder;
   }
+  // The renderer can open only this bundled example. It cannot supply a path.
+  handle("vasp-folder-demo", (win) =>
+    attach(win, path.join(__dirname, "design-demo", "RuO₂-教学算例")),
+  );
   handle("vasp-folder-choose", async (win) => {
     const choice = await dialog.showOpenDialog(win, {
       title: "选择 VASP 项目或计算目录",

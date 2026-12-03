@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "name": "RuO₂-教学算例",
+  "stages": [
+    {
+      "stage": "01_relax",
+      "needs": null
+    },
+    {
+      "stage": "02_static",
+      "needs": "01_relax"
+    },
+    {
+      "stage": "03_dos",
+      "needs": "02_static"
+    },
+    {
+      "stage": "04_bands",
+      "needs": "02_static"
+    }
+  ],
+  "potentials": [],
+  "issues": [
+    {
+      "level": "待核实",
+      "code": "POTCAR",
+      "message": "尚未核对赝势。运行前需在有许可的环境组装并核对元素顺序。"
+    }
+  ]
+}

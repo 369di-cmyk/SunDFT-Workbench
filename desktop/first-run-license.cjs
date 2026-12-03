@@ -9,6 +9,7 @@ function createFirstRunLicense({ profileRoot, licensePath }) {
   const root = path.resolve(profileRoot), file = path.join(root, 'first-run-license-v1.json');
   const pinned = directoryIdentity(root); pinned.catch(() => {});
   const baselines = new Map(), epochs = new Map(); let queue = Promise.resolve(), closed = false;
+  let sessionReadSha = null;
   const epoch = owner => epochs.get(owner) || 0;
   const active = (owner, generation) => assert(Number.isSafeInteger(owner) && owner >= 0 && !closed && epoch(owner) === generation, 'LICENSE_CLOSED: 阅读窗口已关闭。');
   const serialize = operation => { const next = queue.then(operation); queue = next.catch(() => {}); return next; };
@@ -23,14 +24,18 @@ function createFirstRunLicense({ profileRoot, licensePath }) {
     }
     return { parent, record, text, sha256: license.sha256, acknowledged: receipt?.licenseSha256 === license.sha256 };
   }
-  const snapshot = state => ({ text: state.text, sha256: state.sha256, acknowledged: state.acknowledged, prompt: true });
+  const snapshot = state => ({ text: state.text, sha256: state.sha256, acknowledged: state.acknowledged || sessionReadSha === state.sha256, prompt: true });
   return {
     read(owner) { const generation = epoch(owner); return serialize(async () => { active(owner, generation); const state = await load(); active(owner, generation); baselines.set(owner, state.sha256); return snapshot(state); }); },
     acknowledge(owner, request) { const generation = epoch(owner); return serialize(async () => {
       active(owner, generation);
-      assert(plain(request) && Object.keys(request).length === 1 && typeof request.licenseSha256 === 'string' && baselines.get(owner) === request.licenseSha256, 'LICENSE_READ_FIRST: 请先读取本次许可全文。');
+      assert(plain(request) && Object.keys(request).every(key => key === 'licenseSha256' || key === 'remember') && (!Object.hasOwn(request, 'remember') || typeof request.remember === 'boolean') && typeof request.licenseSha256 === 'string' && baselines.get(owner) === request.licenseSha256, 'LICENSE_READ_FIRST: 请先读取本次许可全文。');
       const state = await load(); active(owner, generation);
       assert(state.sha256 === request.licenseSha256, 'LICENSE_CHANGED: 许可文件已变化，请重新阅读。');
+      if (request.remember === false) {
+        sessionReadSha = state.sha256;
+        return snapshot(state);
+      }
       if (!state.acknowledged) {
         const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, licenseSha256: state.sha256, readAt: new Date().toISOString() }, null, 2) + '\n');
         await atomicWrite(file, bytes, state.record, state.parent, undefined, 4096);

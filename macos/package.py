@@ -37,6 +37,8 @@ def bundle(output):
             copy(root/name, target/name)
         for name in ('LICENSE.txt','package.json','MACOS-NOTICES.md','README.md','README-MACOS.md','MACOS-TESTING.md','BUILDING-MACOS.md','NOTICE.md','TESTING.md','CLUSTER.md'):
             shutil.copy2(root/name, target/name)
+        (target/'public').mkdir()
+        shutil.copy2(root/'public/workbench-macos-icon.png', target/'public/workbench-macos-icon.png')
         copy(root/'src/data', target/'src/data')
         (target/'macos').mkdir()
         for name in ('install-science.command','prepare-science.py','science-osx-arm64.lock','upstream.json'):
@@ -59,19 +61,17 @@ def bundle(output):
         for n in (16,32,128,256,512):
             for scale in (1,2):
                 out=icons/f'icon_{n}x{n}{"@2x" if scale==2 else ""}.png'
-                run('/usr/bin/sips','-z',str(n*scale),str(n*scale),str(root/'public/brand-icon.png'),'--out',str(out))
+                run('/usr/bin/sips','-z',str(n*scale),str(n*scale),str(root/'public/workbench-macos-icon.png'),'--out',str(out))
         run('/usr/bin/iconutil','-c','icns',str(icons),'-o',str(res/'Ester.icns'))
         info = contents/'Info.plist'
         with info.open('rb') as handle: props = plistlib.load(handle)
         props.pop('ElectronAsarIntegrity',None)
         props.update(CFBundleDisplayName=pkg['productName'],CFBundleName=pkg['productName'],
-                     CFBundleIdentifier='io.github.369di-cmyk.esterstudio.macos',CFBundleExecutable='Ester Studio',
+                     CFBundleIdentifier='io.github.369di-cmyk.esterstudio.designpreview',CFBundleExecutable='Ester Studio',
                      CFBundleIconFile='Ester.icns',CFBundleShortVersionString='2.1.4',CFBundleVersion='21405',
                      LSApplicationCategoryType='public.app-category.education',
                      NSHumanReadableCopyright='Copyright © 2026 Zixuan Zhang. Unofficial macOS port by SUNDI (@369di-cmyk).',
-                     CFBundleDocumentTypes=[{'CFBundleTypeName':'Ester Studio Project','CFBundleTypeRole':'Editor',
-                     'CFBundleTypeExtensions':['es'],'LSHandlerRank':'Alternate'},{'CFBundleTypeName':'XYZ Molecular Coordinates',
-                     'CFBundleTypeRole':'Viewer','CFBundleTypeExtensions':['xyz'],'LSHandlerRank':'Alternate'}])
+                     CFBundleDocumentTypes=[])
         with info.open('wb') as handle: plistlib.dump(props,handle)
         (contents/'MacOS/Electron').rename(contents/'MacOS/Ester Studio')
         for binary in [target/'macos/owner',pty/'prebuilds/darwin-arm64/pty.node',pty/'prebuilds/darwin-arm64/spawn-helper']:

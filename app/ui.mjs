@@ -87,7 +87,7 @@ export function mountWorkbench(root, host) {
 
   let p = newProject(),
     recovery = "",
-    page = "home",
+    page = "folders",
     editor = "incar",
     compare = templates.bulk,
     compareName = "bulk",
@@ -130,10 +130,16 @@ export function mountWorkbench(root, host) {
     checkpoint(q, why);
   }
   function navigate(k) {
+    const changed = page !== k;
     page = k;
     closeMenus();
     render();
     $("main").scrollTo(0, 0);
+    if (changed && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const content = $("#content");
+      content.getAnimations().forEach((animation) => animation.cancel());
+      content.animate([{ opacity: 0.85, transform: "translateY(3px)" }, { opacity: 1, transform: "translateY(0)" }], {duration:150, easing:"cubic-bezier(.2,.65,.3,1)"});
+    }
   }
   const act = (id, fn) => {
     const e = $("#" + id);
@@ -774,7 +780,7 @@ export function mountWorkbench(root, host) {
       )
       .join("");
     pageSelect.innerHTML = [...pages, ["about", "关于与引用"]]
-      .map(([id, title]) => opt(id, title, id === page))
+      .map(([id, title]) => opt(id, title, page))
       .join("");
     $("#undo").disabled = !undo.length;
     $("#redo").disabled = !redo.length;

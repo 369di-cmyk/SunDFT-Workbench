@@ -117,7 +117,7 @@ export function createWorkspaceRegistry() {
   type Creation={entry:WorkspaceDocumentEntry;views:WorkspaceViewEntry[];parentViewId:string;parentId:string;parentEpoch:string;baseline:string;contexts:string;parentContent:string};
   const creations:Creation[]=[],creationRedo:Creation[]=[];
   let batchDepth=0,batchPending=false;
-  let activeViewId:string|null=null,activationEpoch=0,version=0,mutationVersion=0,module:WorkspaceModule='modeling',taskSerial=0;
+  let activeViewId:string|null=null,activationEpoch=0,version=0,mutationVersion=0,module:WorkspaceModule='sundft',taskSerial=0;
   let restoredActivationFloor=0;
   let inputTask:WorkspaceInputTask|null=null,inputActivationEpoch=0;
   const documentInputTasks=new Map<string,WorkspaceInputTask>();

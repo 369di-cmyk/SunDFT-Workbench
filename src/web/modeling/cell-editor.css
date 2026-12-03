@@ -26,3 +26,7 @@
 .cell-editor-overlay.is-readonly .cell-editor-length-label { cursor: default; }
 .cell-editor-overlay.is-readonly .cell-editor-edge-visible:not(.is-active) { stroke: transparent; }
 .cell-editor-length-label.is-readonly { pointer-events: none; }
+
+:root[data-design-case=b] .cell-editor-overlay:not(.is-readonly) .cell-editor-edge-visible:not(.is-active) {
+  stroke: var(--preview-cell-edge);
+}

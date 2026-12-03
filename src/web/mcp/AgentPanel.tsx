@@ -14,7 +14,7 @@ type Side = 'bottom' | 'right';
 type Layout = { side: Side; width: number; height: number; expanded: boolean; tab: Tab };
 type Gesture = { mode: 'dock' | 'resize'; side: Side; startX: number; startY: number; size: number; preferredSize: number; moved: boolean };
 
-const defaults: Layout = { side: 'right', width: 350, height: 252, expanded: true, tab: 'terminal' };
+const defaults: Layout = { side: 'right', width: 350, height: 252, expanded: false, tab: 'terminal' };
 const opposite = (side: Side): Side => side === 'right' ? 'bottom' : 'right';
 const dockName = (side: Side) => side === 'right' ? '停靠右侧' : '停靠底部';
 const inset = 72;

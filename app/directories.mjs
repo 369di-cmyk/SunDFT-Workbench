@@ -39,7 +39,7 @@ function metric(title, value) {
     "<div><dt>" + esc(title) + "</dt><dd>" + esc(value ?? "—") + "</dd></div>"
   );
 }
-function monitorBody(m, selection) {
+function trendMode(m, selection) {
   let mode = selection;
   if (mode === "auto")
     mode =
@@ -50,6 +50,30 @@ function monitorBody(m, selection) {
           : m.forceHistory.length
             ? "force"
             : "energy";
+  return mode;
+}
+
+function highlightNewPoint(container, before, after, selection) {
+  if (!before || container.ownerDocument.defaultView.matchMedia("(prefers-reduced-motion: reduce)").matches)
+    return;
+  const mode = trendMode(after, selection);
+  if (trendMode(before, selection) !== mode) return;
+  const series = mode === "energy" ? "history" : mode === "force" ? "forceHistory" : "scf";
+  const key = mode === "energy" ? "free" : mode === "force" ? "maxForce" : "delta";
+  const prior = before[series].findLast((row) => Number.isFinite(row[key]));
+  const fresh = after[series].findLast((row) => Number.isFinite(row[key]));
+  if (!prior || !fresh) return;
+  const newCycle = mode === "electronic" && after.ionicStep > before.ionicStep;
+  if (!newCycle && fresh.step <= prior.step) return;
+  const point = container.querySelector(".run-trend svg circle:last-of-type");
+  point?.animate?.(
+    [{ r: "3px" }, { r: "6px", offset: 0.28 }, { r: "3px" }],
+    { duration: 430, easing: "ease-out" },
+  );
+}
+
+function monitorBody(m, selection) {
+  const mode = trendMode(m, selection);
   let trend = "";
   if (mode === "energy")
     trend = chart(
@@ -251,6 +275,7 @@ export function directoryPanel(host) {
     $("#folder-open").hidden = !folder;
     if (!folder) return;
     $("#root-name").textContent = folder.name;
+    $("#root-label").textContent = folder.demo ? "教学样例 · 合成日志" : "当前项目目录";
     $("#scan-limit").hidden = !folder.limited;
     $("#run-select").innerHTML = folder.runs
       .map(
@@ -295,12 +320,14 @@ export function directoryPanel(host) {
       );
       if (!current(n)) return;
       if (response.sample) {
-        const previous = model?.status;
+        const previous = model;
         model = convergence(response.sample);
         stamp = response.stamp;
-        if (model.status !== previous)
+        if (model.status !== previous?.status)
           $("#monitor-state").textContent = model.status;
-        $("#monitor-data").innerHTML = monitorBody(model, trendChoice);
+        const container = $("#monitor-data");
+        container.innerHTML = monitorBody(model, trendChoice);
+        highlightNewPoint(container, previous, model, trendChoice);
       }
     } catch (e) {
       if (current(n)) {
@@ -340,10 +367,12 @@ export function directoryPanel(host) {
       })(),
     ]);
   }
-  async function attach(create) {
+  async function attach(mode) {
     const serial = ++request;
-    const response = create
-      ? await api.create(
+    let response;
+    if (mode === "demo") response = await api.demo();
+    else if (mode === "create")
+      response = await api.create(
           project.name,
           exportWorkflow(
             project,
@@ -351,16 +380,17 @@ export function directoryPanel(host) {
             project.resources,
             project.bandPath,
           ),
-        )
-      : await api.choose();
+        );
+    else response = await api.choose();
     if (!response) return;
     if (!visible() || serial !== request) {
       await api.release(response.token);
       return;
     }
     const old = folder;
-    folder = response;
+    folder = { ...response, demo: mode === "demo" };
     selected = defaultRun();
+    if (mode === "demo") $(".run-tree-panel").open = true;
     if (old) void api.release(old.token).catch(() => {});
     await loadRun();
   }
@@ -406,14 +436,16 @@ export function directoryPanel(host) {
       return (
         '<div class="dir-toolbar actions"><button id="choose-folder" class="primary">' +
         icon("folder") +
-        '选择已有目录</button><button id="create-folder">新建计算目录</button></div>' +
+        '选择已有目录</button><button id="create-folder">新建计算目录</button>' +
+        (api?.demo ? '<button id="demo-folder">打开教学样例</button>' : "") +
+        '</div>' +
         '<div id="dir-status" class="dir-status" role="status" aria-atomic="true"></div>' +
         '<section id="folder-empty" class="panel"><div class="panelhead"><h2>当前工作流的目录结构</h2><button class="text-action" data-go="flow">更改工作流 ' +
         icon("open") +
         '</button></div><ul class="stage-tree">' +
         stageList +
         '</ul><p class="muted">新建目录会把当前项目的输入、提交脚本和阶段交接说明写到磁盘。已有计算可以直接选择根目录或某一算例。</p></section>' +
-        '<div id="folder-open" hidden><section class="panel folder-bar"><div><small>当前项目目录</small><h2 id="root-name"></h2></div><label>计算目录<select id="run-select"></select></label><div class="actions"><button id="scan-folders">刷新目录</button><button id="reveal-folder">打开所在目录 ' +
+        '<div id="folder-open" hidden><section class="panel folder-bar"><div><small id="root-label">当前项目目录</small><h2 id="root-name"></h2></div><label>计算目录<select id="run-select"></select></label><div class="actions"><button id="scan-folders">刷新目录</button><button id="reveal-folder">打开所在目录 ' +
         icon("open") +
         '</button></div></section><p id="scan-limit" class="note" hidden>已达扫描范围或有目录无法读取，可直接选择下一级目录继续查看。</p>' +
         '<details class="run-tree-panel"><summary>目录树 <small id="tree-count"></small></summary><div id="run-tree" aria-label="计算目录树"></div></details><div class="dir-grid"><section class="panel monitor-card"><div class="panelhead"><h2>收敛监控</h2><span class="monitor-state" id="monitor-state" role="status" aria-atomic="true"></span></div><div class="monitor-controls"><label><input type="checkbox" id="live-toggle">每 3 秒刷新</label><button id="read-logs">立即读取</button><label>曲线<select id="monitor-trend"><option value="auto">自动</option><option value="energy">离子步自由能</option><option value="electronic">电子步 ΔE</option><option value="force">最大原子力</option></select></label></div><div id="monitor-data"></div></section>' +
@@ -424,8 +456,9 @@ export function directoryPanel(host) {
       $ = find;
       epoch++;
       showSelection();
-      action("choose-folder", () => attach(false));
-      action("create-folder", () => attach(true));
+      action("choose-folder", () => attach("choose"));
+      action("create-folder", () => attach("create"));
+      if (api?.demo) action("demo-folder", () => attach("demo"));
       action("scan-folders", rescan);
       action("reveal-folder", () => api.reveal(folder.token, selected));
       action("read-logs", () => poll(true));
@@ -468,6 +501,9 @@ export function directoryPanel(host) {
         includeLarge = e.target.checked;
       };
       if (folder) void loadRun();
+      else if (api?.demo) void attach("demo").catch((error) => {
+        if ($ === find) announce(error.message);
+      });
     },
     leave() {
       stopTimer();

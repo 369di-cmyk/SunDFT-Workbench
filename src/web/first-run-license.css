@@ -5,3 +5,6 @@
 .first-run-license-text{min-height:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;flex:1 1 auto;margin:0;padding:12px;border:1px solid var(--ui-control-border);border-radius:var(--ui-surface-radius);font:inherit;line-height:1.65}
 .first-run-license footer{--ui-action-group-justify:end}
 .first-run-license-error{margin:0;flex:none;overflow-wrap:anywhere}
+.first-run-license footer { flex-wrap: wrap; align-items: center; }
+.first-run-remember { display:inline-flex; align-items:center; gap:8px; margin-inline-end:auto; min-height:32px; color:var(--ui-control-ink); cursor:pointer; }
+.first-run-remember input { margin:0; accent-color:var(--ui-control-accent); }

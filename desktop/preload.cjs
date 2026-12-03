@@ -294,6 +294,7 @@ if (typeof location === 'undefined' || location.href !== 'about:blank') contextB
   releaseWorkerResources: id => invoke('sciyue:release-worker-resources', id),
   reportPreparedTrajectoryMemory: bytes => invoke('sciyue:report-prepared-trajectory-memory', bytes),
   vaspDirectories: {
+    demo: () => invoke('sciyue:vasp-folder-demo'),
     choose: () => invoke('sciyue:vasp-folder-choose'),
     create: (name, files) => invoke('sciyue:vasp-folder-create', name, files),
     scan: (token) => invoke('sciyue:vasp-folder-scan', token),

@@ -1,3 +1,5 @@
+import { usePreviewCellDisplay } from '../../design-cases/cell-guide';
+import type { CSSProperties } from 'react';
 import { type CalculationRangeFeedback } from '../../results/calculation-range';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { claimTransientCanvasDismiss } from '../TransientLayer';
@@ -398,6 +400,10 @@ export function viewportConnectivityStamp(structure:Pick<Structure,'bonds'|'bond
 export default function ModelViewport(props: ModelViewportProps) {
   // Multi-frame geometry is a read-only observation, not a modeling selection.
   if (props.multiframeDisplay && !props.readOnly) props = { ...props, readOnly: true };
+  const previewDisplay = usePreviewCellDisplay(props.display);
+  if (previewDisplay !== props.display && (props.document.draft.structure.cell || props.previewCell)) {
+    props = { ...props, display: previewDisplay };
+  }
   const latest = useRef(props); latest.current = props;
   const container = useRef<HTMLDivElement>(null), hitSurface = useRef<HTMLDivElement>(null), adapter = useRef<RenderAdapter | null>(null);
   const recoveryFront = useRef<HTMLDivElement>(null);
@@ -1497,7 +1503,7 @@ export default function ModelViewport(props: ModelViewportProps) {
   const legendNode=useMemo(()=><CompactModelLegend sourceDocumentId={model.id} hasInactiveFreeze={hasInactiveFreeze} visible={hasLegend} compact={narrowLegend} elements={elementLegend} regions={assignmentRegions} onRegionSelect={assignmentInteractionDisabled ? undefined : onLegendRegionSelect} fontSize={display.fontSize} expanded={props.legendExpanded} onExpandedChange={props.onLegendExpandedChange} />,
     [model.id,hasInactiveFreeze,hasLegend,narrowLegend,elementLegend,assignmentRegions,assignmentInteractionDisabled,onLegendRegionSelect,display.fontSize,props.legendExpanded,props.onLegendExpandedChange]);
   useLayoutEffect(()=>{props.onLegendSurfaceChange?.(legendNode);},[props.onLegendSurfaceChange,legendNode]);
-  return <section ref={viewportElement} className="model-viewport" data-testid="model-viewport" data-document-id={model.id} data-capture-kind={props.captureRequest?.kind??''} data-capture-purpose={props.captureRequest?.purpose??''} data-color-mode={display.colorMode} data-region-highlights={display.regionHighlights} data-has-legend={hasLegend} data-legend-layout="attached" data-viewport-narrow={narrowLegend} data-ready={ready} data-active={props.active !== false} data-read-only={Boolean(props.readOnly || props.viewTransform)} data-multiframe-count={props.multiframeDisplay?.frameCount??0} data-multiframe-atom-instances={props.multiframeDisplay?.atomInstances??0} data-multiframe-fit={props.multiframeDisplay?.fitKind??''} data-sampling-sphere-radius={props.samplingSphere?.radiusAngstrom??''} aria-label="桌面三维建模视口">
+  return <section ref={viewportElement} className="model-viewport" style={{ "--preview-cell-edge": previewDisplay.cellStyle?.color } as CSSProperties} data-testid="model-viewport" data-document-id={model.id} data-capture-kind={props.captureRequest?.kind??''} data-capture-purpose={props.captureRequest?.purpose??''} data-color-mode={display.colorMode} data-region-highlights={display.regionHighlights} data-has-legend={hasLegend} data-legend-layout="attached" data-viewport-narrow={narrowLegend} data-ready={ready} data-active={props.active !== false} data-read-only={Boolean(props.readOnly || props.viewTransform)} data-multiframe-count={props.multiframeDisplay?.frameCount??0} data-multiframe-atom-instances={props.multiframeDisplay?.atomInstances??0} data-multiframe-fit={props.multiframeDisplay?.fitKind??''} data-sampling-sphere-radius={props.samplingSphere?.radiusAngstrom??''} aria-label="桌面三维建模视口">
     <div className="model-viewport-stage">
       <div className="model-viewport-canvas" ref={recoveryFront} aria-hidden="true" />
       <div className="model-viewport-canvas" ref={container} data-testid="model-render-canvas" />

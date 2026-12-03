@@ -15,6 +15,7 @@ interface LogSample {
   revision: string;
 }
 export interface VaspDirectories {
+  demo?(): Promise<SelectedDirectory>;
   choose(): Promise<SelectedDirectory | null>;
   create(
     name: string,

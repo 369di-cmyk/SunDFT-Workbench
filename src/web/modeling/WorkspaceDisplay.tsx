@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {usePreviewCellDisplay} from '../../design-cases/cell-guide';
 import NumericInput from '../NumericInput';
 import type {Atom} from '../../core/types';
 import type { DisplaySettings } from '../../modeling/contracts';
@@ -74,7 +75,8 @@ export default function WorkspaceDisplay({display,onChange,atoms=[],page='displa
   const set=<K extends keyof DisplaySettings>(key:K,value:DisplaySettings[K])=>onChange(edits.current!.change(key,value));
   const appearance=(next:DisplaySettings)=>onChange({...next,structurePreset:'custom'});
   const flag=(key:Flag,label:string)=><label key={key}><input type="checkbox" checked={!!display[key]} onChange={event=>set(key,event.currentTarget.checked)}/>{label}</label>;
-  const mixed=mixedStructureLighting(display),finish=effectiveStructureFinish(display),sizing=effectiveStructureSizing(display),periodic=periodicDisplaySettings(display),cell=effectiveCellStyle(display),axis=effectiveAxisDisplay(display),bond=effectiveBondStyle(display);
+  const previewDisplay=usePreviewCellDisplay(display);
+  const mixed=mixedStructureLighting(display),finish=effectiveStructureFinish(display),sizing=effectiveStructureSizing(display),periodic=periodicDisplaySettings(display),cell=effectiveCellStyle(previewDisplay),axis=effectiveAxisDisplay(display),bond=effectiveBondStyle(display);
   if(page==='labels')return <>
     <section className="sy-settings-card settings-labels" aria-label="标注">
       <h3>标注</h3>

@@ -86,6 +86,7 @@ const { assert, plain, string, boundedJSON, within, validateClipboard, validateC
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true, codeCache: true } }]);
 const appPath = path.resolve(__dirname, '..');
+const windowIconPath = path.join(appPath, process.platform === 'darwin' ? 'public/workbench-macos-icon.png' : 'dist/brand-icon.png');
 const appMetadata = require('../package.json'), appVersion = appMetadata.version, appDisplayVersion=appMetadata.displayVersion??appVersion, appVersionLabel=`${appDisplayVersion}${appMetadata.releaseChannel==='development'?' · 开发版 · 仅内测':''}`;
 const appBuildRevision = appMetadata.sciyueBuildRevision ?? '';
 assert(appBuildRevision === '' || /^r(?:[2-9]|[1-9]\d+)$/.test(appBuildRevision), 'Invalid portable package revision');
@@ -661,7 +662,7 @@ const closeDiagnostics = createCloseDiagnostics({ directory: portableProfile?.pa
 const logEvent = (level, code) => { void portableLog?.append({ level, code }).catch(() => {}); };
 const hostBusy = () => hasUnretainedNativeProcesses() || crystalModeling.activeCount() > 0 || orbitals.sessionCount() > 0 || hasActiveAnalysis() || surfaceCloseTasks.size > 0 || xtbSourceCloseTasks.size > 0 || jobs.size > 0 || dynamics.workerCount() > 0 || xtb.activeCount() > 0 || conformerBatch.activeCount() > 0 || advancedPath.activeCount() > 0 || pes.activeCount() > 0 || conformerSampling.activeCount() > 0 || ocr.activeCount() > 0 || aiss.activeCount() > 0 || fileOperations > 0 || fileReader.activeCount() > 0;
 function ownerWindow(owner) { const window = windows.get(owner); assert(window && !retiredRendererOwners.has(owner) && !window.isDestroyed() && !window.webContents.isDestroyed(), 'Owned window closed'); return window; }
-const analysisWindows = createAnalysisWindowHost({headless,icon:path.join(appPath,'dist','brand-icon.png'),sendToOwner(owner,event){ownerWindow(owner).webContents.send('sciyue:analysis-window-event',event);}});
+const analysisWindows = createAnalysisWindowHost({headless,icon:windowIconPath,sendToOwner(owner,event){ownerWindow(owner).webContents.send('sciyue:analysis-window-event',event);}});
 async function portableSaveSelection(owner, kind) {
   const window = ownerWindow(owner);
   if (isolatedIO) { const config = await readTestDialogConfig(); if (!config.savePath) return null; return { path: await testPath(config.savePath, false), overwriteConfirmed: config.confirmOverwrite === true }; }
@@ -1066,7 +1067,7 @@ async function recoverWorkspaceRenderer(window, owner, detached, restartAttempt,
 }
 function createModelWindow(workspaceOpen, recovery, { inactive = false } = {}) {
   const detached = workspaceOpen?.detached === true;
-  const window = new BrowserWindow({ icon:path.join(appPath,'dist','brand-icon.png'), width: detached ? 1000 : 1500, height: detached ? 760 : 940, minWidth: detached ? 640 : 800, minHeight: detached ? 480 : 600, ...workspaceOpen?.placement, ...recovery?.bounds, show: !headless && !inactive && !recovery && workspaceOpen?.restorePlacement!==true, title: `Ester Studio v${appVersionLabel}${appBuildRevision ? ' (' + appBuildRevision + ')' : ''} · 分子建模`,
+  const window = new BrowserWindow({ icon:windowIconPath, width: detached ? 1000 : 1500, height: detached ? 760 : 940, minWidth: detached ? 640 : 800, minHeight: detached ? 480 : 600, ...workspaceOpen?.placement, ...recovery?.bounds, show: !headless && !inactive && !recovery && workspaceOpen?.restorePlacement!==true, title: `Ester Studio v${appVersionLabel}${appBuildRevision ? ' (' + appBuildRevision + ')' : ''} · 分子建模`,
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, allowRunningInsecureContent: false, spellcheck: false, devTools: !app.isPackaged },
   });
   const id = window.webContents.id;

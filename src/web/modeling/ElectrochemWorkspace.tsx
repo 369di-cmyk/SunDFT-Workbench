@@ -1,3 +1,4 @@
+import { attachWorkbenchStyle } from "../../design-cases/design-cases";
 import { electrochemModule } from "../../../package.json";
 import { useLayoutEffect, useRef } from "react";
 import { mountWorkbench, type ElectrochemHost } from "../../../app/ui.mjs";
@@ -62,6 +63,7 @@ export default function ElectrochemWorkspace(props: Props) {
     const div = container.current!;
     const root = div.shadowRoot ?? div.attachShadow({ mode: "open" });
     root.innerHTML = "<style>" + styles + "</style>" + icons + shell;
+    const detachStyle = attachWorkbenchStyle(root);
     const bridge = window.sciyueDesktop;
     const cleanup = mountWorkbench(root, {
       initialProject: store.get<string | undefined>(projectKey, undefined),
@@ -83,6 +85,7 @@ export default function ElectrochemWorkspace(props: Props) {
     });
     return () => {
       cleanup();
+      detachStyle();
       root.replaceChildren();
     };
   }, [store, generation]);

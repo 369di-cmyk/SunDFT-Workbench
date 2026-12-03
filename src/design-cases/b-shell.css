@@ -1,0 +1,132 @@
+/* Warm graphite and amber for the integrated workstation. */
+:root[data-interface-theme][data-interface-paradigm],
+.sciyue-workspace-v18 {
+  color-scheme: dark;
+  --ui-font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --ui-page-bg: #171716;
+  --ui-workspace-rail-bg: #171716;
+  --ui-sidebar-bg: #22211f;
+  --ui-workspace-tabs-bg: #1c1b1a;
+  --ui-workspace-group-bg: #292825;
+  --ui-workspace-active-tab-bg: #34312d;
+  --ui-workspace-nav-selected: #3c3021;
+  --ui-workspace-active-tab-line: #e4aa5b;
+  --ui-workspace-tools-bg: #22211f;
+  --ui-analysis-tools-bg: #22211f;
+  --ui-surface-bg: #272624;
+  --ui-parameter-card-bg: #2a2826;
+  --ui-subcard-bg: #2f2d29;
+  --ui-table-header-bg: #33302c;
+  --ui-table-body-bg: #242321;
+  --ui-table-row-alt-bg: #2c2b28;
+  --ui-table-line: #46413b;
+  --ui-control-bg: #312f2b;
+  --ui-control-hover-bg: #3d3831;
+  --ui-control-border: #585149;
+  --ui-surface-border: #443f39;
+  --ui-divider-line: #403d37;
+  --ui-section-ink: #e9b975;
+  --ui-field-ink: #f2ede5;
+  --ui-control-ink: #e6dfd3;
+  --ui-label-ink: #ccc3b8;
+  --ui-note-ink: #b4aa9e;
+  --ui-control-muted: #b4aa9e;
+  --ui-control-accent: #e9ad5d;
+  --ui-control-focus: #ffd393;
+  --ui-tool-selected-border: #947141;
+  --ui-control-selected-bg: #3c3021;
+  --ui-control-selected-ink: #f1c17e;
+  --ui-action-primary-bg: #e9ad5d;
+  --ui-action-primary-hover: #f5bf74;
+  --ui-action-primary-ink: #2a1c0b;
+  --ui-action-tonal-bg: #3c3021;
+  --ui-action-tonal-hover: #503c23;
+  --ui-action-tonal-ink: #f0c98f;
+  --ui-action-tonal-border: #745938;
+  --ui-action-disabled-bg: #33312f;
+  --ui-action-disabled-ink: #a39b92;
+  --ui-action-disabled-border: #48433e;
+  --ui-popover-bg: #2c2a27;
+  --ui-surface-radius: 8px;
+  --ui-control-radius: 5px;
+  --ui-subcard-radius: 5px;
+  --ui-card-shadow: none;
+  --ui-card-hover-shadow: none;
+  --ui-popover-shadow: 0 12px 38px #0006;
+  --ink: var(--ui-field-ink);
+  --line: var(--ui-divider-line);
+  --panel: var(--ui-surface-bg);
+  --text: var(--ui-field-ink);
+  --muted: var(--ui-note-ink);
+  --input-card-bg: var(--ui-surface-bg);
+  --input-bg: var(--ui-control-bg);
+  --input-muted: var(--ui-note-ink);
+  --input-border: var(--ui-control-border);
+  --input-card-border: var(--ui-surface-border);
+}
+.sciyue-workspace-v18 .workspace-module-rail {
+  width: 84px;
+  padding: 13px 7px 8px;
+  gap: 5px;
+  background: #171716;
+  border-right: 1px solid #46413b;
+  box-shadow: none;
+}
+.sciyue-workspace-v18 .workspace-module-rail button:not(.workspace-symbol) {
+  min-height: 52px;
+  padding: 7px 2px;
+  color: #bfb6aa;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  font-weight: 500;
+}
+.sciyue-workspace-v18 .workspace-module-rail button[aria-pressed=true] {
+  background: #3c3021;
+  color: #f5ca8e;
+  border-color: #705534;
+}
+.sciyue-workspace-v18 .workspace-module-rail button[aria-pressed=true]::before {
+  background: #e9ad5d;
+  left: -8px;
+  height: 22px;
+}
+.sciyue-workspace-v18 .workspace-module-rail button.workspace-symbol {
+  width: 40px;
+  height: 35px;
+  margin-bottom: 15px;
+  background: #dfa456;
+  border: 0;
+  color: #24190d;
+  box-shadow: none;
+  border-radius: 5px;
+  font-family: "SF Mono", Menlo, monospace;
+  letter-spacing: -.08em;
+}
+.sciyue-workspace-v18 .workspace-module-rail small {
+  color: #b6aba0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  font-variant-numeric: tabular-nums;
+}
+.sciyue-workspace-v18 .es-agent-dock,
+.sciyue-workspace-v18 .es-dock-rail,
+.sciyue-workspace-v18 .workspace-tabs-row {
+  background: #22211f;
+  color: #ccc3b8;
+  border-color: #46413b;
+}
+@media (max-width: 860px) {
+  .sciyue-workspace-v18 .workspace-module-rail {
+    width: 58px;
+    padding-inline: 3px;
+  }
+  .sciyue-workspace-v18 .workspace-module-rail button:not(.workspace-symbol) {
+    min-height: 46px;
+  }
+}
+
+
+/* Keep primary controls legible against the lit amber surface. */
+:root[data-design-case=b][data-interface-paradigm] .sciyue-workspace-v18 .workspace-module-rail button.workspace-symbol,
+.sciyue-workspace-v18 .model-workspace .model-primary { color: var(--ui-action-primary-ink); }

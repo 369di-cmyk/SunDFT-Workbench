@@ -13,10 +13,10 @@ export function useFirstRunLicense(bridge?: Partial<FirstRunLicenseBridge>) {
     void bridge!.readFirstRunLicense!().then(value => { if (live.current === generation) setSnapshot(value); }).catch(cause => { if (live.current === generation) setError(cause instanceof Error ? cause.message : String(cause)); }).finally(() => { if (live.current === generation) setLoading(false); });
     return () => { live.current++; };
   }, [bridge, available, retry]);
-  async function acknowledge() {
+  async function acknowledge(remember: boolean) {
     if (!available || !snapshot || loading || pending.current) return;
     const generation = live.current; pending.current = true; setSaving(true); setError('');
-    try { const value = await bridge!.acknowledgeFirstRunLicense!({ licenseSha256: snapshot.sha256 }); if (live.current === generation) setSnapshot(value); }
+    try { const value = await bridge!.acknowledgeFirstRunLicense!({ licenseSha256: snapshot.sha256, remember }); if (live.current === generation) setSnapshot(value); }
     catch (cause) { if (live.current === generation) setError(cause instanceof Error ? cause.message : String(cause)); }
     finally { pending.current = false; if (live.current === generation) setSaving(false); }
   }

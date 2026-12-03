@@ -1,18 +1,22 @@
 # Ester Studio
 
-本地 Mac 开发版提供 A「雾蓝工作台」和 B「琥珀石墨台」，首次打开默认使用 B。旧预览选择 C 的用户会自动转到 B。
+Mac 集成版提供 A「雾蓝工作台」和 B「琥珀石墨台」，首次打开默认使用 B。旧预览选择 C 的用户会自动转到 B。
 
 **电化学计算工作站** · VASP 工作区
 
-**2.1.4-workbench.5 · Apple Silicon · 本地预览 · 非官方修改版**
+**2.2.1-workbench.1 · Apple Silicon · 非官方修改版**
 
 在 Ester Studio 左侧选择 **电化学计算工作站**，即可进入 **VASP 工作区**。在这里准备计算输入和分析输出，结构编辑使用同一主窗口内的建模和高级建模模块。
 
-Ester Studio 原作者为 **Zixuan Zhang（Ahey1）**。**SUNDI（369di-cmyk）** 负责 macOS 移植、新增的电化学计算工作站模块及反馈。此版基于原作者 2.1.4 和 macOS 移植 2.1.4-macos.1，沿用原作者的《Ester Studio 免费源码公开许可协议》2.1.4。商业使用须事先得到原作者书面许可。[上游版本](https://github.com/Ahey1/Ester-Studio/releases/tag/v2.1.4) · [macOS 移植基线](https://github.com/369di-cmyk/Ester-Studio-macOS/tree/v2.1.4-macos.1) · [协议全文](LICENSE.txt) · [署名与引用](NOTICE.md)
+Ester Studio 原作者为 **Zixuan Zhang（Ahey1）**。**SUNDI（369di-cmyk）** 维护本 macOS 移植和 VASP 工作区。本版沿用 Zixuan Zhang 的《Ester Studio（ES）免费源码公开许可协议》1.0，适用于上游 2.2.1。允许依约免费使用、修改与免费再分发。销售软件或修改版须事先取得原作者本人书面同意。对外分发修改版或提供修改版在线软件功能时须提供对应源码，科研引用按协议第八条执行。第三方组件遵循各自许可。 [上游 2.2.1](https://github.com/Ahey1/Ester-Studio/releases/tag/v2.2.1) · [协议全文](LICENSE.txt) · [署名与引用](NOTICE.md)
+
+## 上游 2.2.1 更新
+
+此版合并按需本地神经网络势和隐式溶剂、指尖物理操控、九卡 CUBE 格点处理以及高分辨率视口导出。Mac 的 NET 安装目标为 Apple Silicon CPU。首次使用从菜单安装科学环境，再到全局设置的神经网络势页面选择组件。Multiwfn 格点生成需先配置本机 Multiwfn 所在目录。当前 Mac 版通过应用菜单查看 GitHub 更新。[实测结果与适用范围](MACOS-TESTING.md) · [上游发布说明](https://github.com/Ahey1/Ester-Studio/releases/tag/v2.2.1)
 
 ## 在 Mac 上打开
 
-在本地预览目录中打开 `Ester-Studio-Electrochem-2.1.4-workbench.5-macOS-arm64.dmg`，将应用拖入「应用程序」。同目录提供完整对应源码、SHA-256 清单和实机截图。上一个公开版本为 2.1.4-workbench.4。[Mac 安装与科学环境](README-MACOS.md) · [上一个公开版本](https://github.com/369di-cmyk/SunDFT-Workbench/releases/tag/v2.1.4-workbench.4)
+打开发行附件 `Ester-Studio-2.2.1-workbench.1-arm64.dmg`，将应用拖入「应用程序」。同一版本提供完整对应源码与 SHA-256 校验清单。[安装与科学环境](README-MACOS.md)
 
 ## 晶体数据库、计算目录与收敛监控
 
@@ -34,7 +38,7 @@ Ester Studio 原作者为 **Zixuan Zhang（Ahey1）**。**SUNDI（369di-cmyk）*
 
 ## 对应源码与复测
 
-本地预览对应的完整源码为 **Ester-Studio-Electrochem-2.1.4-workbench.5-source.zip**。源码含完整 Ester Studio 产品树、原有科学模块、电化学计算工作站、依赖锁、两类打包脚本及上游第三方源码材料。Mac 科学环境按锁文件另行安装。Windows 构建脚本从 SHA-256 固定的官方 Windows 发行包组装预览版本。[构建说明](BUILDING-MACOS.md) · [分项验收与边界](TESTING.md) · [原 Mac 功能验收](MACOS-TESTING.md) · [Slurm 助手](CLUSTER.md)
+完整对应源码为 **Ester-Studio-2.2.1-workbench.1-source.zip**，包含主程序、工作站模块、依赖锁、构建及测试脚本与上游第三方材料。Mac 科学环境另行安装。[构建说明](BUILDING-MACOS.md) · [工作站验收](TESTING.md) · [Mac 验收](MACOS-TESTING.md)
 
 在 Apple M6、macOS 27.2.1 上通过了 52 项自动测试，其中 9 项覆盖新目录与监控功能。桌面程序测试使用真实文件夹追加、截断和重读日志。ASE 公开算例的自由能与最大原子力经过独立核对。原建模区的回归测试将 6 原子的 RuO₂ 扩成 12 原子，把薄层的总真空间距调为 15 Å，并将底层 6 个原子设为仅沿 c 移动。真实授权 VASP 求解、生产 Slurm 集群提交和 Intel Mac 仍待验证。[逐项验收、已知限制与测试方法](TESTING.md)
 

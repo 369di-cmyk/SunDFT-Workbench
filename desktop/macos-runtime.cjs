@@ -14,8 +14,14 @@ function supportDirectory() {
   if (!path.isAbsolute(base)) throw new Error('Mac 应用数据目录需要绝对路径。');
   return path.normalize(base);
 }
+function scienceDirectory() {
+  const folder = 'science-' + lockDigest.slice(0, 12);
+  const privateRoot = path.join(supportDirectory(), folder);
+  if (process.env.ESTER_MACOS_SUPPORT_DIR || fs.existsSync(privateRoot)) return privateRoot;
+  return path.join(os.homedir(), 'Library', 'Application Support', 'Ester Studio macOS', folder);
+}
 function science() {
-  const root = path.join(supportDirectory(), 'science-' + lockDigest.slice(0, 12));
+  const root = scienceDirectory();
   let manifest, receipt;
   try {
     receipt = JSON.parse(fs.readFileSync(path.join(root, '.ester-ready.json'), 'utf8'));
@@ -69,7 +75,7 @@ async function install(dialog) {
       buttons: ['继续', '取消'], cancelId: 1, defaultId: 0 });
     if (answer.response !== 0) return;
     await new Promise((resolve, reject) => {
-      const child = spawn('/bin/bash', [path.join(toolsRoot, 'install-science.command')], { stdio: ['ignore', 'pipe', 'pipe'] });
+      const child = spawn('/bin/bash', [path.join(toolsRoot, 'install-science.command')], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ESTER_MACOS_SUPPORT_DIR: path.dirname(scienceDirectory()) } });
       let tail = '';
       for (const stream of [child.stdout, child.stderr]) stream.on('data', b => { tail = (tail + b.toString()).slice(-2400); });
       child.once('error', reject);
@@ -79,4 +85,4 @@ async function install(dialog) {
   } catch (error) { dialog.showErrorBox('科学计算环境安装失败', error.message); }
   finally { installing = false; }
 }
-module.exports = { supportDirectory, chemistry, resident, tblite, xtb, install };
+module.exports = { supportDirectory, scienceDirectory, chemistry, resident, tblite, xtb, install };

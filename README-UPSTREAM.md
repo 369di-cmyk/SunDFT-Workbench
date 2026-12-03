@@ -1,4 +1,4 @@
-# Ester Studio source snapshot
+# Ester Studio (ES) source snapshot
 
 Ester Studio (ES), formerly SY-Studio/SciYue, uses `.es` project indexes for
 opening and saving projects. This snapshot contains the product and build
@@ -19,11 +19,6 @@ from the same archive, and select its `bin/xtb.exe` in Settings. Only actions
 that require an unconfigured external program are unavailable. Existing results
 remain readable without that program. The source and portable attachments do
 not distribute the g-xTB executable or its exclusive runtime.
-
-This edition supports the bundled GFN calculation providers. Saved neural-potential
-results retain their recorded method and values for viewing and export. The
-optional assistant and terminal use the source and locked dependencies included
-here, with configuration guidance in `harness/README.md` in the portable ZIP.
 
 Current PES source/build/re-link materials are indexed by
 `third-party/pes-corresponding-source-index.json`. The root application license

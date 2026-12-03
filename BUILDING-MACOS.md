@@ -1,6 +1,6 @@
 # 构建和复测 Apple Silicon 版
 
-上游作者 Zixuan Zhang。SUNDI 维护非官方整合版 2.1.4-workbench.5。以下命令从源码根目录运行。需要 Apple Silicon Mac、Xcode Command Line Tools、带 npm 的 Node.js（本次 24.22.3）、Python 3 和网络。
+上游作者 Zixuan Zhang。SUNDI 维护非官方整合版 2.2.1-workbench.1。以下命令从源码根目录运行。需要 Apple Silicon Mac、Xcode Command Line Tools、带 npm 的 Node.js（本次 24.22.3）、Python 3 和网络。
 
 发行的完整源码 ZIP 已包含 `third-party/`。Git 仓库将上游的大型第三方材料保存于完整源码附件中。Git 克隆后可以运行以下命令恢复。它会校验官方压缩包的 SHA-256，再逐个提取对应文件。已下载官方源码压缩包时可以使用 `--archive /path/to/official-source.zip`。
 
@@ -14,13 +14,13 @@ python3 macos/restore-third-party.py
 npm ci
 npm run prepare:desktop
 npm run build
-python3 macos/package.py "release/Ester Studio for macOS.app"
+python3 macos/package.py "release/Ester Studio 电化学计算工作站.app"
 ```
 
 指定一个全新的输出路径。打包器使用官方 Electron darwin-arm64、编译项目写锁辅助程序、嵌入原版协议、第三方声明和应用资源，然后用 macOS codesign 进行本地临时签名和完整性验证。构建 DMG 时请先运行同目录的打包脚本。
 
 ```sh
-python3 macos/make-dmg.py "release/Ester Studio for macOS.app" "release/Ester-Studio-Electrochem-2.1.4-workbench.5-macOS-arm64.dmg"
+python3 macos/make-dmg.py "release/Ester Studio 电化学计算工作站.app" "release/Ester-Studio-2.2.1-workbench.1-arm64.dmg"
 ```
 
 ## 重做功能验收
@@ -28,7 +28,7 @@ python3 macos/make-dmg.py "release/Ester Studio for macOS.app" "release/Ester-St
 界面测试使用临时的用户配置目录和水分子 XYZ，运行打包好的应用并实际写入、读回工程和 PNG。测试结束后清理该临时目录。
 
 ```sh
-node macos/test-ui.cjs "release/Ester Studio for macOS.app"
+node macos/test-ui.cjs "release/Ester Studio 电化学计算工作站.app"
 node macos/test-inputs.cjs
 ```
 
@@ -36,7 +36,7 @@ node macos/test-inputs.cjs
 
 ```sh
 bash macos/install-science.command
-APP_RES="release/Ester Studio for macOS.app/Contents/Resources/app"
+APP_RES="release/Ester Studio 电化学计算工作站.app/Contents/Resources/app"
 node macos/test-science.cjs "$APP_RES"
 SCIENCE_PY=$(node -e 'process.stdout.write(require("./desktop/macos-runtime.cjs").chemistry(process.cwd()).executable)')
 node -e 'const r=require("./desktop/macos-runtime.cjs");process.stdout.write(JSON.stringify({...r.xtb(),...r.resident()}))' | "$SCIENCE_PY" -B macos/test-pes.py .
@@ -56,8 +56,10 @@ node macos/test-inputs.cjs /absolute/path/to/orca
 使用 Python 3.11 或更新版本构建 Windows ZIP。Windows 版复用 SHA-256 固定的官方运行组件。
 ```sh
 npm test
-ELECTROCHEM_EXE="$PWD/release/Ester Studio for macOS.app/Contents/MacOS/Ester Studio" node tests/desktop.cjs
+ELECTROCHEM_EXE="$PWD/release/Ester Studio 电化学计算工作站.app/Contents/MacOS/Ester Studio" node tests/desktop.cjs
 python3 scripts/package.py win32-x64
 ```
 
 在 Mac 上配置好科学环境后，可将已安装的 science-* 目录通过 ESTER_TEST_SCIENCE_DIR 交给桌面测试，以运行原版 Miller 切面。ELECTROCHEM_EXPORT_EVIDENCE 指定 GUI 导出目录。使用装有 ASE 3.30.0 和 openpyxl 3.1.5 的 Python 执行 tests/independent.py --exports 并传入该目录，即可独立核对 POSCAR 和表格数值。
+
+Mac 的 NET 安装清单位于 `desktop/packaging/net-mac-recipe.json`。其 PyPI 原生组件的地址与 SHA-256 位于 `macos/net-wheels-arm64.json`。要重新生成清单，把所列 wheel 原样下载到同一个目录，然后从源码根目录运行 `python3 macos/build-net-inventory.py /path/to/wheels`。运行时安装器另行核对压缩包和实际安装文件。

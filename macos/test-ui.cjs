@@ -21,22 +21,16 @@ const bundle=path.resolve(process.argv[2]);
   page.on('pageerror',e=>errors.push(String(e)));
   const ack=page.getByRole('button',{name:'已阅读，继续'});
   await ack.waitFor(); assert.match(await page.locator('.first-run-license').innerText(),/Zixuan Zhang[\s\S]*SUNDI/);
-  await ack.click(); await ack.waitFor({state:'detached'});
+  await page.getByRole('checkbox',{name:'我已仔细阅读，下次不再提示'}).check(); await ack.click(); await ack.waitFor({state:'detached'});
   const settings=page.getByRole('dialog',{name:'全局设置'});
   await settings.waitFor({timeout:15000});
   await settings.getByRole('button',{name:'应用计算资源',exact:true}).click();
-  const interfaceTab=settings.getByRole('button',{name:'界面',exact:true});await interfaceTab.click();
-  const group=settings.getByRole('radiogroup',{name:'界面配色'});await group.waitFor(); assert.equal(await group.getByRole('radio').count(),9);
-  const themeNames=[['鸢尾紫','iris'],['琥珀铜','amber'],['峡湾蓝','fjord']];
-  for(const [label,key] of themeNames){
-    const radio=group.getByRole('radio',{name:label});
-    await radio.click();assert.equal(await radio.getAttribute('aria-checked'),'true');
-    assert.equal(await page.locator('html').getAttribute('data-interface-theme'),key);
-    console.log('theme',key,await page.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--port-accent').trim()));
-  }
-  const night=settings.getByRole('radio',{name:/夜间/});
-  await night.click();assert.equal(await page.locator('html').getAttribute('data-interface-paradigm'),'dark-studio');
   await settings.getByRole('button',{name:'关闭',exact:true}).last().click();
+  for (const choice of ['a','b']) {
+    await page.locator('#design-picker button[data-choice="'+choice+'"]').click();
+    assert.equal(await page.locator('html').getAttribute('data-design-case'),choice);
+  }
+  await page.getByRole('navigation',{name:'功能模块'}).getByRole('button',{name:'建模',exact:true}).click();
   const shellOutput=await page.evaluate(async()=>{
     const bridge=window.sciyueDesktop.mcpAgent, id=crypto.randomUUID();
     let result='',timer;
@@ -91,12 +85,18 @@ const bundle=path.resolve(process.argv[2]);
   await app.close();
   app=await launch(); page=await app.firstWindow(); page.on('pageerror',e=>errors.push(String(e)));
   await page.getByText('高级建模',{exact:true}).first().waitFor();
-  assert.equal(await page.locator('html').getAttribute('data-interface-theme'),'fjord');
+  assert.equal(await page.locator('html').getAttribute('data-design-case'),'b');
   assert.equal(await page.getByRole('button',{name:'已阅读，继续'}).count(),0);
   await openFile('/usr/bin/open',['-a',bundle,'--env','ESTER_MACOS_SUPPORT_DIR='+profile,saved]);
   let restored=false;
   for(let i=0;i<80 && !restored;i++){
-    for (const window of app.windows()) if(await window.getByText('N=3',{exact:false}).first().isVisible().catch(()=>false)) restored=true;
+    for (const window of app.windows()) {
+      const shell = window.getByTestId('workspace-v18');
+      if (await shell.getAttribute('data-project-path',{timeout:1500}).catch(()=>null) !== saved) continue;
+      await window.getByRole('navigation',{name:'功能模块'}).getByRole('button',{name:'建模',exact:true}).click();
+      restored = await window.getByText('N=3',{exact:false}).first().isVisible();
+      if (restored) break;
+    }
     if(!restored)await new Promise(r=>setTimeout(r,200));
   }
   if(!restored)for(const w of app.windows())console.log('Reopen state',(await w.locator('body').innerText()).split('\n').filter(t=>/项目|失败|错误|write|read|恢复|未知|锁定|N=/.test(t)).slice(-20));

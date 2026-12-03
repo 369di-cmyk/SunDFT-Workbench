@@ -1,7 +1,7 @@
 {
   "name": "sciyue-input-studio",
-  "version": "2.1.4-workbench.5",
-  "displayVersion": "2.1.4-workbench.5 · 界面预览",
+  "version": "2.2.1-workbench.1",
+  "displayVersion": "2.2.1-workbench.1",
   "releaseChannel": "release",
   "private": true,
   "type": "module",
@@ -57,7 +57,7 @@
     "vite": "8.3.3",
     "vitest": "5.0.3"
   },
-  "productName": "Ester Studio 界面预览",
+  "productName": "Ester Studio 电化学计算工作站",
   "electrochemModule": {
     "name": "电化学计算工作站",
     "subtitle": "VASP 工作区"
@@ -65,8 +65,9 @@
   "macPort": {
     "author": "Zixuan Zhang",
     "maintainer": "SUNDI (@369di-cmyk)",
-    "upstream": "https://github.com/Ahey1/Ester-Studio/releases/tag/v2.1.4",
+    "upstream": "https://github.com/Ahey1/Ester-Studio/releases/tag/v2.2.1",
     "source": "https://github.com/369di-cmyk/SunDFT-Workbench",
-    "sourceArchive": "Ester-Studio-Electrochem-2.1.4-workbench.5-source.zip"
+    "sourceArchive": "Ester-Studio-2.2.1-workbench.1-source.zip",
+    "tag": "v2.2.1-workbench.1"
   }
 }

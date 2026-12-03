@@ -116,6 +116,7 @@ async function main() {
         "true",
       );
     }
+    await w.locator("nav [data-go=home]").click();
     await w.locator("#edit-in-ester").waitFor();
     const collapse = shellPage.getByRole("button", { name: "折叠终端和助手" });
     if (await collapse.isVisible()) await collapse.click();
@@ -639,6 +640,7 @@ async function main() {
           Math.abs(returned.atoms[i].f[k] - expected.atoms[i].f[k]) < 1e-9,
         );
     await nav("home");
+    await w.locator("nav [data-go=home]").click();
     await w.getByRole("heading", { name: "中文项目回读" }).waitFor();
     const saved = path.join(dir, "Ester-DFT", "Ester-DFT.es");
     await app.evaluate(({ dialog }, dir) => {
@@ -705,6 +707,7 @@ async function main() {
     }
     await openProject(saved);
     await moduleButton("电化学计算工作站").click();
+    await w.locator("nav [data-go=home]").click();
     await w.getByRole("heading", { name: "中文项目回读" }).waitFor();
     report(
       "same window, complete original module rail, two-way geometry and joint .es save and reopen",
@@ -732,7 +735,8 @@ async function main() {
       await fs.cp(path.dirname(original), copy, { recursive: true });
       await openProject(path.join(copy, path.basename(original)));
       await moduleButton("电化学计算工作站").click();
-      await w.getByRole("heading", { name: "改名前的计算项目" }).waitFor();
+      await w.locator("nav [data-go=home]").click();
+    await w.getByRole("heading", { name: "改名前的计算项目" }).waitFor();
       assert.match(await raw("incar"), /ENCUT\s*=\s*540/);
       assert.equal(parsePoscar(await raw("poscar")).atoms.length, 12);
       report(

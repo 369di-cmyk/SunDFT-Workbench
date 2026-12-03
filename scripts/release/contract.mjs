@@ -12,7 +12,8 @@ export function productVersionMetadata(pkg){
   assert(development===Boolean(match[4]),'Development machine versions require the development channel; public versions use three numeric segments');
   const components=match.slice(1,4).map(Number),round=match[4]?Number(match[4]):0;
   assert([...components,round].every(value=>Number.isSafeInteger(value)&&value>=0&&value<=65535),'PE version component exceeds its real 16-bit format');
-  const displayVersion=development?components.join('.')+'.dev'+round:pkg.version;
+  const releaseLabel = pkg.releaseChannel === 'release' && pkg.displayVersion === pkg.version + '-release';
+  const displayVersion=development?components.join('.')+'.dev'+round:releaseLabel?pkg.displayVersion:pkg.version;
   assert(pkg.displayVersion===undefined&&!development||pkg.displayVersion===displayVersion,'Visible and machine product versions differ');
   return {version:pkg.version,displayVersion,releaseChannel:pkg.releaseChannel??'release',peVersion:[...components,round].join('.'),developmentOnly:development,...(development?{buildPurpose:'internal-development'}:{})};
 }

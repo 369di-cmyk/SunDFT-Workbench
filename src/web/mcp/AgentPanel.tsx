@@ -30,7 +30,7 @@ function savedLayout(value?: Partial<Layout>): Layout {
     side: value?.side === 'bottom' || value?.side === 'right' ? value.side : defaults.side,
     width: Number.isFinite(value?.width) ? Math.max(288, value!.width!) : defaults.width,
     height: Number.isFinite(value?.height) ? Math.max(196, value!.height!) : defaults.height,
-    expanded: value?.expanded !== false,
+    expanded: typeof value?.expanded === 'boolean' ? value.expanded : defaults.expanded,
     tab: value?.tab === 'assistant' || value?.tab === 'connections' ? value.tab : 'terminal',
   };
 }

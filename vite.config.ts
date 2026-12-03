@@ -2,6 +2,7 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { resolve, dirname, basename } from 'node:path';
 import { readFileSync, existsSync } from 'node:fs';
+import { cubeNoNetCatalog, cubeNoNetMode } from './scripts/release/cube-no-net-profile.mjs';
 
 // Match this project's generated directories, not a parent .cache containing
 // the isolated candidate itself. A broad **/.cache/** would hide source edits.
@@ -18,7 +19,7 @@ if (preparedPublic && (preparedPublic.schema !== 1 || dirname(preparedPublic.dir
   throw new Error('Invalid desktop public assets pointer; run npm run prepare:runtime.');
 const desktopPublic = preparedPublic?.directory ?? resolve(cache, 'desktop-public-unprepared');
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   // Ketcher 3.18 uses `global` for its UI state and browser FileReader/Blob.
   // assert@2 -> util@0.12.5 also reads three Node diagnostic fields. Map the
   // browser's existing global and absent diagnostics, without a process shim.
@@ -29,7 +30,7 @@ export default defineConfig({
     'ketcher-macromolecules': resolve(import.meta.dirname, 'src/web/modeling/two-d-editor-disabled-macro.tsx'),
     'miew-react': resolve(import.meta.dirname, 'src/web/modeling/two-d-editor-disabled-macro.tsx'),
   } },
-  plugins: [react(), {
+  plugins: [react(), ...(mode === cubeNoNetMode ? [cubeNoNetCatalog(import.meta.dirname)] : []), {
     name: 'require-selected-desktop-assets',
     apply: 'build',
     buildStart() {
@@ -44,4 +45,4 @@ export default defineConfig({
   base: './',
   server: { host: '127.0.0.1', port: 4173, strictPort: true, fs: { deny: privateFiles }, watch: { ignored: generatedDirectories } },
   test: { include: ['tests/**/*.test.ts'], environment: 'node' },
-});
+}));

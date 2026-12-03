@@ -33,7 +33,12 @@ def activate():
 
 
 if __name__ == "__main__":
-    entries = {"--pes-worker": "pes_worker.py", "--pes-path-lane": "pes_path_pool.py"}
+    entries = {
+        "--pes-worker": "pes_worker.py",
+        "--pes-path-lane": "pes_path_pool.py",
+        "--pes-delta-alpb-lane": "pes_delta_alpb_worker.py",
+        "--fingertip-worker": "fingertip_worker.py",
+    }
     if len(sys.argv) != 2 or sys.argv[1] not in entries:
         raise SystemExit("Expected the PES worker entrypoint")
     runtime = activate()

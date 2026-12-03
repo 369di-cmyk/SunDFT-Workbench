@@ -1,5 +1,6 @@
 'use strict';
-const { app, BrowserWindow, Menu, MenuItem, ipcMain, protocol, dialog, clipboard, ClipboardItem, nativeImage, session, shell, screen, safeStorage } = require('electron');
+const { app, net, BrowserWindow, Menu, MenuItem, ipcMain, protocol, dialog, clipboard, ClipboardItem, nativeImage, session, shell, screen, safeStorage } = require('electron');
+const { Blob } = require('node:buffer');
 const fs = require('node:fs/promises');
 const fsSync = require('node:fs');
 const path = require('node:path');
@@ -8,7 +9,7 @@ const { randomUUID, createHash } = require('node:crypto');
 const security = require('./security.cjs');
 const { registerDirectories } = require('./vasp-directories.cjs');
 const crystalResources = require('./vasp-crystals.json');
-const { chemistryRuntime } = require('./runtime.cjs');
+const { chemistryRuntime, surfaceRuntime } = require('./runtime.cjs');
 const { createChemistryJob } = require('./chemistry-job.cjs');
 const { packagedBackendInfo, currentRuntimeEnvironment, resolveMdTblite } = require('./current-runtime.cjs');
 const { createFileReader } = require('./file-read.cjs');
@@ -21,6 +22,12 @@ const { createDynamicsHost } = require('./dynamics-host.cjs');
 const { createXtbHost } = require('./xtb-host.cjs');
 const { createAdvancedPathHost } = require('./advanced-path-host.cjs');
 const { createPesHost } = require('./pes-host.cjs');
+const { createFingertipHost } = require('./fingertip-host.cjs');
+const { createNetRuntime, isNetMethod, netCandidateResources, netResourceCapability } = require('./net-runtime.cjs');
+const { createNetInstaller } = require('./net-install.cjs');
+const { createPortableUpdateHost } = require('./portable-update-host.cjs');
+const { inspectPortableUpdate, assertPortableLaunchAdmitted, retryPortableUpdateCleanup } = require('./update-switch.cjs');
+const { migrateUpdateProfile, verifyMigratedAssistantCredentials, finishUpdateProfileMigration } = require('./update-profile.cjs');
 const { attachTwoDPointerActivation, readTwoDPointerSettings } = require('./two-d-pointer-platform.cjs');
 const { resolvePesRuntime, resolveMdResidentLibrary } = require('./pes-runtime.cjs');
 const { createConformerSamplingHost } = require('./conformer-sampling-host.cjs');
@@ -60,7 +67,7 @@ const { installWorkbenchMenu, refreshWorkbenchMenu, workbenchFileActionRoute, FI
 const { createForcedShutdown } = require('./forced-shutdown.cjs');
 const { createCloseDiagnostics } = require('./close-diagnostics.cjs');
 const { prepareVersionProfile } = require('./version-profile.cjs');
-const { createPortableProfile } = require('./portable-profile.cjs');
+const { createPortableProfile, checkedDirectory } = require('./portable-profile.cjs');
 const { createPortableServices, finishPortableRun } = require('./portable-services.cjs');
 const { createPortableLog } = require('./portable-log.cjs');
 const { classifyStorageError, directoryIdentity, readChecked, currentFile, atomicWrite } = require('./portable-storage.cjs');
@@ -119,11 +126,54 @@ if (isolatedIO) {
 // A retained hidden workbench is restored before creating a fresh window.
 const postExitCleanup = createPostExitCleanup({profile:portableProfile});
 const ownsProfile = app.requestSingleInstanceLock();
+const portableRoot = portableProfile?.layout?.distributionRoot;
+let updateQaRoot;
+if (portableRoot && process.env.ES_UPDATER_OWNED_QA === '1') {
+  const trustFile = path.join(__dirname, 'update-package-trust.json');
+  if (fsSync.existsSync(trustFile) && JSON.parse(fsSync.readFileSync(trustFile, 'utf8')).channel === 'internal') {
+    checkedDirectory(fsSync, portableProfile.root);
+    updateQaRoot = path.join(portableProfile.root, 'updater-qa');
+    try { fsSync.mkdirSync(updateQaRoot); } catch (error) { if (error.code !== 'EEXIST') throw error; }
+    checkedDirectory(fsSync, updateQaRoot);
+    app.setPath('appData', updateQaRoot);
+  }
+}
+let updateLaunch = null;
+if (ownsProfile && portableRoot) {
+  assertPortableLaunchAdmitted(portableRoot);
+  updateLaunch = inspectPortableUpdate(portableRoot, appVersion, appBuildRevision);
+  if (updateLaunch) {
+    try {
+      const result = migrateUpdateProfile({ profile: portableProfile, transactionId:updateLaunch.transactionId,
+        fromVersion: updateLaunch.previousVersion, fromRevision: updateLaunch.previousRevision });
+      if (result.issues.length) console.warn('UPDATE_PROFILE_ITEMS', result.issues);
+    } catch (error) { updateLaunch.reject(); throw error; }
+  }
+}
 // Let this launch register its owned cleanup before the duplicate host quits.
 if (!ownsProfile) queueMicrotask(() => app.quit());
 let pendingModelWindows = 0;
 let hostWindowsReady = false;
 const pendingFileLaunches = [];
+let pendingNetInstall;
+function netInstallArgument(argv) {
+  const flag = argv.find(arg => arg === '--install-net' || arg.startsWith('--install-net='));
+  if (!flag) return null;
+  const device = argv.find(arg => arg.startsWith('--net-device='))?.slice('--net-device='.length) || 'gpu';
+  return { action:'install', assetId:flag === '--install-net' ? 'aimnet2' : flag.slice('--install-net='.length), device };
+}
+async function launchNetInstallIfReady() {
+  if (!pendingNetInstall || !primaryWorkbenchWindowId || !hostWindowsReady || quitting) return;
+  if (!(await firstRunLicense.read(primaryWorkbenchWindowId)).acknowledged) return;
+  const request = pendingNetInstall;
+  if (!request) return;
+  pendingNetInstall = null;
+  const result = await netInstaller.handle(request);
+  if (result.phase === 'failed' || result.phase === 'unavailable') throw Error(result.error);
+}
+function runNetInstallArgument() {
+  void launchNetInstallIfReady().catch(error => publishDesktopStatus('net-install-status',{phase:'failed',error:error.message}));
+}
 function readLaunchRequest(argv, cwd) {
   try { return { paths: launchPaths(argv, cwd || process.cwd?.() || appPath, app.isPackaged) }; }
   catch (error) { return { paths: [], error: error.message }; }
@@ -164,6 +214,12 @@ if (process.platform === 'darwin') {
 }
 app.on('second-instance', (_event, argv, cwd) => {
   if (!ownsProfile || quitting) return;
+  const requested = netInstallArgument(argv);
+  if (requested) {
+    pendingNetInstall = requested;
+    runNetInstallArgument();
+    return;
+  }
   const request = readLaunchRequest(argv, cwd);
   if (argv.includes(MCP_CONNECT_LAUNCH) && !request.paths.length && !request.error) return;
   if (app.isReady() && hostWindowsReady) {
@@ -181,11 +237,11 @@ const modelDisplayPreferences = createModelDisplayPreferencesStore(app.getPath('
 const surfaceDisplayPreferences = createSurfaceDisplayPreferencesStore(app.getPath('userData'));
 const modelHoldKeyPreferences = createModelHoldKeyPreferencesStore(app.getPath('userData'));
 const computeResources = createComputeResources({profileRoot:app.getPath('userData'),retainedMemoryEstimate:owner=>preparedMemoryEstimates.get(owner) ?? 0});
-const firstRunLicense = createFirstRunLicense({profileRoot:portableProfile?.paths?.data??app.getPath('userData'),licensePath:path.join(portableProfile?.layout?.distributionRoot??appPath,'LICENSE.txt')});
+const firstRunLicense = createFirstRunLicense({profileRoot:portableProfile?.paths?.data??app.getPath('userData'),licensePath:path.join(portableProfile?.layout?.distributionRoot??appPath,'LICENSE.txt'),releaseIdentity:appVersion+(appBuildRevision?'-'+appBuildRevision:'')});
 const taskCache = createTaskCache({root:path.join(portableProfile?.paths.cache ?? app.getPath('userData'), 'tasks'),report:entry=>console.info('TASK_CACHE',JSON.stringify(entry))});
 const windows = new Map();
 const retiredRendererOwners = new Set();
-const mcpDiscoveryRoot = isolatedIO ? path.join(isolatedRoot, 'mcp-discovery') : mcpDiscoveryDirectory({ LOCALAPPDATA: process.env.LOCALAPPDATA });
+const mcpDiscoveryRoot = updateQaRoot || isolatedIO ? path.join(updateQaRoot || isolatedRoot, 'mcp-discovery') : mcpDiscoveryDirectory({ LOCALAPPDATA: process.env.LOCALAPPDATA });
 const mcpHost = createMcpHost({
   profileRoot: app.getPath('userData'),
   discoveryDir: mcpDiscoveryRoot,
@@ -326,8 +382,10 @@ async function admitAdvancedScience(owner, request, { signal, resolveResources, 
 function localResources(domain,owner,request={}) {
   const cpu=cpuResourceSnapshot(),cores=cpu.physicalCoreCount??cpu.logicalCpuCount;
   if(domain==='structure-generation')return computeResources.resolveForRun(owner,request,{maxThreads:1,reason:'三维结构生成使用单线程'});
-  if (['xtb', 'path', 'sampling'].includes(domain))
-    return computeResources.resolveForRun(owner, request, undefined, request.optimizationPool ? 'xtb-batch' : 'xtb-single');
+  if (['xtb', 'path', 'sampling'].includes(domain)) {
+    if (!isNetMethod(request.method)) return computeResources.resolveForRun(owner,request,undefined,request.optimizationPool?'xtb-batch':'xtb-single');
+    return computeResources.resolveForRun(owner, request, netResourceCapability(request), 'net-cpu');
+  }
   const maxThreads=domain==='aiss'?Math.min(2,cores):cpu.logicalCpuCount;
   return computeResources.resolveForRun(owner,request,{maxThreads,reason:domain==='aiss'?'既有aISS接口上限2线程':'本机可用逻辑处理器'});
 }
@@ -336,7 +394,7 @@ function assertCandidatePoolCurrent(owner, request) {
   ownerWindow(owner); workspaceDocuments.assertRuntimeOwner(owner, request.stamp.documentId);
 }
 const candidatePoolAdmission = createCandidatePoolAdmission({ scheduler: calculationScheduler,
-  maxConcurrent: () => cpuResourceSnapshot().logicalCpuCount,
+  maxConcurrent: (_request, resources) => resources.netBatchParallelism ?? cpuResourceSnapshot().logicalCpuCount,
   resolveResources: (owner, request) => computeResources.resolveForRun(owner, request, undefined, 'xtb-batch'),
   assertCurrent: assertCandidatePoolCurrent,
 });
@@ -386,6 +444,14 @@ async function resolveAseMdContext(request, resources, workspacePath, signal) {
   signal?.throwIfAborted();
   const location = { packaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath };
   const grant = { workspacePath, threads: resources.threads, memoryBudgetBytes: resources.memoryBudgetBytes };
+  if (isNetMethod(request.method)) {
+    const libxtb = request.solvation?.model === 'delta-alpb' ? resolveMdResidentLibrary(location, request) : undefined;
+    const net = await netRuntime.resolve({ ...request, ...grant,
+      multiplicity: request.multiplicity ?? request.structure.multiplicity,
+      charge: request.charge ?? request.structure.charge,
+      parameters: { ...request.parameters, device: request.device } }, signal);
+    return { ...grant, backend: 'net', net, ...(libxtb ? { libxtb } : {}) };
+  }
   if (request.structure.cell?.pbc.some(Boolean) && ['gfn1', 'gfn2'].includes(request.method)) {
     return { ...grant, backend: 'tblite', tblite: resolveMdTblite(location) };
   }
@@ -443,6 +509,7 @@ const mcpFiles = createMcpFiles({
   copyTaskFile: (owner, payload, options) => taskSystem.request(owner, { requestId: randomUUID(), command: 'file.save-copy', input: payload }, options),
   takeBinaryAsset: (owner, id) => binaryAssets.takeOwned(owner, id),
   saveAnalysisCube: saveOwnedSurfaceCube,
+  readCubeImportDomain: async (owner, file, token, signal) => surfaceSources.readFileDomain(owner, file, (await launchSources.describe(owner, token, { signal })).revision),
   createWindow: () => createModelWindow(undefined, undefined, { inactive: true }),
   publicTarget(owner) {
     const { instanceId, windowId } = mcpHost.state(owner);
@@ -487,6 +554,33 @@ const advancedPath = createAdvancedPathHost({
   resolveRuntime() { const runtime = chemistryRuntime({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath }); return { ...runtime, args: [...runtime.args, '--advanced-path'] }; },
   sendToWindow(owner, event) { const window = windows.get(owner); if (window && !window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send('sciyue:advanced-path-event', event); },
 });
+const macScienceRoot = process.platform === 'darwin' ? require('./macos-runtime.cjs').scienceDirectory() : null;
+const netPython = macScienceRoot ? path.join(macScienceRoot, 'bin', 'python3.12') : app.isPackaged ? path.join(process.resourcesPath, 'pes/python/python.exe') : path.join(appPath, '.local/dependencies/win-x64/pes-v209/python/python.exe');
+const managedNet = path.join(portableProfile?.paths.data ?? app.getPath('userData'), 'net-runtime');
+const netWeightRoot = path.join(app.getPath('userData'), 'net-models');
+function publishDesktopStatus(channel, snapshot) {
+  for (const window of windows.values()) {
+    if (!window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send('sciyue:' + channel, snapshot);
+  }
+}
+const netInstaller = createNetInstaller({
+  fetch: require('./component-download.cjs').createDesktopComponentFetch(net, () => session.fromPartition('es-verified-net-components', { cache: false })),
+  root: managedNet, cacheRoot: netWeightRoot, python: netPython, spawn: nativeProcesses.spawn, safeStorage,
+  onChange: snapshot => publishDesktopStatus('net-install-status', snapshot),
+});
+const netRuntime = createNetRuntime({
+  managedRoot: managedNet, importManagedWeight:netInstaller.importWeight,
+  root: app.isPackaged ? path.join(process.resourcesPath, 'net') : path.join(appPath, '.local/dependencies/win-x64/net'),
+  python: netPython,
+  ...(macScienceRoot ? { chemistryRoot: macScienceRoot } : {}),
+  cacheRoot: netWeightRoot,
+  spawn: nativeProcesses.spawnRetainedAnalysis,
+  report: (code, detail) => logEvent('warning', code, detail),
+});
+const pesLocation = { packaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath };
+const pesXtbRuntime = (request, signal) => xtbRuntime({ ...pesLocation, externalGxtb: gxtbBackend,
+  signal, method: request.method, operation: request.operation === 'opt' ? 'gradient' : 'singlepoint',
+  periodic: request.structure?.cell?.pbc.some(Boolean) ?? false });
 const pes = createPesHost({
   pagedTerminalFrames: true,
   registerBinaryAsset: (owner,file,options) => binaryAssets.registerOwned(owner,file,options),
@@ -497,11 +591,29 @@ const pes = createPesHost({
   admit:(owner,request,options)=>localAdmission('path')(owner,{...request,stamp:{documentId:request.sourceDocumentId}},options),
   admitCandidate:(owner,request,options)=>candidatePoolAdmission.admit(owner,request,options),
   resolveResources:async(owner,request)=>{await readCpuResources();return localResources('path',owner,request);},
-  resolveRuntime:request=>resolvePesRuntime({packaged:app.isPackaged,resourcesPath:process.resourcesPath,appPath,request}),
+  resolveRuntime:request=>resolvePesRuntime({...pesLocation,request}),
+  resolveNetRuntime:(request,signal)=>netRuntime.resolve(request,signal),
+  prepareNetRuntime:(request,signal)=>netRuntime.prepare(request,signal),
+  isNetMethod,
+  report: (code, detail) => logEvent('warning', code, detail),
   // The ES driver owns geometry steps. The native xTB route supplies physical
   // derivatives, so fixed-cell OPT uses the official tblite-capable evaluator.
-  resolveXtbRuntime:(request,signal)=>xtbRuntime({externalGxtb:gxtbBackend,signal,packaged:app.isPackaged,resourcesPath:process.resourcesPath,appPath,method:request.method,operation:request.operation==='opt'?'gradient':'singlepoint',periodic:request.structure?.cell?.pbc.some(Boolean)??false}),
+  resolveXtbRuntime:pesXtbRuntime,
   sendToWindow(owner,event){const window=windows.get(owner);if(window&&!window.isDestroyed()&&!window.webContents.isDestroyed())window.webContents.send('sciyue:pes-event',event);},
+});
+const fingertip = createFingertipHost({
+  spawn: nativeProcesses.spawn, spawnPrepared: nativeProcesses.spawnRetainedAnalysis, terminate: terminateOwnedChild, fs,
+  jobRoot: path.join(taskCache.root, 'fingertip'),
+  async admit(owner, request, options) {
+    await readCpuResources();
+    return localAdmission('path')(owner, { ...request, stamp: { documentId: request.sourceDocumentId } }, options);
+  },
+  resolveRuntime: request => resolvePesRuntime({ ...pesLocation, request, fingertip: true }),
+  resolveXtbRuntime: pesXtbRuntime,
+  resolveNetRuntime: (request, signal) => netRuntime.resolve(request, signal),
+  prepareNetRuntime: (request, signal) => netRuntime.prepare(request, signal),
+  sendToWindow(owner, value) { ownerWindow(owner).webContents.send('sciyue:fingertip-event', value); },
+  report: (code, detail) => logEvent('warning', code, detail),
 });
 const conformerSampling = createConformerSamplingHost({
   spawn: nativeProcesses.spawn, admit: localAdmission('sampling'), fs,
@@ -516,9 +628,14 @@ const conformerSampling = createConformerSamplingHost({
 const conformerBatch = createConformerOptimizationBatch({
   root: path.join(app.getPath('userData'), 'conformer-results', 'optimization'),
   assertCurrent(owner) { ownerWindow(owner); assert(!maintenanceBusy && !quitting, 'NATIVE_CANCELLED: 构象后台任务已取消'); },
-  resolveResources: (owner, request) => computeResources.resolveForRun(owner, request.method.options ?? {}, undefined, 'xtb-batch'),
+  async resolveResources(owner, request, firstStructure) {
+    const options = request.method.options ?? {};
+    if (request.method.backend !== 'net') return computeResources.resolveForRun(owner, options, undefined, 'xtb-batch');
+    const resources = await computeResources.resolveForRun(owner, options, netResourceCapability(options), 'net-cpu');
+    return netCandidateResources(resources, options, firstStructure, request.total);
+  },
   resolveCapacity(_owner, { resources }) {
-    return candidatePoolCapacity(resources, { workerLimit: cpuResourceSnapshot().logicalCpuCount, availableBytes: resources.memoryBudgetBytes });
+    return candidatePoolCapacity(resources, { workerLimit: resources.netBatchParallelism ?? cpuResourceSnapshot().logicalCpuCount, availableBytes: resources.memoryBudgetBytes });
   },
   onRunStart(owner, { identity, resources, method }) {
     const releaseAdmission = candidatePoolAdmission.hold(owner, identity, resources);
@@ -569,7 +686,7 @@ const binaryExports = createBinaryExportStore({
   },
 });
 const personalFragments = createPersonalFragmentStore({ root: app.getPath('userData') });
-const orbitalBackend = createOrbitalBackendStore(app.getPath('userData'));
+const orbitalBackend = createOrbitalBackendStore(app.getPath('userData'), {bundledRoot:app.isPackaged ? path.join(process.resourcesPath,'multiwfn') : undefined});
 const orbitals = createOrbitalHost({
   adoptResultFile: adoptAnalysisBinaryFile,
   releaseResultFile: (owner,id)=>binaryAssets.release(owner,id),
@@ -633,8 +750,38 @@ const surfaceHost = lazyMultiwfnAnalysis({
   label: 'SURFACE', reservation: 'surface', directory: 's', flag: '--surface',
   create: ports => require('./surface-analysis.cjs').createSurfaceAnalysisHost(ports),
   ports: {
+    resolveRuntime: () => surfaceRuntime(
+      { packaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath },
+      appMetadata.sciyueBundledSurfaceSource === true,
+    ),
     resolveResources: (owner, overrides, captured, backend) => orbitals.resources(owner, overrides, captured, backend),
     sendToWindow: (owner, event) => sendAnalysisEvent(owner, 'sciyue:surface-event', event),
+    snapshotGridAttachment: (owner, token, options) => launchSources.snapshotSource(owner, token, options),
+    async adoptGridCube(owner, { name, file }, signal) {
+      let asset;
+      try {
+        try {
+          asset = await binaryAssets.adoptVerifiedFile(owner, file);
+        } catch (error) {
+          if (error.code !== 'EXDEV') throw error;
+          asset = await binaryAssets.begin(owner, file.bytesLength);
+          for await (const chunk of fileChunks(file)) {
+            signal.throwIfAborted();
+            await binaryAssets.append(owner, asset.id, chunk);
+          }
+          const saved = await binaryAssets.seal(owner, asset.id);
+          assert(saved.size === file.bytesLength && saved.sha256 === file.sha256, 'Native Cube changed during cross-volume transfer');
+          await file.cleanup();
+        }
+        signal.throwIfAborted();
+        const lease = await binaryAssets.takeOwned(owner, asset.id);
+        return await surfaceSources.registerAsset(owner, { name, sourceRevision: file.sha256 }, lease);
+      } catch (error) {
+        if (asset) await binaryAssets.release(owner, asset.id).catch(() => {});
+        throw error;
+      }
+    },
+    releaseGridCube: (owner, token) => surfaceSources.release(owner, token),
   },
 });
 const interactionHost = lazyMultiwfnAnalysis({
@@ -654,13 +801,13 @@ const surfaces = surfaceHost.get, interactions = interactionHost.get, electronic
 const multiwfnAnalysisHosts = [surfaceHost, interactionHost, electronicHost];
 multiwfnScheduler.addReservationProvider('orbital', context => orbitals.reservedMemoryBytes?.(context) ?? 0);
 for (const host of multiwfnAnalysisHosts) multiwfnScheduler.addReservationProvider(host.reservation, context => host.current()?.reservedMemoryBytes?.(context) ?? 0);
-const hasUnretainedNativeProcesses = () => nativeProcesses.count() > orbitals.workerCount() + empiricalChemistry.workerCount() + pes.workerCount() +
+const hasUnretainedNativeProcesses = () => nativeProcesses.count() > orbitals.workerCount() + empiricalChemistry.workerCount() + netRuntime.workerCount() + pes.workerCount() + fingertip.workerCount() +
   multiwfnAnalysisHosts.reduce((count, host) => count + (host.current()?.workerCount() ?? 0), 0) + crystalModeling.workerCount();
 const hasActiveAnalysis = () => orbitals.activeCount() > 0 || multiwfnAnalysisHosts.some(host => (host.current()?.activeCount() ?? 0) > 0);
 const portableLog = portableProfile && ownsProfile ? createPortableLog({ profile: portableProfile }) : null;
 const closeDiagnostics = createCloseDiagnostics({ directory: portableProfile?.paths.logs ?? app.getPath('userData'), identity: portableProfile?.identities.logs });
 const logEvent = (level, code) => { void portableLog?.append({ level, code }).catch(() => {}); };
-const hostBusy = () => hasUnretainedNativeProcesses() || crystalModeling.activeCount() > 0 || orbitals.sessionCount() > 0 || hasActiveAnalysis() || surfaceCloseTasks.size > 0 || xtbSourceCloseTasks.size > 0 || jobs.size > 0 || dynamics.workerCount() > 0 || xtb.activeCount() > 0 || conformerBatch.activeCount() > 0 || advancedPath.activeCount() > 0 || pes.activeCount() > 0 || conformerSampling.activeCount() > 0 || ocr.activeCount() > 0 || aiss.activeCount() > 0 || fileOperations > 0 || fileReader.activeCount() > 0;
+const hostBusy = () => hasUnretainedNativeProcesses() || crystalModeling.activeCount() > 0 || orbitals.sessionCount() > 0 || hasActiveAnalysis() || surfaceCloseTasks.size > 0 || xtbSourceCloseTasks.size > 0 || jobs.size > 0 || dynamics.workerCount() > 0 || xtb.activeCount() > 0 || conformerBatch.activeCount() > 0 || advancedPath.activeCount() > 0 || pes.activeCount() > 0 || fingertip.activeCount() > 0 || conformerSampling.activeCount() > 0 || ocr.activeCount() > 0 || aiss.activeCount() > 0 || fileOperations > 0 || fileReader.activeCount() > 0;
 function ownerWindow(owner) { const window = windows.get(owner); assert(window && !retiredRendererOwners.has(owner) && !window.isDestroyed() && !window.webContents.isDestroyed(), 'Owned window closed'); return window; }
 const analysisWindows = createAnalysisWindowHost({headless,icon:windowIconPath,sendToOwner(owner,event){ownerWindow(owner).webContents.send('sciyue:analysis-window-event',event);}});
 async function portableSaveSelection(owner, kind) {
@@ -700,13 +847,23 @@ expireFileStreams.unref();
 let isolatedClipboard = null, isolatedClipboardText = '';
 let modelClipboardVersion = 0;
 const modelClipboard = createModelClipboard({ clipboard, ClipboardItem });
+async function writePlainClipboardText(text) {
+  if (isolatedIO) {
+    isolatedClipboardText = text;
+  } else {
+    await clipboard.writeText(text);
+  }
+}
 const imageClipboard = createImageClipboard({
-  writePng(bytes, expected) {
+  async writePng(bytes, expected) {
     const image = nativeImage.createFromBuffer(bytes);
     assert(!image.isEmpty(), 'CLIPBOARD_IMAGE: PNG 无法解码。');
     const size = image.getSize();
     assert(size.width === expected.width && size.height === expected.height, 'CLIPBOARD_IMAGE: PNG 解码尺寸不符。');
-    if (!isolatedIO) clipboard.writeImage(image);
+    if (!isolatedIO) {
+      const item = new ClipboardItem({ 'image/png': new Blob([bytes], { type: 'image/png' }) });
+      await clipboard.write([item]);
+    }
   },
   onSuperseded(owner, token) {
     try { sendAnalysisEvent(owner, 'sciyue:image-clipboard-copy-superseded', token); }
@@ -753,7 +910,7 @@ const taskSystem=createTaskSystemComposition({
     if(isolatedIO){const config=await readTestDialogConfig();return config.openFiles?.[0]?testPath(config.openFiles[0],true):null;}
     const result=await dialog.showOpenDialog(ownerWindow(Number(ownerId)),{title:'导入环境配置',properties:['openFile'],filters:[{name:'环境配置',extensions:['json']}]});return result.canceled?null:result.filePaths[0]??null;
   },
-  writeClipboard:text=>{if(isolatedIO)isolatedClipboardText=text;else clipboard.writeText(text);},
+  writeClipboard:writePlainClipboardText,
   async confirmImpact(scope){
     if(isolatedIO)return(await readTestDialogConfig()).confirmTaskImpact===true;
     const labels={'empty-recycle':'永久清空任务回收区',migrate:'迁移任务库','recover-library':'恢复任务库'},label=labels[scope.purpose]??'执行任务库操作';
@@ -762,10 +919,11 @@ const taskSystem=createTaskSystemComposition({
   },
   onError:value=>logEvent('warning','EXTERNAL_TASK_'+(value.code??'ERROR')),
 });
-async function prepareExternalTaskExit(window){
+async function prepareExternalTaskExit(window, {updating=false}={}){
   const summary=taskSystem.exitSummary();if(!summary.requiresChoice)return true;
   let choice;
-  if(isolatedIO)choice=(await readTestDialogConfig()).externalTaskExitChoice??'cancel';
+  if(updating)choice='continue';
+  else if(isolatedIO)choice=(await readTestDialogConfig()).externalTaskExitChoice??'cancel';
   else{
     const options={type:'question',title:'外部计算任务',message:'退出后如何处理外部任务？',detail:`运行或待核实任务：${summary.runs.length}\n已登记操作：${summary.operations.length}\n继续计算将保留外部进程与持久记录；文件操作先安全收尾。`,buttons:['取消退出','继续计算并退出','停止任务后退出'],defaultId:0,cancelId:0,noLink:true};
     const answer=window&&!window.isDestroyed()?await dialog.showMessageBox(window,options):await dialog.showMessageBox(options);choice=['cancel','continue','stop'][answer.response]??'cancel';
@@ -982,6 +1140,8 @@ function cancelWindowJobs(webContentsId) {
   xtb.closeOwner(webContentsId);
   advancedPath.closeOwner(webContentsId);
   pes.closeOwner(webContentsId);
+  track(netRuntime.closePrewarmOwner(webContentsId), 'NET_PREWARM_CLOSE_FAILED');
+  track(fingertip.closeOwner(webContentsId), 'FINGERTIP_OWNER_CLOSE_FAILED');
   conformerSampling.closeOwner(webContentsId);
   ocr.closeOwner(webContentsId);
   aiss.closeOwner(webContentsId); advancedOutputs.closeOwner(webContentsId);
@@ -998,6 +1158,28 @@ function cancelWindowJobs(webContentsId) {
   for (const [token, value] of tokens) if (value.owner === webContentsId) tokens.delete(token);
   return { projectClosing, batchOwnerClosing };
 }
+function runningForExit() {
+  return hasUnretainedNativeProcesses() || crystalModeling.activeCount() > 0 || hasActiveAnalysis() ||
+    jobs.size > 0 || dynamics.activeCount() > 0 || xtb.activeCount() > 0 || conformerBatch.activeCount() > 0 ||
+    advancedPath.activeCount() > 0 || pes.activeCount() > 0 || fingertip.activeCount() > 0 || conformerSampling.activeCount() > 0 ||
+    ocr.activeCount() > 0 || aiss.activeCount() > 0;
+}
+const portableUpdates = createPortableUpdateHost({
+  profile: portableProfile, version: appVersion, python: netPython,
+  fetchRelease: (url, options) => session.fromPartition('es-public-release', { cache: false }).fetch(url, options),
+  busy: () => maintenanceBusy || runningForExit() || netInstaller.installing() ||
+    fileOperations > 0 || fileReader.activeCount() > 0 || surfaceCloseTasks.size > 0 || xtbSourceCloseTasks.size > 0 ||
+    [...windows.keys()].some(owner => workspaceDocuments.read(owner).some(row => row.isOwner &&
+      ['starting','running','pausing','paused','stopping'].includes(row.snapshot?.runtime?.phase))),
+  requestQuit: prepare => windowClosePolicy.requestUpdateQuit(prepare),
+  async chooseZip(owner) {
+    const result = await dialog.showOpenDialog(ownerWindow(owner),{title:'选择官方便携更新包',
+      properties:['openFile'], filters:[{name:'Windows 便携 ZIP',extensions:['zip']}]});
+    ownerWindow(owner);
+    return result.canceled ? undefined : result.filePaths[0];
+  },
+  publish: value => publishDesktopStatus('portable-update-status',value),
+});
 const windowClosePolicy = createWindowClosePolicy({
   prepareApplicationExit:prepareExternalTaskExit,
   cancelApplicationExit:()=>taskSystem.resumeAfterCancelledExit(),
@@ -1006,7 +1188,7 @@ const windowClosePolicy = createWindowClosePolicy({
   // window closes. Shared views of the same owner keep application-X semantics.
   isApplicationWindow: owner => owner === primaryWorkbenchWindowId && ![...windows].some(([other, window]) =>
     other !== owner && !window.isDestroyed() && (independentWorkbenches.has(window) || workspaceDocuments.hasOwnedDocuments(other))),
-  hasRunningTasks: () => hasUnretainedNativeProcesses() || crystalModeling.activeCount() > 0 || hasActiveAnalysis() || jobs.size > 0 || dynamics.activeCount() > 0 || xtb.activeCount() > 0 || conformerBatch.activeCount() > 0 || advancedPath.activeCount() > 0 || pes.activeCount() > 0 || conformerSampling.activeCount() > 0 || ocr.activeCount() > 0 || aiss.activeCount() > 0,
+  hasRunningTasks: runningForExit,
   isRetainedOwner: owner => hiddenWorkspaceOwners.has(owner),
   canDestroyWindows: () => quitFinalized,
   isQuitting: () => quitting, quit: () => app.quit(),
@@ -1256,7 +1438,11 @@ handle('confirm-workspace-document-close', (window, request) => {
   void operation.finally(() => { if (closeConfirmations.get(key) === operation) closeConfirmations.delete(key); });
   return operation;
 });
-handle('reply-workspace-document-close', (window, request) => workspaceDocuments.replyClose(window.webContents.id, request));
+handle('reply-workspace-document-close', (window, request) => {
+  const owner = window.webContents.id, receipt = workspaceDocuments.replyClose(owner, request);
+  if (receipt.status === 'closed') closeFingertipDocument(owner, request.documentId);
+  return receipt;
+});
 handle('confirm-workspace-scientific-edit', async (window, request) => {
   const owner = window.webContents.id, authorized = workspaceDocuments.authorizeScientificEditConfirmation(owner, request);
   const requester = windows.get(Number(authorized.requesterWindowId));
@@ -1289,7 +1475,14 @@ handle('publish-workspace-document', (window, request) => workspaceDocuments.pub
 handle('command-workspace-document', (window, request) => workspaceDocuments.command(window.webContents.id, request));
 handle('reply-workspace-document-command', (window, request) => workspaceDocuments.reply(window.webContents.id, request));
 handle('leave-workspace-document', (window, request) => workspaceDocuments.leave(window.webContents.id, request));
-handle('close-workspace-document', (window, request) => workspaceDocuments.closeDocument(window.webContents.id, request));
+handle('close-workspace-document', (window, request) => {
+  const owner = window.webContents.id, receipt = workspaceDocuments.closeDocument(owner, request);
+  if (receipt.status === 'closed') closeFingertipDocument(owner, request.documentId);
+  return receipt;
+});
+function closeFingertipDocument(owner, documentId) {
+  void fingertip.closeDocument(owner, documentId).catch(() => logEvent('warning', 'FINGERTIP_DOCUMENT_CLOSE_FAILED'));
+}
 handle('restore-workspace-owner',(window,request)=>{
   const authorized=workspaceDocuments.authorizeOpen(window.webContents.id,request);
   const membership=workspaceDocuments.read(window.webContents.id).find(value=>value.documentId===authorized.documentId);
@@ -1320,15 +1513,34 @@ handle('ocr-choose-component', async window => {
 });
 handle('ocr-recognize', (window,request) => ocr.recognize(window.webContents.id,request));
 handle('ocr-cancel', (window,requestId) => ocr.cancel(window.webContents.id,requestId));
-handle('read-first-run-license', window => window.webContents.id === primaryWorkbenchWindowId
-  ? firstRunLicense.read(window.webContents.id)
-  : {text:'',sha256:'',acknowledged:false,prompt:false});
-handle('acknowledge-first-run-license', (window,request) => {
+handle('read-first-run-license', async window => {
+  if (window.webContents.id !== primaryWorkbenchWindowId) return {text:'',sha256:'',acknowledged:false,prompt:false};
+  const license = await firstRunLicense.read(window.webContents.id);
+  if (updateLaunch) {
+    updateLaunch.acknowledge();
+    try { finishUpdateProfileMigration(portableProfile, updateLaunch.transactionId); }
+    catch { console.warn('UPDATE_MIGRATION_CLEANUP_PENDING'); }
+    updateLaunch = null;
+  }
+  return license;
+});
+handle('portable-update', (window,request) => {
+  if (request?.action === 'check' && request.automatic && window.webContents.id !== primaryWorkbenchWindowId) return portableUpdates.snapshot();
+  return portableUpdates.handle(request,window.webContents.id);
+});
+handle('net-install', (window,request) => {
+  assertMultiwfnSettingsOwner(window.webContents.id);
+  return netInstaller.handle(request);
+});
+handle('acknowledge-first-run-license', async (window,request) => {
   assert(window.webContents.id === primaryWorkbenchWindowId,'LICENSE_OWNER: 首启阅读由主工作区确认。');
-  return firstRunLicense.acknowledge(window.webContents.id,request);
+  const license = await firstRunLicense.acknowledge(window.webContents.id,request);
+  runNetInstallArgument();
+  return license;
 });
 handle('write-compute-resources', async (window,request) => {
   const snapshot=await computeResources.write(window.webContents.id,request);
+  void fingertip.invalidatePreparation();
   for(const target of windows.values())try{if(!target.isDestroyed()&&!target.webContents.isDestroyed())target.webContents.send('sciyue:compute-resources-changed',snapshot);}catch{/* A closing subscriber cannot turn a published preference into a failed save. */}
   return snapshot;
 });
@@ -1338,6 +1550,10 @@ handle('read-model-hold-key-preferences', window => modelHoldKeyPreferences.read
 handle('write-model-hold-key-preferences', (window, request) => modelHoldKeyPreferences.write(window.webContents.id, request));
 handle('restore-model-hold-key-preferences', (window, baseVersion) => modelHoldKeyPreferences.restoreFactory(window.webContents.id, baseVersion));
 handle('complete-application-close-preparation', (window, response) => windowClosePolicy.completePreparation(window.webContents.id, response));
+handle('native-edit-action', (window, action) => {
+  assert(action === 'copy' || action === 'paste', 'Invalid native edit action');
+  window.webContents[action]();
+});
 handle('read-clipboard', async () => {
   if (isolatedIO) return isolatedClipboard === null ? null : structuredClone(isolatedClipboard);
   return modelClipboard.read();
@@ -1354,9 +1570,8 @@ handle('write-clipboard', async (_window, payload) => {
 });
 handle('write-clipboard-text', async (_window,text) => {
   assert(typeof text==='string','CLIPBOARD_TEXT: 复制内容必须为文本。');
-  if(isolatedIO){isolatedClipboardText=text;isolatedClipboard=null;return;}
-  clipboard.writeText(text);
-  assert(clipboard.readText()===text,'CLIPBOARD_TEXT: 剪贴板写入未能确认，请重试或下载文件。');
+  await writePlainClipboardText(text);
+  if (!isolatedIO) assert(await clipboard.readText() === text, 'CLIPBOARD_TEXT: 剪贴板写入未能确认，请重试或下载文件。');
 });
 handle('begin-image-clipboard-copy', window => imageClipboard.begin(window.webContents.id));
 handle('write-image-clipboard', (window, token, png) => {
@@ -1555,49 +1770,9 @@ handle('conformer-batch-command',async(window,command,payload)=>{
 });
 handle('read-conformer-sampling-result',(window,id,offset,limit)=>conformerSampling.readResult(window.webContents.id,id,offset,limit));
 handle('release-conformer-sampling-result',(window,id)=>conformerSampling.releaseResult(window.webContents.id,id));
-const recoveryHosts = new Map([['sampling', conformerSampling], ['optimization', conformerBatch]]);
-function recoveryHost(kind) {
-  const host = recoveryHosts.get(kind);
-  assert(host && typeof host.openRecovery === 'function', 'CONFORMER_RECOVERY_UNAVAILABLE: 计算恢复来源不可用。');
-  return host;
-}
-for (const channel of ['list-conformer-recovery','open-conformer-recovery','read-conformer-recovery','close-conformer-recovery','discard-conformer-recovery','read-pes-terminal-frames','release-pes-terminal-frames']) fileChannels.add(channel);
-handle('list-conformer-recovery', async () => {
-  const recoveries = [], issues = [];
-  const rows = await Promise.allSettled([...recoveryHosts].map(async ([kind]) => recoveryHost(kind).listRecovery()));
-  for (const row of rows) {
-    if (row.status === 'fulfilled') { recoveries.push(...row.value.recoveries); issues.push(...row.value.issues); }
-    else { issues.push({ code: 'CONFORMER_RECOVERY_UNAVAILABLE' }); logEvent('warning','CONFORMER_RECOVERY_UNAVAILABLE',row.reason.message); }
-  }
-  return { recoveries, issues };
-});
-handle('open-conformer-recovery', async (window, kind, id) => {
-  const { terminal, biasHistory, ...lease } = await recoveryHost(kind).openRecovery(window.webContents.id,id);
-  const biasDeposits = (terminal?.biasHistory??biasHistory)?.length;
-  return { ...lease, ...(biasDeposits===undefined?{}:{biasDeposits}) };
-});
-handle('read-conformer-recovery', (window, kind, token, offset, limit, summaryOnly) =>
-  recoveryHost(kind).readRecovery(window.webContents.id,token,offset,limit,{summaryOnly:summaryOnly===true}));
-handle('close-conformer-recovery', (window, kind, token) => recoveryHost(kind).closeRecovery(window.webContents.id,token));
-handle('discard-conformer-recovery', async (window, kind, id) => {
-  const owner = window.webContents.id, host = recoveryHost(kind);
-  const record = await host.openRecovery(owner,id);
-  try {
-    if (headless) return { discarded: false };
-    const answer = await dialog.showMessageBox(window,{type:'warning',title:'清除计算恢复副本',message:'永久清除此批计算的恢复副本？',
-      detail:`运行 ${record.identity.runId} · ${record.recoverableCount} 条记录。请确认所需结果已经保存。`,
-      buttons:['取消','清除恢复副本'],defaultId:0,cancelId:0,noLink:true});
-    if (answer.response !== 1) return { discarded: false };
-    ownerWindow(owner);
-    return await host.discardRecovery(owner,record.token);
-  } finally { await host.closeRecovery(owner,record.token); }
-});
+for (const channel of ['read-pes-terminal-frames','release-pes-terminal-frames']) fileChannels.add(channel);
 handle('read-pes-terminal-frames',(window,request)=>pes.readTerminalFrames(window.webContents.id,request));
 handle('release-pes-terminal-frames',(window,identity)=>pes.releaseTerminalFrames(window.webContents.id,identity));
-for (const channel of ['list-pes-recovery','claim-pes-recovery','close-pes-recovery']) fileChannels.add(channel);
-handle('list-pes-recovery',()=>pes.listPesRecovery());
-handle('claim-pes-recovery',(window,id)=>pes.claimPesRecovery(window.webContents.id,id));
-handle('close-pes-recovery',(window,id)=>pes.closePesRecovery(window.webContents.id,id));
 function assertPesOwner(owner, request) {
   assert(!maintenanceBusy && !quitting, 'PORTABLE_BUSY: 维护或退出操作尚未结束');
   assert(plain(request) && typeof request.sourceDocumentId === 'string', 'Invalid PES source identity');
@@ -1614,6 +1789,34 @@ handle('start-pes', (window, request) => {
   return pes.start(owner, request, beforeStart);
 });
 handle('stop-pes',(window,identity)=>pes.stop(window.webContents.id,identity));
+handle('prepare-fingertip', (window, request) => {
+  const owner = window.webContents.id;
+  const assertCurrent = () => {
+    assert(!maintenanceBusy && !quitting, 'PORTABLE_BUSY: 维护或退出操作尚未结束');
+    assert(plain(request) && string(request.documentId), 'Invalid fingertip source identity');
+    workspaceDocuments.assertRuntimeOwner(owner, request.documentId);
+  };
+  return fingertip.prepare(owner, request, assertCurrent);
+});
+handle('start-fingertip', (window, request) => {
+  const owner = window.webContents.id;
+  const assertCurrent = () => {
+    assert(!maintenanceBusy && !quitting, 'PORTABLE_BUSY: 维护或退出操作尚未结束');
+    assert(plain(request) && string(request.documentId), 'Invalid fingertip source identity');
+    workspaceDocuments.assertRuntimeOwner(owner, request.documentId);
+  };
+  assertCurrent();
+  return fingertip.start(owner, request, assertCurrent);
+});
+handle('step-fingertip', (window, identity, step) => fingertip.step(window.webContents.id, identity, step));
+handle('finish-fingertip', (window, identity) => fingertip.stop(window.webContents.id, identity, true));
+handle('stop-fingertip', (window, identity) => fingertip.stop(window.webContents.id, identity));
+handle('retire-fingertip', (window, request) => {
+  assert(plain(request) && Object.keys(request).length === 1 && string(request.documentId), 'Invalid fingertip source identity');
+  const owner = window.webContents.id;
+  workspaceDocuments.assertRuntimeOwner(owner, request.documentId);
+  return fingertip.retire(owner, request.documentId).then(() => undefined);
+});
 handle('read-pes-path-record',(window,request)=>pes.readPathRecord(window.webContents.id,request));
 handle('release-pes-path-records',(window,identity)=>pes.releasePathRecords(window.webContents.id,identity));
 for (const [channel, host] of [['advanced-path', advancedPath], ['conformer-sampling', conformerSampling], ['aiss', aiss]]) {
@@ -1633,8 +1836,8 @@ for (const [channel, host] of [['advanced-path', advancedPath], ['conformer-samp
 }
 handle('read-xtb-electronic-artifacts', (window, artifactId) => xtbElectronicSources.read(window.webContents.id, artifactId));
 handle('release-xtb-electronic-artifacts', (window, artifactId) => xtbElectronicSources.release(window.webContents.id, artifactId));
-function publicMultiwfnBackend({configured,path,workDirectory,status,message,details}) {
-  return {configured,path,workDirectory,status,message,details};
+function publicMultiwfnBackend({configured,path,workDirectory,status,message,details,source,version,updateDate,licensePath}) {
+  return {configured,path,workDirectory,status,message,details,source,version,updateDate,licensePath};
 }
 function broadcastMultiwfnBackend(snapshot) {
   const info=publicMultiwfnBackend(snapshot);
@@ -1663,6 +1866,16 @@ function broadcastGxtbBackend(info) {
   return info;
 }
 handle('gxtb-backend-info',()=>gxtbBackend.info());
+handle('grid-xtb-provider-info', async (window, method) => {
+  const owner = window.webContents.id;
+  assert(method === 'gfn2' || method === 'gxtb', 'Unsupported CUBE wavefunction provider');
+  const runtime = await xtbRuntime({externalGxtb:gxtbBackend,packaged:app.isPackaged,resourcesPath:process.resourcesPath,
+    appPath,method,operation:'singlepoint',periodic:false});
+  ownerWindow(owner);
+  const fingerprint = runtime.engineIdentity?.sha256;
+  assert(typeof fingerprint === 'string' && /^[a-f0-9]{64}$/.test(fingerprint), 'Missing verified xTB runtime identity');
+  return {fingerprint,version:runtime.version};
+});
 handle('set-gxtb-backend-path',async(window,value)=>{assertMultiwfnSettingsOwner(window.webContents.id);return broadcastGxtbBackend(await gxtbBackend.select(value));});
 handle('choose-gxtb-backend',async window=>{
   assertMultiwfnSettingsOwner(window.webContents.id);
@@ -1687,7 +1900,52 @@ handle('sundft-reference',async (_window, raw)=>{
   assert(allowed,'未知资料地址');await shell.openExternal(url.href);
 });
 handle('open-gxtb-download',async window=>{assertMultiwfnSettingsOwner(window.webContents.id);await shell.openExternal(GXTB_DOWNLOAD_URL);return {opened:true};});
+handle('read-net-models', (_event, options) => netRuntime.readModels({ verify: options?.verify !== false }));
+handle('prewarm-net', (window, input) => netRuntime.prewarm(window.webContents.id, input));
+fileChannels.add('import-net-model');
+handle('import-net-model', async (window, input) => {
+  const owner = window.webContents.id;
+  assertMultiwfnSettingsOwner(owner);
+  const asset = netRuntime.validateModelImport(input);
+  if (input?.sourcePath !== undefined) {
+    const sourcePath = await mcpAuthorizedSettingsPath(owner, input, 'sourcePath', 'net_model_import', 'sourcePath');
+    const request = mcpHost.assertRequest(owner, input.mcpRequestId);
+    assert(request.arguments.assetId === asset.assetId, 'ES_MCP_SCOPE: 权重须匹配本次已授权的 ES 操作。');
+    return netRuntime.importModel({ assetId: asset.assetId, baseVersion: input.baseVersion, device:input.device, sourcePath });
+  }
+  const choice = await dialog.showOpenDialog(window, {
+    title: `选择官方下载的 ${asset.label} 权重`, properties: ['openFile'],
+    filters: [{name:'模型权重', extensions:['pt','pth','model','ckpt']},{name:'所有文件',extensions:['*']}],
+  });
+  assertMultiwfnSettingsOwner(owner);
+  if (choice.canceled || choice.filePaths.length !== 1) return null;
+  return netRuntime.importModel({ assetId: asset.assetId, baseVersion: input.baseVersion, device:input.device, sourcePath: choice.filePaths[0] });
+});
+handle('open-net-model-link', async (window, input) => {
+  assertMultiwfnSettingsOwner(window.webContents.id);
+  if (input?.kind==='download' || input?.kind==='folder') {
+    const plan=await netInstaller.handle({action:'plan',assetId:input.assetId,device:input.device,mirror:input.mirror});
+    if(input.kind==='download'){
+      assert(plan.weight?.downloadUrl,'没有可用权重直链。');
+      await shell.openExternal(plan.weight.downloadUrl);
+    }else{
+      assert(plan.weight?.installedPath,'此权重尚未安装。');
+      shell.showItemInFolder(plan.weight.installedPath);
+    }
+  } else await shell.openExternal(netRuntime.modelLink(input));
+});
 handle('orbital-backend-info', async () => publicMultiwfnBackend(await orbitalBackend.info()));
+handle('reset-orbital-backend', async window => {
+  assertMultiwfnSettingsOwner(window.webContents.id);
+  return broadcastMultiwfnBackend(await orbitalBackend.reset());
+});
+handle('open-bundled-multiwfn-license', async window => {
+  ownerWindow(window.webContents.id);
+  const file = await orbitalBackend.license();
+  assert(file,'随包 Multiwfn 许可不可用。');
+  const error = await shell.openPath(file);
+  assert(!error,error);
+});
 handle('choose-orbital-backend', async (window, request) => {
   const owner=window.webContents.id;
   assertMultiwfnSettingsOwner(owner);
@@ -1820,6 +2078,48 @@ handle('open-surface-session', async (window, request) => {
     sources:surfaceSources,sourceRequest:request,host:surfaces,openHost:(service,trusted)=>service.open(owner,trusted),
   });
 });
+fileChannels.add('open-grid-generation');
+managedResultChannels.add('generate-grid-cubes');
+managedResultChannels.add('analyze-grid-basins');
+managedResultChannels.add('analyze-grid-topology');
+handle('open-grid-generation', async (window, request) => {
+  const owner = window.webContents.id;
+  assert(!maintenanceBusy && !quitting, 'PORTABLE_BUSY: 请等待本机任务结束');
+  assert(plain(request) && plain(request.source) && ['wavefunction','structure','density-cube'].includes(request.source.kind), 'Invalid Cube generation source');
+  if (request.source.context?.documentId !== undefined) workspaceDocuments.assertRuntimeOwner(owner, request.source.context.documentId);
+  if (request.source.kind === 'structure') {
+    const { atoms, cell, context } = request.source;
+    return openMultiwfnSession(owner,'surface',request.sessionId,{
+      sourceRequest:{ sessionId:request.sessionId, kind:'grid-structure', atoms, cell, context },
+      host:surfaces, openHost:(service, trusted)=>service.open(owner,trusted),
+    });
+  }
+  if(request.source.kind==='density-cube'){
+    const {sourceToken,sourceRevision,name,context,partitionFunction,coordinateUnit}=request.source;
+    assert(Object.keys(request.source).every(key=>['kind','sourceToken','sourceRevision','name','context','partitionFunction','coordinateUnit'].includes(key))&&
+      string(sourceToken,256)&&typeof sourceRevision==='string'&&/^[a-f0-9]{64}$/.test(sourceRevision)&&
+      string(name,256)&&/\.cube?$/i.test(name)&&['electron-density','elf'].includes(partitionFunction)&&
+      ['bohr','angstrom'].includes(coordinateUnit), 'Invalid owned basin Cube source');
+    return openMultiwfnSession(owner,'surface',request.sessionId,{
+      sources:surfaceSources,sourceRequest:{ sessionId:request.sessionId,
+        source:{kind:'basin-cube',sourceToken,sourceRevision,context} },
+      host:surfaces,openHost:(service,trusted)=>service.open(owner,{...trusted,kind:'grid-basin-cube',partitionFunction,coordinateUnit}),
+    });
+  }
+  return openMultiwfnSession(owner,'surface',request.sessionId,{
+    sources:surfaceSources, sourceRequest:request, host:surfaces,
+    openHost:(service,trusted)=>service.open(owner,{...trusted,kind:'grid-wavefunction',sourceName:request.source.name}),
+  });
+});
+handle('generate-grid-cubes', (window, sessionId, request) => {
+  assertSurfaceOperation(window.webContents.id, request);
+  return surfaces().generateGrid(window.webContents.id, sessionId, request);
+});
+for (const [channel, operation] of [['analyze-grid-basins','analyzeGridBasins'], ['analyze-grid-topology','analyzeGridTopology']])
+  handle(channel,(window,sessionId,request)=>{
+    assertSurfaceOperation(window.webContents.id,request);
+    return surfaces()[operation](window.webContents.id,sessionId,request);
+  });
 handle('open-hirshfeld-session', async (window, request) => {
   const owner = window.webContents.id;
   assert(!maintenanceBusy && !quitting, 'PORTABLE_BUSY: 请等待本机任务结束');
@@ -2048,6 +2348,14 @@ handle('export-interaction-cube', async (window, sessionId, request) => {
 handle('export-registered-surface-cube', async (window, request) => saveSurfaceCube(window, await surfaceSources.exportRegistered(window.webContents.id, request,{stream:true})));
 
 if (ownsProfile) app.whenReady().then(async () => {
+  if (portableRoot && !updateLaunch) {
+    void Promise.resolve().then(() => retryPortableUpdateCleanup({installRoot:portableRoot,python:netPython}))
+      .catch(() => logEvent('warning','PORTABLE_UPDATE_CLEANUP_PENDING'));
+  }
+  if (updateLaunch) {
+    const issues = await verifyMigratedAssistantCredentials(portableProfile, safeStorage);
+    if (issues.length) console.warn('UPDATE_CREDENTIAL_ITEMS', issues);
+  }
   await taskCache.ready();
   if (quitting) return;
   await cleanRenderCaches(app.getPath('sessionData'),entry=>console.info('TASK_CACHE',JSON.stringify(entry)));
@@ -2084,10 +2392,13 @@ if (ownsProfile) app.whenReady().then(async () => {
     callback({ cancel: !allowed });
   });
   if (quitting) return;
-  const initialWindow = createModelWindow(undefined, undefined, { inactive: process.argv.includes(MCP_CONNECT_LAUNCH) });
+  const updateRelaunch = Boolean(updateLaunch) || process.argv.includes('--es-update-relaunch');
+  const initialWindow = createModelWindow(undefined, undefined, { inactive: updateRelaunch || process.argv.includes(MCP_CONNECT_LAUNCH) });
   void mcpHost.start();
   void pes.prewarm();
   hostWindowsReady = true;
+  pendingNetInstall ??= netInstallArgument(process.argv);
+  runNetInstallArgument();
   const initialLaunch = readLaunchRequest(process.argv, process.cwd?.() || appPath);
   if (initialLaunch.paths.length || initialLaunch.error) enqueueLaunch(initialWindow, initialLaunch);
   logEvent('info', 'PORTABLE_HOST_READY');
@@ -2095,7 +2406,7 @@ if (ownsProfile) app.whenReady().then(async () => {
   if (Menu) workbenchMenu = installWorkbenchMenu({ Menu, MenuItem, BrowserWindow, windows, development, requestProjectAction, requestFileAction: requestWorkbenchFileAction, requestCitations, canFileAction: canWorkbenchFileAction, requestQuit: () => windowClosePolicy.requestQuit(), isClosing: () => quitting });
   while (pendingModelWindows > 0) { pendingModelWindows--; createModelWindow(); }
   for (const [index, request] of pendingFileLaunches.splice(0).entries()) enqueueLaunch(index === 0 && !initialLaunch.paths.length ? initialWindow : createModelWindow(), request);
-}).catch(error => { console.error(error); app.exit(1); });
+}).catch(error => { updateLaunch?.reject(); console.error(error); app.exit(1); });
 app.on('window-all-closed', () => app.quit());
 let quitFinalized = false, closingTask = null;
 app.on('before-quit', event => {
@@ -2110,6 +2421,8 @@ app.on('before-quit', event => {
   for (const controller of runtimeChecks.values()) controller.abort();
   conformerBatchDisposal=conformerBatch.dispose();void conformerBatchDisposal.catch(()=>{});
   nativeCapabilities.dispose(); multiwfnScheduler.dispose(); calculationScheduler.dispose(); dynamics.dispose(); xtb.dispose(); advancedPath.dispose(); pes.dispose(); conformerSampling.dispose(); ocr.dispose(); aiss.dispose(); orbitals.dispose(); empiricalChemistry.dispose(); crystalModeling.dispose();
+  fingertip.dispose();
+  const netClosing = netRuntime.close();
   for (const host of multiwfnAnalysisHosts) host.current()?.dispose();
   for (const job of jobs.values()) job.abort('CHEMISTRY_CANCELLED: 应用退出');
   closingTask = (async () => {
@@ -2128,10 +2441,11 @@ app.on('before-quit', event => {
     };
     const hostEntries = [
       ['ORBITAL', () => orbitals.settle()], ['XTB', () => xtb.settle()], ['ADVANCED_PATH', () => advancedPath.settle()], ['PES', () => pes.settle()],
+      ['FINGERTIP', () => fingertip.settle()],
       ['CONFORMER_BATCH', () => conformerBatchDisposal??conformerBatch.settle()],
       ['SAMPLING', () => conformerSampling.settle()], ['OCR', () => ocr.settle()], ['AISS', () => aiss.settle()], ['EMPIRICAL', () => empiricalChemistry.settle()],
       ['CRYSTAL', () => crystalModeling.settle()], ['CAPABILITY', () => nativeCapabilities.settle()],
-      ['DYNAMICS', () => dynamics.settle()],
+      ['DYNAMICS', () => dynamics.settle()], ['NET', () => netClosing],
       ...multiwfnAnalysisHosts.map(host => [host.label, () => host.current()?.settle()]),
     ];
     windowClosePolicy.shutdownPhase('native-and-storage');
@@ -2147,7 +2461,7 @@ app.on('before-quit', event => {
     const hostsSettled = childrenSettled.then(() => settleGroup(hostEntries));
     let timeout;
     const storageSettled = Promise.allSettled([
-      () => mcpClosing, () => mcpPanelClosing,
+      () => mcpClosing, () => mcpPanelClosing, () => netInstaller.close(),
       () => closeCpuResources(), () => fileReader.dispose(), () => binaryAssets.dispose(), async () => { await taskSystem.dispose(); await launchImports.dispose(); }, () => portableServices?.settle(), () => personalFragments.settle(), () => workbenchPreferences.settle(), () => modelDisplayPreferences.settle(), () => surfaceDisplayPreferences.settle(), () => modelHoldKeyPreferences.settle(), () => computeResources.settle(), () => firstRunLicense.settle(), () => Promise.allSettled([...pendingFileOperations]),
     ].map(settle => Promise.resolve().then(settle)));
     let storageResults = await Promise.race([
@@ -2229,5 +2543,6 @@ app.on('before-quit', event => {
     else logEvent('warning', 'PORTABLE_RUN_CLOSE_UNCONFIRMED');
     windowClosePolicy.shutdownPhase('final-log');
     await closeDiagnostics.flush(); await portableLog?.flush(); await portableLog?.close();
-  })().catch(error => { console.error('PORTABLE_RUN_CLOSE_UNCONFIRMED'); if (!forcingExit) void closeDiagnostics.record('cleanup-failed', { error: error.message, stack: error.stack }); }).finally(() => { if (!forcingExit) { windowClosePolicy.finishShutdown(); quitFinalized = true; app.quit(); } });
+    await portableUpdates.close(storageClosed && childrenClosed && resourcesClosed && taskCacheClosed && fileOperations === 0 && !forcingExit);
+  })().catch(async error => { console.error('PORTABLE_RUN_CLOSE_UNCONFIRMED'); await portableUpdates.close(false).catch(()=>{}); if (!forcingExit) void closeDiagnostics.record('cleanup-failed', { error: error.message, stack: error.stack }); }).finally(() => { if (!forcingExit) { windowClosePolicy.finishShutdown(); quitFinalized = true; app.quit(); } });
 });

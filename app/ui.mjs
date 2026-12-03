@@ -736,11 +736,11 @@ export function mountWorkbench(root, host) {
       head() +
       panel(
         name,
-        `<p>Ester Studio ${esc(metadata.displayVersion)} · 非官方修改版。原作者为 Zixuan Zhang（Ahey1）。SUNDI（369di-cmyk）负责 macOS 移植和「${esc(name)}」模块的开发维护。本机预览随附对应源码包 ${esc(sourceArchive)}。</p>` +
-          '<p>沿用《Ester Studio 免费源码公开许可协议》2.1.4。非商业用途可依约使用、修改和分发；商业用途须事先取得原作者书面许可。公开科研成果请说明用途并同时引用原作与本版本。</p><div class="actions"><a href="' +
+        `<p>Ester Studio ${esc(metadata.displayVersion)} · 非官方修改版。原作者为 Zixuan Zhang（Ahey1）。SUNDI（369di-cmyk）负责 macOS 移植和「${esc(name)}」模块的开发维护。本版对应源码包为 ${esc(sourceArchive)}。</p>` +
+          '<p>本版沿用 Zixuan Zhang 的《Ester Studio（ES）免费源码公开许可协议》1.0，适用于上游 2.2.1。允许依约免费使用、修改与免费再分发。销售软件或修改版须事先取得原作者本人书面同意。对外分发修改版或提供修改版在线软件功能时须提供对应源码，科研引用按协议第八条执行。第三方组件遵循各自许可。</p><div class="actions"><a href="' +
           upstream +
           '" target="_blank">原作版本</a><a href="' +
-          "https://github.com/369di-cmyk/Ester-Studio-macOS/tree/v2.1.4-macos.1" +
+          "https://github.com/369di-cmyk/Ester-Studio-macOS/tree/v2.2.1-macos.1" +
           '" target="_blank">移植底座</a><a href="' +
           repo +
           '/issues" target="_blank">向维护者反馈</a></div>',

@@ -1,5 +1,6 @@
 import {useEffect,useLayoutEffect,useRef,useState,type KeyboardEvent,type PointerEvent,type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
+import {Cpu,Eye,LineChart,Palette,RefreshCw,Tag,Wrench,X} from 'lucide-react';
 import type {Atom} from '../../core/types';
 import type {DisplaySettings} from '../../modeling/contracts';
 import {useDialogSurfaceLifecycle} from '../DialogShell';
@@ -16,20 +17,29 @@ import {useInterfaceTheme} from '../interface-theme-preferences';
 import InterfaceParadigmControl from '../InterfaceParadigmControl';
 import InterfaceSurfaceControl from '../InterfaceSurfaceControl';
 import InterfaceThemeControl from '../InterfaceThemeControl';
+import InterfaceMotionControl from '../InterfaceMotionControl';
 import WorkspaceDisplay from './WorkspaceDisplay';
 import {workspaceDefaultBackgroundColor,observeCanvasBackground} from './render/viewport-background';
 import WindowsAssociationCard from './WindowsAssociationCard';
+import NetModelSettings from './NetModelSettings';
+import PortableUpdateSettings from './PortableUpdateSettings';
+import type {NetModelStatus} from '../../modeling/pes/net-model-settings';
 import {PlotSettingsPage} from '../results/PlotSettingsPage';
 import {plotSettingsHosts,type PlotSettingsConnection} from '../results/plot-settings-host';
 import './settings-panel.css';
 
-export type SettingsPage='display'|'plots'|'labels'|'interface'|'resources'|'tools';
+export type SettingsPage='display'|'plots'|'labels'|'interface'|'resources'|'tools'|'update';
 export interface SettingsTarget {
   page:SettingsPage;
+  section?:'net';
+  assetId?:string;
 }
 export interface SettingsNavigationResult {
-  status:'selected'|'view-unavailable'|'superseded';
+  status:'selected'|'view-unavailable'|'target-unavailable'|'superseded';
   message?:string;
+  label?:string;
+  weightStatus?:NetModelStatus['status'];
+  runtimeAvailable?:boolean;
 }
 export interface SettingsNavigation {
   target:SettingsTarget;
@@ -40,11 +50,20 @@ export interface SettingsPanelProps{
   onClose():void;display?:DisplaySettings;onDisplayChange?(display:DisplaySettings):void;
   atoms?:readonly Atom[];targetLabel?:string;hasCell?:boolean;showAxes?:boolean;onShowAxesChange?(value:boolean):void;
   initialPage?:SettingsPage;ownerDocument?:Document;extra?:ReactNode;
+  onPageChange?(page:SettingsPage):void;
   navigation?:SettingsNavigation;
   plotEditor?:{category:string; content:ReactNode};
   onKeyDown?(event:KeyboardEvent):void;
 }
-const pages=[['display','显示设置'],['plots','绘图设置'],['labels','标注与观察'],['interface','界面'],['resources','计算资源'],['tools','工具与文件']] as const;
+const pages=[
+  ['display','显示设置',Eye],
+  ['plots','绘图设置',LineChart],
+  ['labels','标注与观察',Tag],
+  ['interface','界面',Palette],
+  ['resources','计算资源',Cpu],
+  ['tools','工具与文件',Wrench],
+  ['update','自动更新',RefreshCw],
+] as const;
 type Rect={x:number;y:number;width:number;height:number};
 type Edge='n'|'s'|'w'|'e'|'nw'|'ne'|'sw'|'se';
 const handles:readonly Edge[]=['n','s','w','e','nw','ne','sw','se'];
@@ -59,6 +78,7 @@ function fit(rect:Rect,view:Window):Rect{
 }
 export default function SettingsPanel(p:SettingsPanelProps){
   const owner=p.ownerDocument??document,view=owner.defaultView??window;
+  const availablePages=view.sciyueDesktop?.portableUpdate?pages:pages.filter(([id])=>id!=='update');
   const [page,setPage]=useState<SettingsPage>(p.navigation?.target.page??p.initialPage??memory.get(owner)?.page??'display'),[font,setFont]=useInterfaceFontSize();
   const [connection,setConnection]=useState<PlotSettingsConnection>();
   const [session,setSession]=useState(0);
@@ -124,41 +144,55 @@ export default function SettingsPanel(p:SettingsPanelProps){
     if(!navigation.isCurrent()){navigation.complete({status:'superseded'});return;}
     if(linked){navigation.complete({status:'view-unavailable',message:'请先关闭当前绘图预设编辑。'});return;}
     const target=navigation.target;
+    if(target.page==='update'&&!view.sciyueDesktop?.portableUpdate){
+      navigation.complete({status:'view-unavailable',message:'当前宿主无法打开自动更新。'});
+      return;
+    }
     if(page!==target.page){setPage(target.page);return;}
-    if(content.current)content.current.scrollTop=0;
-    navigation.complete({status:panel.current?.getClientRects().length?'selected':'view-unavailable'});
-  },[navigation,linked,page]);
+    if(!target.section){
+      if(content.current)content.current.scrollTop=0;
+      navigation.complete({status:panel.current?.getClientRects().length?'selected':'view-unavailable'});
+    }
+  },[navigation,linked,page,view]);
   const model=p.display&&p.onDisplayChange?{display:p.display,onChange:p.onDisplayChange,atoms:p.atoms,showAxes:p.showAxes,onShowAxesChange:p.onShowAxesChange}:undefined;
   return createPortal(<section ref={panel} className="sy-settings-panel ui-control-surface" role="dialog" aria-modal="false"
     aria-label={linked?'绘图预设':'全局设置'} data-plot-editor-dialog={linked?true:undefined} tabIndex={-1}
     style={{left:rect.x,top:rect.y,width:rect.width,height:rect.height}} onKeyDown={event=>{p.onKeyDown?.(event);if(!event.defaultPrevented)keyDown(event);event.stopPropagation();}} onKeyUp={event=>event.stopPropagation()} onPointerDown={event=>event.stopPropagation()}>
     <header className="sy-settings-header" onPointerDown={event=>start(event)} onPointerMove={move}
       onPointerUp={stop} onPointerCancel={stop} onLostPointerCapture={stop}>
-      <strong>Settings</strong>{(!linked||p.targetLabel||displayAvailable)&&
+      <strong>{linked?'高级绘图设置':'全局设置'}</strong>{(!linked||p.targetLabel||displayAvailable)&&
         <span className="sy-settings-target">当前工作区：{p.targetLabel??(displayAvailable?'当前模型':'无可用显示目标')}</span>}
-      <button type="button" onClick={close} aria-label={linked?'关闭高级绘图设置':'关闭全局设置'}>×</button>
+      <button type="button" className="sy-settings-close" onClick={close} aria-label={linked?'关闭高级绘图设置':'关闭全局设置'}><X size={15} strokeWidth={2} aria-hidden="true"/></button>
     </header>
-    <div className="sy-settings-body"><nav aria-label="设置分类">{pages.map(([id,label])=><button type="button" key={id} aria-selected={id===page} onClick={()=>{navigation?.complete({status:'superseded'});setPage(id);}}>{label}</button>)}</nav>
+    <div className="sy-settings-body"><nav aria-label="设置分类">{availablePages.map(([id,label,Icon])=><button type="button" key={id} aria-selected={id===page} onClick={()=>{navigation?.complete({status:'superseded'});setPage(id);p.onPageChange?.(id);}}><Icon className="sy-settings-nav-icon" size={15} strokeWidth={1.85} aria-hidden="true"/><span>{label}</span></button>)}</nav>
     <div className="sy-settings-content" ref={content}><InputSettingsLayout>
-      {pages.map(([id,label])=><section key={id} hidden={id!==page} aria-label={label}><InputSettingsStack kind="cards"><h2>{label}</h2>
-        {(id==='display'||id==='labels')&&(!displayAvailable?<p>当前没有可用显示目标。</p>:<WorkspaceDisplay display={p.display!} onChange={p.onDisplayChange!} atoms={p.atoms??[]} page={id} active={id===page} showAxes={p.showAxes} onShowAxesChange={p.onShowAxesChange} defaultBackgroundColor={canvasBackground} managePresets={false}/>)}
-        {id==='plots'&&<PlotSettingsPage connectionKey={session} ownerDocument={owner} model={model}
+      {availablePages.map(([id,label])=><section key={id} hidden={id!==page} aria-label={label}><InputSettingsStack kind="cards"><h2>{label}</h2>
+        {(id==='display'||id==='labels')&&(!displayAvailable?<p>当前没有可用显示目标。</p>:<WorkspaceDisplay display={p.display!} onChange={p.onDisplayChange!} atoms={p.atoms??[]} page={id} active={id===page} showAxes={p.showAxes} onShowAxesChange={p.onShowAxesChange} defaultBackgroundColor={canvasBackground} managePresets={id==='display'}/>)}
+        {id==='plots'&&<PlotSettingsPage connectionKey={session} ownerDocument={owner} model={model} active={id===page}
           category={linked?.category} editing={!!linked} slot={<div ref={slot}>{p.plotEditor?.content}</div>}/>}
-        {id==='interface'&&<div className="sy-settings-card settings-interface">
-          <div className="settings-interface-paradigm"><h3>昼夜外观</h3><InterfaceParadigmControl value={paradigm} onChange={setParadigm} backdrop={viewportBackdrop} onBackdropChange={setViewportBackdrop}/></div>
-          <div className="settings-interface-theme"><h3>界面配色</h3><InterfaceThemeControl value={theme} onChange={setTheme}/></div>
-          <div className="settings-interface-surface"><h3>界面质感</h3><InterfaceSurfaceControl value={surface} onChange={setSurface}/></div>
-          <FontSizeControl value={font} onChange={setFont}/>
+        {id==='interface'&&<div className="settings-interface-stack">
+          <section className="sy-settings-card settings-interface settings-interface-card" aria-label="外观与配色">
+            <div className="settings-interface-paradigm"><h3>昼夜外观</h3><InterfaceParadigmControl value={paradigm} onChange={setParadigm} backdrop={viewportBackdrop} onBackdropChange={setViewportBackdrop}/></div>
+            <div className="settings-interface-theme"><h3>界面配色</h3><InterfaceThemeControl value={theme} onChange={setTheme}/></div>
+          </section>
+          <InterfaceMotionControl/>
+          <section className="sy-settings-card settings-interface settings-interface-card settings-interface-surface-font" aria-label="界面质感与字号">
+            <div className="settings-interface-surface"><h3>界面质感</h3><InterfaceSurfaceControl value={surface} onChange={setSurface}/></div>
+            <FontSizeControl value={font} onChange={setFont}/>
+          </section>
         </div>}
         {id==='resources'&&<ComputeResourceSettings/>}
+        {id==='update'&&page==='update'&&<PortableUpdateSettings bridge={view.sciyueDesktop}/>}
         {id==='tools'&&<><section className="sy-settings-card" aria-label="外部程序">
           <h3>外部程序</h3>
           <div className="settings-tool-list"><MultiwfnPathControl showPath/><GxtbPathControl/></div>
         </section>
+          <NetModelSettings ownerWindow={view} active={page==='tools'}
+            navigation={!linked&&page==='tools'&&navigation?.target.section==='net'?navigation:undefined}/>
           {!view.navigator.userAgent.includes('Macintosh')&&view.sciyueDesktop?.syProject&&<WindowsAssociationCard invoke={view.sciyueDesktop.syProject} active={page==='tools'}/>}</>}
       </InputSettingsStack></section>)}
       {p.extra&&page==='tools'&&p.extra}
-    </InputSettingsLayout></div></div><footer className="sy-settings-footer"><span>显示修改即时应用，资源与工具设置需确认。</span><button type="button" onClick={close}>关闭</button></footer>
+    </InputSettingsLayout></div></div><footer className="sy-settings-footer"><button type="button" onClick={close}>关闭</button></footer>
     {handles.map(edge=><div key={edge} className="sy-settings-resize" data-settings-resize={edge} aria-hidden="true"
       onPointerDown={event=>start(event,edge)} onPointerMove={move} onPointerUp={stop} onPointerCancel={stop} onLostPointerCapture={stop}/>)}
   </section>,owner.body);

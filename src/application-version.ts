@@ -1,9 +1,11 @@
-import { displayVersion as packageDisplayVersion, releaseChannel, version as machineVersion } from '../package.json';
+import applicationPackage from '../package.json';
 
 /** package.json is the source of both the tool-compatible and visible versions.
  * Machine identity isolates profiles; display identity follows the approved
  * internal-test naming and must accompany every visible/exported ES version. */
-const displayVersion = packageDisplayVersion || machineVersion;
+const machineVersion = applicationPackage.version;
+const displayVersion = applicationPackage.displayVersion || machineVersion;
+const releaseChannel = applicationPackage.releaseChannel;
 const development = releaseChannel === 'development';
 
 export const applicationVersion = Object.freeze({

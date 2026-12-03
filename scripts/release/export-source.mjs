@@ -157,16 +157,20 @@ export async function sourcePlan({root=ROOT,sourceCommit,licenseDirectory,runtim
   async function add(name,bytes,source,reason){cleanMember(name);assert(!planned.has(name.toLowerCase()),'Duplicate public member '+name);planned.set(name.toLowerCase(),{name,bytes});const input=source?await checked(source):null;if(input&&!reason)assert(bytes.equals(input),'Source changed during selection');if(input)guards.push({path:source,bytes:input.length,sha256:sha(input)});if(reason)transforms.push({path:name,reason,input:input?{bytes:input.length,sha256:sha(input)}:null,output:{bytes:bytes.length,sha256:sha(bytes)}});}
   async function tree(relativeRoot,filter=()=>true){for(const row of await filesBelow(join(root,relativeRoot))){const name=relativeRoot+'/'+row.path;if(filter(row.path))await add(name,row.bytes,join(root,name));}}
   await tree('src',name=>!name.endsWith('/README.md'));
-  if(c.applicationFiles.includes('desktop/mcp-files.cjs'))await tree(skillSourceDirectory);
+  if(c.applicationFiles.includes('desktop/mcp-files.cjs')){
+    await tree(skillSourceDirectory);
+    const guide='docs/es-mcp.md';
+    await add(guide,await checked(join(root,guide)),join(root,guide));
+  }
   for(const file of desktopAppearancePreviewFiles){const name='public/appearance-previews/'+file;await add(name,await checked(join(root,name)),join(root,name));}
   await tree('public/structure-library');
   for(const name of ['public/favicon.svg','public/brand-icon.png','public/molecule-editor.html'])await add(name,await checked(join(root,name)),join(root,name));
-  // The MCP renderer imports this public guide as a raw build input.
-  await add('docs/es-mcp.md',await checked(join(root,'docs/es-mcp.md')),join(root,'docs/es-mcp.md'));
   for(const name of [...c.applicationFiles.filter(n=>n!=='dist'&&n!=='src/data/conformer-solvation.json'&&!n.startsWith('node_modules/')),'desktop/personal-fragments-schema.d.mts','desktop/workspace-snapshot-codec.d.mts'])await add(name,await checked(join(root,name)),join(root,name));
   const profile=JSON.parse(await checked(join(root,'desktop/packaging/native-profile.json')));delete profile.preparation;
   await add('desktop/packaging/native-profile.json',encoded(profile),join(root,'desktop/packaging/native-profile.json'),'Remove machine-bound preparation reference; public local builder requires a fresh actual preparation');
-  for(const name of profile.nativeSources)if(!planned.has(name.toLowerCase()))await add(name,await checked(join(root,name)),join(root,name));
+  for(const name of profile.nativeSources){
+    if(!planned.has(name.toLowerCase()))await add(name,await checked(join(root,name)),join(root,name));
+  }
   // PES runs from preferred Python source, independently of the frozen native engine.
   const pesLock=JSON.parse(await checked(join(root,'desktop/packaging/pes-runtime.lock.json')));
   for(const name of [...pesLock.productModules,'desktop/packaging/pes-runtime-bootstrap.py']){
@@ -181,8 +185,8 @@ export async function sourcePlan({root=ROOT,sourceCommit,licenseDirectory,runtim
   const icon=JSON.parse(await checked(join(root,'scripts/portable/assets/source.json')));delete icon.historicalProvenance;
   await add('scripts/portable/assets/source.json',encoded(icon),join(root,'scripts/portable/assets/source.json'),'Remove private icon-generation history; retain exact existing SVG/ICO identities');
   await add('scripts/portable/contract.mjs',Buffer.from("export {ROOT,createPortableContract,runId,assertCurrentRoot} from '../release/contract.mjs';\n"),null,'Public launcher contract has no old internal receipt constants');
-  const internalReleaseTools=new Set(['assemble-v212-offline.mjs','assemble-public-offline.mjs','public-portable.mjs','integrate-public-materials.mjs','export-frozen-public-source.mjs']);
-  await tree('scripts/release',name=>!internalReleaseTools.has(name)&&!name.endsWith('.test.mjs')&&!name.endsWith('.test.py')&&!name.includes('__pycache__/'));
+  // The legacy internal assembler requires developer-local candidates and weights.
+  await tree('scripts/release',name=>name!=='assemble-v212-offline.mjs'&&!name.endsWith('.test.mjs')&&!name.endsWith('.test.py')&&!name.includes('__pycache__/'));
   await tree('third-party/build-inputs');
   for(const row of await correspondingSourceMaterials(root))await add(row.name,row.bytes,row.source);
   for(const name of ['native-runtime','native-toolchain','xtb-runtime']){
@@ -217,9 +221,8 @@ export async function sourcePlan({root=ROOT,sourceCommit,licenseDirectory,runtim
   await add('source-native-identity.json',encoded(native),null,'Exact engine sources/builders and separately identified xTB patch sources; no private receipt copied');
   return{version:pkg.version,sourceCommit,planned:[...planned.values()],guards,transforms};
 }
-export async function exportSource(options,{verifyPlan}={}){
+export async function exportSource(options){
   const plan=await sourcePlan(options),destination=resolve(options.destination);assert(destination!==ROOT&&!ROOT.startsWith(destination+'/'));
-  if(verifyPlan)await verifyPlan(plan);
   const rel=relative(ROOT,destination).replaceAll('\\','/');assert(!/^(?:src|skills|desktop|scripts|public|third-party|node_modules|\.local)(?:\/|$)/.test(rel));
   await fresh(destination);const files=[];for(const row of plan.planned)files.push(await put(destination,row.name,row.bytes));
   for(const guard of plan.guards){const data=await checked(guard.path);assert.equal(data.length,guard.bytes);assert.equal(sha(data),guard.sha256,'Source drift during export');}

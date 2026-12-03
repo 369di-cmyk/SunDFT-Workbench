@@ -1,3 +1,7 @@
+# 电化学计算工作站 2.2.1-workbench.1 验收
+
+当前 Mac 版本的逐项实测数据与外部程序范围见 [macOS 验收](MACOS-TESTING.md)。以下为既有工作站功能、样例和历史版本记录。
+
 # Ester Studio 2.1.4-workbench.5 本地预览验收
 
 **电化学计算工作站** · VASP 工作区

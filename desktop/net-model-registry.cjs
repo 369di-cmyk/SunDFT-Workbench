@@ -1,0 +1,325 @@
+'use strict';
+
+const { createHash, randomUUID } = require('node:crypto');
+const { createReadStream } = require('node:fs');
+const { lstat, mkdir, readFile, realpath, rename, unlink } = require('node:fs/promises');
+const path = require('node:path');
+const { stageWeight, weightMismatch } = require('./net-weight-transfer.cjs');
+
+const catalog = require('./net-catalog.json');
+const ASSETS = Object.freeze(Object.fromEntries(Object.entries(catalog.assets).map(([id, asset]) =>
+  [id, Object.freeze({ ...asset, methods: Object.entries(catalog.methods)
+    .filter(([, method]) => method.assetId === id)
+    .map(([methodId, { assetId, ...metadata }]) => ({ id: methodId, ...metadata })) })])));
+const METHODS = new Map(Object.values(ASSETS).flatMap(asset =>
+  asset.methods.map(method => [method.id, { asset, ...method }])));
+const PERIODIC_METHODS = new Map([...METHODS].filter(([, method]) => method.scope !== 'molecule'));
+const SHA256 = /^[a-f0-9]{64}$/;
+const DEVICES = ['cpu', 'gpu'];
+const ANYSOLV_CHECKPOINT = 'anysolv/models/model_compact.pt';
+const CUDA_D3_TABLE = 'aimnet/aimnet/dftd3_data.pt';
+
+class NetError extends Error {
+  constructor(code, message, options) {
+    super(message, options);
+    this.code = code;
+  }
+}
+
+function getAsset(assetId) {
+  if (typeof assetId !== 'string' || !Object.hasOwn(ASSETS, assetId)) throw new Error('未知的神经网络势权重。');
+  return ASSETS[assetId];
+}
+
+function modelLink(input) {
+  const asset = getAsset(input?.assetId);
+  if (input.kind === 'source') return asset.source;
+  if (input.kind === 'license') return asset.licenseUrl;
+  throw new Error('未知的模型链接类型。');
+}
+
+async function ordinaryMember(folder, file, kind = 'file') {
+  try {
+    const stat = await lstat(file);
+    if (!(kind === 'file' ? stat.isFile() : stat.isDirectory())) throw new Error('权重位置必须是普通文件或目录。');
+    const [actualRoot, actual] = await Promise.all([realpath(folder), realpath(file)]);
+    if (path.relative(actualRoot, actual) !== path.relative(folder, file)) throw new Error('权重位置不在应用指定目录内。');
+    return stat;
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+async function hashFile(file) {
+  const hash = createHash('sha256');
+  for await (const part of createReadStream(file)) hash.update(part);
+  return hash.digest('hex');
+}
+
+function createNetModelRegistry({ root, cacheRoot, python, periodicWorker, managedRuntime, importManagedWeight }) {
+  // Immutable identities live side by side; rolling out a new pinned revision
+  // does not retarget an already submitted run or delete its weight.
+  const cachedPath = asset => cacheRoot && path.join(cacheRoot, `${asset.assetId}-${asset.sha256}.model`);
+  const importQueues=new Map();
+  const revisions=new Map();
+  const offeredAssets = Object.values(ASSETS).filter(asset => asset.methods.some(method => !method.retired));
+  const importEpochs = new Map();
+  let currentRows = new Map();
+
+  async function readManifest(runtimeRoot = root) {
+    const file = path.join(runtimeRoot, 'runtime.json');
+    if (!(await ordinaryMember(runtimeRoot, file))) throw new Error('缺少 NET 运行组件清单。');
+    const manifest = JSON.parse(await readFile(file, 'utf8'));
+    if (manifest.schema !== 'es-net-runtime/v1') throw new Error('离线组件清单无效。');
+    return manifest;
+  }
+
+  async function availability(runtimeRoot) {
+    try {
+      const manifest = await readManifest(runtimeRoot);
+      const runner = await Promise.all([lstat(python), lstat(periodicWorker)])
+        .then(members => members.every(member => member.isFile()), () => false);
+      return { manifest, runner };
+    } catch { return { manifest: null, runner: false }; }
+  }
+
+  async function auxiliaryMember(folder, member) {
+    try { return Boolean(await ordinaryMember(folder, path.join(folder, member))); }
+    catch { return false; }
+  }
+
+  async function inspect(asset, runtime, verify, imported) {
+    const { manifest, runner } = runtime;
+    const version = manifest?.packages?.[asset.family]?.[asset.package];
+    const runtimeAvailable = runner && version === asset.runtimeVersion;
+    const record = manifest?.models?.[asset.assetId];
+    const stored = runtime.layout && managedRuntime?.cachedWeight(asset.assetId, runtime.device);
+    const file = asset.distribution === 'user' ? cachedPath(asset)
+      : runtime.layout ? stored?.file : path.join(runtime.runtimeRoot, 'weights', asset.file);
+    const owner = asset.distribution === 'user' ? cacheRoot : stored?.root ?? runtime.runtimeRoot;
+    const state = (await imported) ?? await (weightState(asset, owner, file, verify, record?.family === asset.family &&
+      record?.sha256 === asset.sha256 && record?.file === asset.file && record?.version === asset.version));
+    if (stored && state.status==='bundled') {
+      try { if(JSON.parse(await readFile(path.join(stored.root,'.weight-source.json'),'utf8')).origin==='local')state.status='imported'; }
+      catch { /* Weights from earlier releases may have no acquisition receipt. */ }
+    }
+    return { ...state, runtimeAvailable, runtimeRoot: runtime.runtimeRoot, layout: runtime.layout,
+      installedOnDemand: runtime.installedOnDemand };
+  }
+
+  async function weightState(asset, owner, file, verify, declared) {
+    let status = 'missing';
+    let stamp;
+    try {
+      const member = file && await ordinaryMember(owner, file);
+      if (member) {
+        stamp = [member.dev, member.ino, member.size, member.mtimeMs, member.ctimeMs];
+        status = !declared || member.size !== asset.bytes || verify(file) && await hashFile(file) !== asset.sha256
+          ? 'damaged' : asset.distribution === 'user' ? 'imported' : 'bundled';
+      }
+    } catch { status = 'damaged'; }
+    return { file, status, stamp };
+  }
+
+  async function installedSolvent(device) {
+    const selected = managedRuntime?.readySolvent(device);
+    const layout = selected && managedRuntime?.locations?.(selected, 'anysolv-compact', device);
+    const solventRoot = selected && (layout?.solventRoot ?? path.join(selected, 'solvent'));
+    return solventRoot && await auxiliaryMember(solventRoot, ANYSOLV_CHECKPOINT)
+      ? { root: solventRoot, pythonPaths: layout?.pythonPaths } : null;
+  }
+
+  function runtimeCandidates(asset, verify, legacy = availability(root)) {
+    const roots = new Map();
+    const imported = asset.distribution === 'user' || !importManagedWeight ? weightState(asset, cacheRoot, cachedPath(asset), verify, true)
+      .then(state => asset.distribution === 'user' || state.status!=='missing' ? {...state,status:state.status==='bundled'?'imported':state.status} : undefined) : null;
+    return async device => {
+      const installedRoot = managedRuntime?.readyRoot(asset.assetId, device);
+      const compatibleRoot = managedRuntime?.legacyCompatibleRoot?.(asset.assetId, device);
+      const gasRoot = managedRuntime?.legacyGasRoot?.(asset.assetId, device);
+      const candidates = [...new Set([installedRoot, compatibleRoot, gasRoot, root].filter(Boolean))];
+      return Promise.all(candidates.map(async runtimeRoot => {
+        if (!roots.has(runtimeRoot)) {
+          const installedOnDemand = runtimeRoot !== root;
+          const candidate = installedOnDemand ? availability(runtimeRoot) : legacy;
+          const layout = installedOnDemand ? managedRuntime?.locations?.(runtimeRoot, asset.assetId, device) : null;
+          roots.set(runtimeRoot, candidate.then(runtime =>
+            inspect(asset, { ...runtime, runtimeRoot, installedOnDemand, layout, device }, verify, imported)));
+        }
+        const state = await roots.get(runtimeRoot);
+        return runtimeRoot === gasRoot && runtimeRoot !== installedRoot && runtimeRoot !== compatibleRoot
+          ? { ...state, legacyGasOnly: true } : state;
+      }));
+    };
+  }
+
+  const hasWeight = state => state.status === 'bundled' || state.status === 'imported';
+
+  async function storedWeight(asset, stored, verify) {
+    const state=await weightState(asset,stored.root,stored.file,verify,true);
+    if(state.status==='bundled'){
+      try { if(JSON.parse(await readFile(path.join(stored.root,'.weight-source.json'),'utf8')).origin==='local')state.status='imported'; } catch { /* Legacy receipt. */ }
+    }
+    return { ...state, installedOnDemand: true };
+  }
+
+  async function readModel(asset, verify, legacy = availability(root), preferredFile) {
+    const shouldHash = file => verify && file !== preferredFile;
+    const candidates = runtimeCandidates(asset, shouldHash, legacy);
+    const byDevice = await Promise.all(DEVICES.map(device => candidates(device)));
+    const runtimeDevices = Object.fromEntries(DEVICES.map((device, index) => [device,
+      byDevice[index].some(state => state.runtimeAvailable)]));
+    const states = byDevice.flat();
+    const seenFiles = new Set(states.map(state => state.file));
+    const separateFiles = DEVICES.map(device => managedRuntime?.cachedWeight(asset.assetId, device))
+      .filter(stored => stored && !seenFiles.has(stored.file));
+    const uniqueFiles = new Map(separateFiles.map(stored => [stored.file, stored]));
+    const cached = await Promise.all([...uniqueFiles.values()].map(stored => storedWeight(asset, stored, shouldHash)));
+    const weights = [...states, ...cached];
+    const ownership = weights.find(state => preferredFile && state.file === preferredFile && hasWeight(state)) ??
+      weights.find(state => state.status === 'imported') ?? states.find(state => state.runtimeAvailable && hasWeight(state)) ?? weights.find(hasWeight) ??
+      weights.find(state => state.status === 'damaged') ?? states.find(state => state.runtimeAvailable) ?? states[0];
+    const { assetId, label, distribution, fileName, version, publisher, license, sha256, bytes, package: backend, runtimeVersion, methods } = asset;
+    return { model: { assetId, label, distribution, fileName, version, publisher, license, sha256, bytes, backend, runtimeVersion, methods,
+      status: ownership.status, runtimeAvailable: Object.values(runtimeDevices).some(Boolean), runtimeDevices,
+      ...(ownership.installedOnDemand ? { installedOnDemand: true } : {}) },
+    identity: [assetId, sha256, runtimeDevices, states.map(state => [state.runtimeRoot, state.runtimeAvailable, state.stamp]), ownership.stamp],
+    file: ownership.file };
+  }
+
+  function publishModels(rows) {
+    // Exclude digest-derived status: a full read detects an edited file even if
+    // the quick conflict check observes only its stable filesystem identity.
+    const identities = rows.map(({ identity }) => identity);
+    const version = createHash('sha256').update(JSON.stringify(identities)).digest('hex');
+    currentRows = new Map(rows.map(row => [row.model.assetId, row]));
+    revisions.set(version, new Map(identities.map(identity => [identity[0], JSON.stringify(identity)])));
+    if (revisions.size > 32) revisions.delete(revisions.keys().next().value);
+    return { version, models: rows.map(row => row.model) };
+  }
+
+  async function readModels({ verify = true } = {}) {
+    const legacy = availability(root);
+    const epochs = new Map(importEpochs);
+    const rows = await Promise.all(offeredAssets.map(asset => readModel(asset, verify, legacy)));
+    // A concurrent import may have published its selected row during this read.
+    return publishModels(rows.map(row => {
+      const assetId = row.model.assetId;
+      return epochs.get(assetId) === importEpochs.get(assetId) ? row : currentRows.get(assetId);
+    }));
+  }
+
+  async function refreshImported(asset, file) {
+    // A successful installer has already streamed and verified the promoted file.
+    const row = await readModel(asset, !file, undefined, file);
+    if (row.model.status !== 'imported' || file && file !== row.file) throw new Error('权重导入后的读取校验失败。');
+    importEpochs.set(asset.assetId, (importEpochs.get(asset.assetId) ?? 0) + 1);
+    return publishModels(offeredAssets.map(({ assetId }) => assetId === asset.assetId ? row : currentRows.get(assetId)));
+  }
+
+  function validateModelImport(input) {
+    const asset = getAsset(input?.assetId);
+    if (!asset.methods.some(method => !method.retired) || !cacheRoot) throw new Error('此版本未开放该权重的导入入口。');
+    if (typeof input.baseVersion !== 'string' || !SHA256.test(input.baseVersion)) throw new Error('请先读取神经网络势设置。');
+    return asset;
+  }
+
+  function importModel(input) {
+    const job = async () => {
+      const asset = validateModelImport(input);
+      if (!revisions.has(input.baseVersion)) await readModels({ verify: false });
+      const original = revisions.get(input.baseVersion)?.get(asset.assetId);
+      const assertRevision = async () => {
+        const current = await readModel(asset, false);
+        if (original !== JSON.stringify(current.identity)) throw new Error('神经网络势设置已变化，请刷新后重新导入。');
+      };
+      await assertRevision();
+      const source = input.sourcePath;
+      if (typeof source !== 'string' || !path.isAbsolute(source)) throw new Error('请选择官方发布的权重文件。');
+      const selected = await lstat(source);
+      const mismatch = () => weightMismatch(asset);
+      if (!selected.isFile() || selected.size !== asset.bytes) throw mismatch();
+      if (importManagedWeight) {
+        const result = await importManagedWeight(asset.assetId, input.device ?? 'gpu', source, assertRevision);
+        if (result.phase === 'ready') return refreshImported(asset, result.weight?.installedPath);
+        if (result.phase !== 'unavailable' || asset.distribution !== 'user') {
+          throw new Error(result.error ?? '权重导入未完成。');
+        }
+      }
+      await mkdir(cacheRoot, { recursive: true });
+      await ordinaryMember(cacheRoot, cacheRoot, 'directory');
+      const target = cachedPath(asset);
+      const temp = path.join(cacheRoot, `.import-${randomUUID()}.tmp`);
+      try {
+        await stageWeight(createReadStream(source), temp, asset, { mismatch });
+        await assertRevision();
+        await ordinaryMember(cacheRoot, target);
+        await rename(temp, target);
+        return refreshImported(asset, target);
+      } finally {
+        await unlink(temp).catch(error => { if (error.code !== 'ENOENT') throw error; });
+      }
+    };
+    const key=input?.assetId;
+    const result=(importQueues.get(key)??Promise.resolve()).then(job);
+    const tail=result.catch(()=>{}).finally(()=>{if(importQueues.get(key)===tail)importQueues.delete(key);});
+    importQueues.set(key,tail);
+    return result;
+  }
+
+  async function resolveConfigured(method, assetId, { device = 'gpu', solvation, dispersion } = {}) {
+    const entry = METHODS.get(method);
+    if (!entry) return null;
+    if (entry.retired) throw new NetError('PES_NET_RETIRED', '此模型已从新计算选项移除。可查看已保存结果，或从原结构选择其他计算级别。');
+    const asset = assetId ? getAsset(assetId) : entry.asset;
+    const { head } = entry;
+    const skipHash = () => false;
+    const candidates = await runtimeCandidates(asset, skipHash)(device);
+    const anysolv = solvation?.model === 'anysolv';
+    const separateSolvent = anysolv && await installedSolvent(device);
+    const needsCudaD3 = device === 'gpu' && Boolean(dispersion) && dispersion.method !== 'rpbe-d3-zero';
+    let solventAvailable = false, gasOnlyEnvironment = false;
+    for (const state of candidates) {
+      if (!state.runtimeAvailable || !hasWeight(state)) continue;
+      if (state.legacyGasOnly && dispersion) {
+        gasOnlyEnvironment = true;
+        continue;
+      }
+      const { runtimeRoot, layout } = state;
+      const localSolvent = path.join(runtimeRoot, 'solvent');
+      const solvent = separateSolvent || (anysolv && await auxiliaryMember(localSolvent, ANYSOLV_CHECKPOINT)
+        && { root: localSolvent, pythonPaths: [localSolvent] });
+      solventAvailable ||= Boolean(solvent);
+      const hasD3 = !needsCudaD3 || (layout ? Boolean(layout.d3Table) : await auxiliaryMember(runtimeRoot, CUDA_D3_TABLE));
+      if (anysolv && !solvent || !hasD3) continue;
+      return { assetId: asset.assetId, model: method, family: asset.family, weightPath: state.file, sha256: asset.sha256,
+        bytes: asset.bytes, version: asset.version, publisher: asset.publisher, source: asset.source,
+        license: asset.license, backend: asset.package, backendVersion: asset.runtimeVersion, head,
+        distribution: asset.distribution, runtimeRoot,
+        ...(layout ? { pythonPaths: layout.pythonPaths, d3Table: layout.d3Table } : {}),
+        ...(solvent ? { solventRoot: solvent.root, solventPaths: solvent.pythonPaths } : {}) };
+    }
+    if (candidates.some(state => state.runtimeAvailable && hasWeight(state))) {
+      throw new NetError('PES_NET_RUNTIME', gasOnlyEnvironment
+        ? '已有 ORB-v3 运行环境可用于气相裸势。请在设置的「神经网络势」补齐该模型的 D3 组件，或关闭外加色散。'
+        : anysolv && !solventAvailable
+        ? '请在设置的「神经网络势」为所选设备安装 AnySolv Compact。'
+        : '所选设备的 NET 环境缺少已请求的修正组件。请在设置中检查运行环境。');
+    }
+    const stored = managedRuntime?.cachedWeight(asset.assetId, device);
+    const weights = stored ? [...candidates, await storedWeight(asset, stored, skipHash)] : candidates;
+    if (weights.some(hasWeight)) throw new NetError('PES_NET_RUNTIME', `${asset.label} 的 NET 运行环境尚未为所选设备启用。`);
+    if (!weights.some(state => state.status === 'damaged')) {
+      throw new NetError('PES_NET_ASSET', asset.distribution === 'user'
+        ? `请先在设置的「神经网络势」导入 ${asset.label} 权重。`
+        : managedRuntime ? `请在「神经网络势」下载并配置 ${asset.label}。` : `当前安装包缺少 ${asset.label} 权重。`);
+    }
+    throw new NetError('PES_NET_ASSET', `${asset.label} 权重校验失败，请重新${asset.distribution === 'user' ? '导入' : managedRuntime ? '下载' : '安装应用'}。`);
+  }
+
+  const resolvePeriodic = method => PERIODIC_METHODS.has(method) ? resolveConfigured(method) : Promise.resolve(null);
+  return { readManifest, readModels, validateModelImport, importModel, modelLink, resolveConfigured, resolvePeriodic };
+}
+
+module.exports = { ASSETS, METHODS, PERIODIC_METHODS, createNetModelRegistry, NetError };

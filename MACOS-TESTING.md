@@ -1,3 +1,25 @@
+# Ester Studio 2.2.1-workbench.1 · macOS 实测
+
+原作者 Zixuan Zhang（Ahey1）。非官方移植由 SUNDI（369di-cmyk）维护。本轮验证环境为 Apple M6、macOS 27.2.1（26B131）。
+
+| 功能 | 样例与结果 |
+| --- | --- |
+| 应用 | Apple Silicon Mac 实际启动；应用本地签名通过校验。A/B 主题切换、重开恢复、VASP 工作区。 |
+| 工程与视口 | 通过 macOS 打开水分子 XYZ，导出可完整解码的 PNG，保存工程并重开，读回三个原子。 |
+| 计算 | RDKit 格式转换；GFN0/GFN1/GFN2/GFN-FF 优化；GFN2 水分子单点 -5.069977098212 Eh；L-BFGS 优化和频率。 |
+| 输入与 ORCA | 生成 Gaussian/ORCA 输入，用本机 ORCA 6.1.1 跑完水分子单点，解析到能量 -74.96487071308 Eh。 |
+| 指尖建模 | 使用生产工作进程和 libxtb 对水分子做同步优化，返回 3 帧有限坐标并正常结束。 |
+| CUBE | 在原生 Multiwfn 上生成 8 × 8 × 8 水分子核静电势，回读 512 个有限数值，范围 0.807396 至 9.618。两版生成的 CUBE 字节一致；桌面界面导入此文件，依次打开全部九种卡片。 |
+| 本地神经网络势 | 在 Mac CPU 上安装锁定组件，用水分子对 AIMNet2、AIMNet2-NSE、AIMNet2-RXN 和周期 PET-MAD 计算能量与笛卡尔梯度。两版结果一致。 |
+| AnySolv | 相同水分子和坐标下，AIMNet2 气相能量 -76.476574617 Eh，加入水溶剂后为 -76.488420750 Eh。此值用于回归比较。 |
+| 外部权重 | MACE-MH-1 与 MACE-POLAR-1-M 由用户按授权导入。已验证缺少权重时的提示以及字节数和 SHA-256 校验失败时拒绝导入。 |
+| Mac 更新 | 在应用菜单打开维护者的 GitHub Releases 获取 DMG。上游签名便携更新器面向 Windows。 |
+| VASP 工作区 | 52 项自动测试通过；实机验证工程双向结构传递、扩胞、切面、真空、方向约束、文件夹监控、Slurm 脚本、图表与数据导出。ASE 和独立脚本回读 CSV/XLSX 数据。 |
+
+神经网络势测试使用 CPU。VASP 求解、生产集群、NVIDIA CUDA、Intel Mac 与每个科研方法的全参数组合不在本轮实测范围。原生 Multiwfn 和 ORCA 为单独配置的测试工具。
+
+# 历史记录
+
 # Ester Studio for macOS 2.1.4-macos.1 · 功能验收
 
 原作者 **Zixuan Zhang（Ahey1）**，macOS 非官方移植维护 **SUNDI（@369di-cmyk）**。本次使用 **Apple M6，arm64，macOS 27.2.1（26B131）**。上游基线为 Ester Studio 2.1.4。以下通过项的结论适用于表中指定的样例和操作。

@@ -51,10 +51,19 @@ function installWorkbenchMenu({ Menu, MenuItem, BrowserWindow, windows, developm
       try { focusedWindow.webContents.send(SETTINGS_OPEN_CHANNEL); return true; } catch { return false; }
     },
   });
-  // Preserve the existing Edit object, submenu, callbacks and accelerators.
+  // Forward model clipboard actions to the focused, owned renderer; retain other editing commands.
   const edit = existing?.items.find(item => String(item.role ?? '').toLowerCase() === 'editmenu' || ['edit', '编辑'].includes(String(item.label ?? '').replace(/&/g, '').trim().toLowerCase()));
   const citations = new MenuItem({id:CITATIONS_OPEN_ID,label:'导出文献',enabled:false,click:targetAction(requestCitations)});
-  const template = [{ id: 'sciyue.file', label: 'File', submenu: Menu.buildFromTemplate(fileItems) }, edit ?? { label: 'Edit', role: 'editMenu' }, settings,citations];
+  const editItems = edit?.submenu?.items ?? ['undo','redo','cut','copy','paste','selectAll'].map(role=>({role}));
+  const clipboardItems = editItems.map(item => {
+    const role = String(item.role ?? '').toLowerCase();
+    if (role !== 'copy' && role !== 'paste') return item;
+    return { id:'sciyue.edit.'+role, label:item.label || (role==='copy'?'复制':'粘贴'),
+      accelerator:role==='copy'?'CmdOrCtrl+C':'CmdOrCtrl+V',
+      click:targetAction(window=>window.webContents.send('sciyue:model-edit-action',role)) };
+  });
+  const template = [{ id: 'sciyue.file', label: 'File', submenu: Menu.buildFromTemplate(fileItems) },
+    {label:edit?.label || 'Edit', submenu:Menu.buildFromTemplate(clipboardItems)}, settings,citations];
   if (process.platform === 'darwin') {
     const { app, shell, dialog } = require('electron');
     const metadata = require('../package.json');
@@ -88,7 +97,8 @@ function installWorkbenchMenu({ Menu, MenuItem, BrowserWindow, windows, developm
       { label: 'Mac 版安装说明', click: () => openLocalGuide('README-MACOS.md') },
       { label: name + '使用说明', click: () => openLocalGuide('README.md') },
       { label: '查看已测与未移植功能', click: () => openLocalGuide('MACOS-TESTING.md') },
-      { label: '本机预览对应源码说明', click: () => dialog.showMessageBox({type:'info', message:`Ester Studio · ${name}（${subtitle}）对应源码`, detail:'本机预览附带完整源码包 ' + metadata.macPort.sourceArchive + '。解压后可查看 README.md 和构建脚本。'}) },
+      { label: '本版对应源码说明', click: () => dialog.showMessageBox({type:'info', message:`Ester Studio · ${name}（${subtitle}）对应源码`, detail:'同版本 GitHub Release 附带完整源码包 ' + metadata.macPort.sourceArchive + '。解压后可查看 README.md 和构建脚本。'}) },
+      { id: 'ester.mac.releases', label: '查看此 Mac 版更新…', click: () => shell.openExternal(metadata.macPort.source + '/releases/latest') },
       { label: '向修改版维护者 SUNDI 反馈', click: () => shell.openExternal(metadata.macPort.source + '/issues') },
       { label: 'Zixuan Zhang 的上游版本', click: () => shell.openExternal(metadata.macPort.upstream) },
     ]});

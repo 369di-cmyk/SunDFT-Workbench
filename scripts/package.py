@@ -13,9 +13,9 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parents[1]
 META = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
 VERSION = META["version"]
-SOURCE = "https://github.com/Ahey1/Ester-Studio/releases/download/v2.1.4/Ester-Studio-v2.1.4-Windows-x64.zip"
-SHA = "e40d6958046a03a511891bfb7c65773a9e7d0e80b0edf21d1ab881b598c14104"
-UPROOT = "Ester-Studio-v2.1.4/"
+SOURCE = "https://github.com/Ahey1/Ester-Studio/releases/download/v2.2.1/Ester-Studio-v2.2.1-Windows-x64.zip"
+SHA = "80b3c9f745ddf000cf96a743cf34dffa414f66cdccbcc1657e01708c0924a123"
+UPROOT = "Ester-Studio-v2.2.1/"
 APP = "runtime/resources/app/"
 MANIFEST = "runtime/provenance/portable-manifest.json"
 
@@ -135,7 +135,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--upstream",
         type=Path,
-        help="Previously downloaded official v2.1.4 Windows archive.",
+        help="Previously downloaded official v2.2.1 Windows archive.",
     )
     parser.add_argument(
         "--output",

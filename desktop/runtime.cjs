@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { developmentNative } = require('./current-runtime.cjs');
+const { pythonEnvironment, resolvePesRuntime } = require('./pes-runtime.cjs');
 function chemistryRuntime({ packaged, resourcesPath, appPath, environment = process.env }) {
   if (process.platform === 'darwin') return require('./macos-runtime.cjs').chemistry(appPath);
   if (packaged) {
@@ -22,4 +23,17 @@ function chemistryRuntime({ packaged, resourcesPath, appPath, environment = proc
     return { ...selected, args: ['-I', '-B', bootstrap], cwd: path.dirname(engine), bundled: false };
   } catch (error) { throw new Error('DEV_RUNTIME_MISSING: 当前项目锁定的 Python/科学依赖未准备或身份已变化；不回退系统环境。' + error.message); }
 }
-module.exports = { chemistryRuntime };
+function surfaceRuntime(location, bundledSource) {
+  if (process.platform === 'darwin') return require('./macos-runtime.cjs').chemistry(location.appPath, 'surface_worker.py');
+  if (!location.packaged || !bundledSource) {
+    const runtime = chemistryRuntime(location);
+    return { ...runtime, args: [...runtime.args, '--surface'] };
+  }
+  const { executable, args, cwd } = resolvePesRuntime(location);
+  const entry = path.join(location.appPath, 'desktop', 'chemistry', 'portable_surface.py');
+  if (!fs.lstatSync(entry).isFile() || path.relative(entry, fs.realpathSync.native(entry)) !== '') {
+    throw new Error('BUNDLED_RUNTIME_MISSING: 便携包的格点分析入口不可用。');
+  }
+  return { executable, args: ['-I', '-B', entry, args[2]], cwd, env: pythonEnvironment(executable) };
+}
+module.exports = { chemistryRuntime, surfaceRuntime };

@@ -58,3 +58,7 @@
 | A25、A26、A27 分享、插件、恢复 | 分享输入项目及导入原文、研究数据表；项目过滤字段，POTCAR 仅存头部元数据；编辑可撤销/重做，文件导出先写临时文件再替换 | 无通用插件系统、凭据扫描服务或完整数据库崩溃迁移测试。个人输入中的自由文本仍需在公开分享前自行审阅 |
 
 规格书中的真实 VASP 小基准、用户材料复现、大规模性能、跨版本升级以及商用软件联调各有单独验收条件。本次验收未提交任何需要 VASP 许可的计算。后续维护由本项目接收反馈，并在 Ester Studio 升级时核对上游许可、源码和回归结果。[提交反馈](https://github.com/369di-cmyk/SunDFT-Workbench/issues)
+
+## 已发布的 2.1.4-workbench.5
+
+该版 GitHub Actions 已完成 macOS 与 Windows 构建和桌面复测。发布页保留安装包、对应源码和目录监控截图。[2.1.4-workbench.5 发布页](https://github.com/369di-cmyk/SunDFT-Workbench/releases/tag/v2.1.4-workbench.5) · [该版双平台验证](https://github.com/369di-cmyk/SunDFT-Workbench/actions/runs/46429115468)

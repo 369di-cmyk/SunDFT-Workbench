@@ -6,7 +6,7 @@ Ester Studio 是 **Zixuan Zhang（Ahey1）** 开发的计算化学桌面软件�
 
 ## 安装
 
-1. 打开GitHub 同版本发行附件中的 `Ester-Studio-2.2.1-workbench.1-arm64.dmg`。同版本的 `SHA256SUMS.txt` 提供安装包及完整源码包的 SHA-256。[上一公开版的发布说明](https://github.com/369di-cmyk/SunDFT-Workbench/releases/tag/v2.1.4-workbench.4)
+1. 打开GitHub 同版本发行附件中的 `Ester-Studio-2.2.1-workbench.1-arm64.dmg`。同版本的 `SHA256SUMS.txt` 提供安装包及完整源码包的 SHA-256。[上一公开版的发布说明](https://github.com/369di-cmyk/SunDFT-Workbench/releases/tag/v2.1.4-workbench.5)
 2. 打开磁盘映像，把 **Ester Studio 电化学计算工作站.app** 拖入「应用程序」，再从「应用程序」打开。应用采用本地临时签名，尚未取得 Apple Developer ID 签名和公证。若系统提示无法验证开发者，请先核对文件摘要和来源，再到「系统设置 → 隐私与安全性」确认打开。
 3. 要使用 RDKit、xTB 或势能面计算，从屏幕顶部 **Ester Studio for macOS → 安装或检查科学计算环境…** 安装一次。首次需要联网，下载的是锁定版本的 conda-forge 包。安装成功后重新打开应用。在本次测试中，环境、包缓存和安装器合计约 1.7 GiB。
 4. 用外观选择器切换 A「雾蓝工作台」和 B「琥珀石墨台」。

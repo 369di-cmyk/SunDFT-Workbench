@@ -55,7 +55,7 @@
     {
       "path": "README-MACOS.md",
       "upstreamSha256": null,
-      "portSha256": "2ef5676d5f128985ccf733034871c997be9b0f897f1578fc4c0bb8f6e7ad5006"
+      "portSha256": "4d331464da90467a20a78b10b87435981663edc3fdf2704e0dfeddd5b8ba98d3"
     },
     {
       "path": "README-UPSTREAM.md",
@@ -65,12 +65,12 @@
     {
       "path": "README.md",
       "upstreamSha256": "9930ebbdd5d2c008a27a6dce6a140ab9ec3a1837cd4ce136eb97069e4e0921f6",
-      "portSha256": "92dc4b695c42da331758e5374614ac94c146e252a54b84cfcf0c6c8937e5c062"
+      "portSha256": "26949ffab928736e621f204e99f04078d32e47ffcadcbc71028ec22712705967"
     },
     {
       "path": "TESTING.md",
       "upstreamSha256": null,
-      "portSha256": "4871d9c59310da6b2ff12a16458e3625c23307237d8baaa77c0a0adf67448eb0"
+      "portSha256": "0a5483b6fe75e220217a162a5754938f0c5d3753f76a9bcab7bdbefcc130f121"
     },
     {
       "path": "app/analysis.mjs",

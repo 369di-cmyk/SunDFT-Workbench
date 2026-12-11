@@ -26,8 +26,9 @@ const bundle=path.resolve(process.argv[2]);
   await settings.waitFor({timeout:15000});
   await settings.getByRole('button',{name:'应用计算资源',exact:true}).click();
   await settings.getByRole('button',{name:'关闭',exact:true}).last().click();
+  await page.getByRole('navigation',{name:'功能模块'}).getByRole('button',{name:'建模',exact:true}).click();
   for (const choice of ['a','b']) {
-    await page.locator('#design-picker button[data-choice="'+choice+'"]').click();
+    await page.locator('.workspace-layout-actions .design-switch button[data-choice="'+choice+'"]').click();
     assert.equal(await page.locator('html').getAttribute('data-design-case'),choice);
   }
   await page.getByRole('navigation',{name:'功能模块'}).getByRole('button',{name:'建模',exact:true}).click();

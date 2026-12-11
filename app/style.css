@@ -1252,3 +1252,8 @@ button.link {
   color: var(--brand);
   font-weight: 650;
 }
+
+.mac-file-native {position:absolute!important;inline-size:1px!important;block-size:1px!important;opacity:0!important;overflow:hidden!important}
+.mac-file-picker {display:flex;align-items:center;gap:8px;min-width:0;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}
+.mac-file-name {flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mute)}
+.mac-file-picker button {flex:none;min-height:28px}

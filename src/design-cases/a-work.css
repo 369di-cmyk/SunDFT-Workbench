@@ -279,3 +279,5 @@ button.primary { box-shadow: 0 1px 2px #1734541c; }
   .pagehead h1, .overview-title h1 { animation: finder-heading-in 140ms ease-out; }
   @keyframes finder-heading-in { from { opacity: .5; transform: translateY(3px); } }
 }
+:host-context([data-interface-paradigm=dark-studio]) .analysis-chart svg > rect:first-child {fill:var(--surface)}
+:host-context([data-interface-paradigm=dark-studio]) .analysis-chart svg text {fill:var(--ink)}

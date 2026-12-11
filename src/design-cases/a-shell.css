@@ -160,3 +160,5 @@
 @media (prefers-reduced-motion: reduce) {
   :root .workspace-module-rail button { transition: none; }
 }
+
+@media (min-width: 1000px) { :root[data-design-case] .sciyue-workspace-v18 .workspace-module-rail {width:160px;box-sizing:border-box;flex:none} :root[data-design-case] .workspace-module-rail button:not(.workspace-symbol) span {white-space:nowrap} }

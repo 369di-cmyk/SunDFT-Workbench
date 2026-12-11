@@ -57,18 +57,13 @@ def bundle(output):
         (pty/'prebuilds/darwin-arm64/spawn-helper').chmod(0o755)
         (target/'harness/skills').mkdir(parents=True)
         run('node','scripts/release/portable-harness.mjs',str(target/'harness/skills/ester-studio-skill.zip'))
-        icons=stage/'Ester.iconset'; icons.mkdir()
-        for n in (16,32,128,256,512):
-            for scale in (1,2):
-                out=icons/f'icon_{n}x{n}{"@2x" if scale==2 else ""}.png'
-                run('/usr/bin/sips','-z',str(n*scale),str(n*scale),str(root/'public/workbench-macos-icon.png'),'--out',str(out))
-        run('/usr/bin/iconutil','-c','icns',str(icons),'-o',str(res/'Ester.icns'))
+        shutil.copy2(root/'macos/Ester.icns',res/'Ester.icns')
         info = contents/'Info.plist'
         with info.open('rb') as handle: props = plistlib.load(handle)
         props.pop('ElectronAsarIntegrity',None)
         props.update(CFBundleDisplayName=pkg['productName'],CFBundleName=pkg['productName'],
                      CFBundleIdentifier='io.github.369di-cmyk.esterstudio.designpreview',CFBundleExecutable='Ester Studio',
-                     CFBundleIconFile='Ester.icns',CFBundleShortVersionString='2.2.6',CFBundleVersion='22601',
+                     CFBundleIconFile='Ester.icns',CFBundleShortVersionString='2.2.6',CFBundleVersion='22602',
                      LSApplicationCategoryType='public.app-category.education',
                      NSHumanReadableCopyright='Copyright © 2026 Zixuan Zhang. Unofficial macOS port by SUNDI (@369di-cmyk).',
                      CFBundleDocumentTypes=[])

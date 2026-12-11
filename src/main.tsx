@@ -14,6 +14,7 @@ import OpusLivingTextLayer from './web/OpusLivingTextLayer';
 
 // All native main/model windows share this entry, before their first render.
 import './web/macos-themes.css';
+import './web/macos-v2.css';
 import './web/ui-polish.css';
 bindInterfaceThemeDocument(document);
 bindInterfaceSurfaceDocument(document);

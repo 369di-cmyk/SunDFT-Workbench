@@ -1,3 +1,4 @@
+import { GripVertical } from 'lucide-react';
 import { useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import './canvas-clear-toolbar.css';
 
@@ -86,7 +87,7 @@ export default function CanvasClearToolbar({ onClearSelection, onClearFrozen, on
         const next = clampCanvasToolbarPosition(own.startX + result.dx, own.startY + result.dy, own.width, own.height, own.toolbarWidth, own.toolbarHeight);
         own.x = next.x; own.y = next.y; setFreePosition(next);
       }} onPointerUp={event => finishDrag(event)} onPointerCancel={event => finishDrag(event, true)} onLostPointerCapture={() => { if (drag.current) gesture.current.finish(drag.current.pointerId, true); drag.current = null; setFreePosition(null); }}
-      onKeyDown={event => { if (event.key === 'Escape' && drag.current) { event.preventDefault(); const pointerId = drag.current.pointerId; suppressClick.current = gesture.current.finish(pointerId, true).consumeClick; drag.current = null; setFreePosition(null); if (event.currentTarget.hasPointerCapture(pointerId)) event.currentTarget.releasePointerCapture(pointerId); return; } if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) { event.preventDefault(); event.stopPropagation(); setDock(canvasToolbarDockByKey(currentDock, event.key)); } }}><span aria-hidden="true">⠿</span></button>
+      onKeyDown={event => { if (event.key === 'Escape' && drag.current) { event.preventDefault(); const pointerId = drag.current.pointerId; suppressClick.current = gesture.current.finish(pointerId, true).consumeClick; drag.current = null; setFreePosition(null); if (event.currentTarget.hasPointerCapture(pointerId)) event.currentTarget.releasePointerCapture(pointerId); return; } if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) { event.preventDefault(); event.stopPropagation(); setDock(canvasToolbarDockByKey(currentDock, event.key)); } }}><GripVertical size={13} strokeWidth={1.75} aria-hidden="true"/></button>
     <button type="button" aria-label="清空选择" title="清空选择" disabled={selectionDisabled} onClick={onClearSelection}>清选</button>
     <button type="button" aria-label="清空冻结" title="清空冻结" disabled={disabled || frozenDisabled} onClick={onClearFrozen}>解冻</button>
     <button type="button" aria-label="清空内坐标" title="清空内坐标" disabled={disabled} onClick={onClearCoordinates}>清内坐标</button>

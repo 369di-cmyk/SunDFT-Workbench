@@ -130,3 +130,21 @@
 /* Keep primary controls legible against the lit amber surface. */
 :root[data-design-case=b][data-interface-paradigm] .sciyue-workspace-v18 .workspace-module-rail button.workspace-symbol,
 .sciyue-workspace-v18 .model-workspace .model-primary { color: var(--ui-action-primary-ink); }
+/* Warm light variation. The light/dark choice is independent from theme B. */
+:root[data-design-case=b][data-interface-paradigm=studio],
+:root[data-design-case=b][data-interface-paradigm=studio] .sciyue-workspace-v18 {
+ color-scheme:light;--ui-page-bg:#f7f4ee;--ui-sidebar-bg:#f7f4ee;--ui-workspace-rail-bg:#f7f4ee;
+ --ui-workspace-tabs-bg:#f7f4ee;--ui-workspace-tools-bg:#fffdf9;--ui-analysis-tools-bg:#fffdf9;
+ --ui-surface-bg:#fffdf9;--ui-parameter-card-bg:#fffdf9;--ui-subcard-bg:#fffdf9;
+ --ui-control-bg:#fffdf9;--ui-control-hover-bg:#f4e8d8;--ui-control-border:#e5ddd0;
+ --ui-surface-border:#e5ddd0;--ui-divider-line:#e5ddd0;--ui-field-ink:#262018;
+ --ui-control-ink:#262018;--ui-label-ink:#554a3d;--ui-note-ink:#675c4e;--ui-control-muted:#675c4e;
+ --ui-section-ink:#6a3919;--ui-control-accent:#b45309;--ui-control-focus:#b45309;
+ --ui-action-primary-bg:#b45309;--ui-action-primary-ink:#fff;--ui-workspace-nav-selected:#f4e3c9;
+ --ui-control-selected-bg:#f4e3c9;--ui-control-selected-ink:#78350f;--ui-popover-bg:#fffdf9;
+}
+:root[data-design-case=b][data-interface-paradigm=studio] .workspace-module-rail {background:#f7f4ee;color:#262018}
+:root[data-design-case=b][data-interface-paradigm=studio] .workspace-tabs-row {background:#f7f4ee;color:#262018}
+:root[data-design-case=b][data-interface-paradigm=dark-studio] {--ui-page-bg:#141210;--ui-surface-bg:#231f1b;--ui-control-bg:#1c1916;--ui-surface-border:rgba(245,214,173,.11);--ui-control-accent:#e5a14b;--ui-action-primary-bg:#e5a14b}
+
+@media (min-width: 1000px) { :root[data-design-case] .sciyue-workspace-v18 .workspace-module-rail {width:160px;box-sizing:border-box;flex:none} :root[data-design-case] .workspace-module-rail button:not(.workspace-symbol) span {white-space:nowrap} }

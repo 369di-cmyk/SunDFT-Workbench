@@ -205,6 +205,15 @@ export default function ToolbarGrid<T extends ToolbarPlacementShape = WorkbenchT
       </section>;
     })}
     <span className="workbench-sr-only" aria-live="polite">{message}</span>
-  </section></>;
+  </section>
+  {!editMode && placements.some(item=>item.actionId==='preopt') && placements.some(item=>item.actionId==='dynamics') &&
+    <div className="mac-simulation-shortcuts" aria-label="计算快捷操作">
+      {([['opt','预优化'],['md','动力学 MD']] as const).map(([kind,label])=>
+        <button key={kind} type="button" onClick={()=>{
+          const target=grid.current?.querySelector<HTMLButtonElement>(`[data-testid="opus-sim-tab-${kind}"]`);
+          target?.click(); target?.scrollIntoView({block:'nearest',inline:'nearest'});
+        }}>{label}</button>)}
+    </div>}
+  </>;
 }
 export { ToolbarGrid };

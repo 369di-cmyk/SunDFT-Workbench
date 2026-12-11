@@ -1157,9 +1157,9 @@ export default function TaskCenter(p: TaskCenterProps) {
 												{task.displayName}
 											</h3>
 											<p className="task-card-formula">
-												{task.formula ?? task.thumbnail?.formula ?? "—"}
+												{task.formula ?? task.thumbnail?.formula ?? ""}
 											</p>
-											<p className="task-card-environment">{task.environmentName || "—"}</p>
+											<p className="task-card-environment">{task.environmentName || ""}</p>
 											<p>
 												{task.engineId === "gaussian" ? "Gaussian" : task.engineId.toUpperCase()} ·{" "}
 												{taskKindLabel(task.taskKind)}

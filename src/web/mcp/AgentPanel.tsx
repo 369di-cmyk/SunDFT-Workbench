@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardCopy, Download, ExternalLink, Grip, PanelBottom, PanelRight, RefreshCw, TerminalSquare } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardCopy, Download, ExternalLink, Grip, PanelBottom, PanelRight, RefreshCw, TerminalSquare, Bot } from 'lucide-react';
 import { applicationVersion } from '../../application-version';
 import { copyPlainText } from '../clipboard-text';
 import { useWorkbenchFloat } from '../useWorkbenchFloat';
@@ -271,9 +271,10 @@ export function AgentPanel({ children, onOpenImage }: {
     </section>}
     {float.render(<section className="es-agent-dock" aria-label="终端和助手">
       {!float.floating && <header className="es-agent-header">
-        {side === 'right' && !layout.expanded ? <button type="button" className="es-dock-rail" aria-label="展开右侧终端和助手" onClick={() => update({ expanded: true })}>
-          <TerminalSquare size={16} aria-hidden="true" /><span>终端和助手</span><ChevronLeft size={15} aria-hidden="true" />
-        </button> : <>
+        {side === 'right' && !layout.expanded ? <div className="mac-agent-rail" aria-label="终端和助手快捷入口">
+          <button type="button" aria-label="打开终端" title="打开终端" onClick={() => activate('terminal')}><TerminalSquare size={18} aria-hidden="true"/></button>
+          <button type="button" aria-label="打开助手" title="打开助手" onClick={() => activate('assistant')}><Bot size={18} aria-hidden="true"/></button>
+        </div> : <>
           {grip}
           <div className="es-dock-header-actions">
             {wide && <button type="button" aria-label={dockName(opposite(side))} data-tooltip={dockName(opposite(side))} onClick={() => update({ side: opposite(side), expanded: true })}><DockIcon size={16} aria-hidden="true" /></button>}

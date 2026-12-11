@@ -1,6 +1,5 @@
-import { useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { setInterfaceTheme } from "../web/interface-theme-preferences";
-import { setInterfaceParadigm } from "../web/interface-paradigm-preferences";
 import aShell from "./a-shell.css?inline";
 import bShell from "./b-shell.css?inline";
 import aWork from "./a-work.css?inline";
@@ -32,6 +31,11 @@ export function attachWorkbenchStyle(root: ShadowRoot) {
 }
 export function DesignPicker() {
   const [selected, setSelected] = useState<Choice>(choice);
+  useEffect(() => {
+    const sync = () => setSelected(choice());
+    window.addEventListener(event, sync);
+    return () => window.removeEventListener(event, sync);
+  }, []);
   useLayoutEffect(() => {
     const style = document.createElement("style");
     style.id = "design-case-host-style";
@@ -39,20 +43,14 @@ export function DesignPicker() {
     document.head.append(style);
     localStorage.setItem(key, selected);
     document.documentElement.dataset.designCase = selected;
-    setInterfaceTheme(selected === "b" ? "amber" : "mixed");
-    setInterfaceParadigm(selected === "b" ? "dark-studio" : "studio");
+    setInterfaceTheme(selected === "b" ? "amber" : "slate");
     window.dispatchEvent(new Event(event));
     return () => { style.remove(); };
   }, [selected]);
-  return <header id="design-picker">
-    <div className="preview-title"><b>Ester Studio</b><span>外观预览</span></div>
-    <div className="case-options" role="group" aria-label="选择界面方案">
-      {(Object.keys(cases) as Choice[]).map(id =>
-        <button type="button" key={id} data-choice={id}
-          aria-pressed={selected === id} onClick={() => setSelected(id)}>
-          <i aria-hidden="true"/><span>{id.toUpperCase()} <span className="preview-name">{cases[id].name}</span></span>
-        </button>
-      )}
-    </div>
-  </header>;
+  return <div className="design-switch" role="group" aria-label="工作站主题">
+    {(Object.keys(cases) as Choice[]).map(id =>
+      <button type="button" key={id} data-choice={id} title={cases[id].name}
+        aria-label={id.toUpperCase() + " " + cases[id].name}
+        aria-pressed={selected === id} onClick={() => setSelected(id)}>{id.toUpperCase()}</button>)}
+  </div>;
 }

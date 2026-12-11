@@ -1,0 +1,63 @@
+/* macOS chrome, layered over upstream themes without changing chemistry colors. */
+:root {
+ --mac-font:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Helvetica Neue",sans-serif;
+ --mac-mono:"SF Mono",ui-monospace,Menlo,Monaco,monospace;
+ --mac-space-1:4px;--mac-space-2:8px;--mac-space-3:12px;--mac-space-4:16px;--mac-space-6:24px;
+ --mac-control-radius:6px;--mac-card-radius:10px;--mac-dialog-radius:14px;
+ --mac-font-small:11px;--mac-font-control:12px;--mac-font-body:13px;--mac-font-title:15px;
+ --ui-font-family:var(--mac-font);--opus-code-font:var(--mac-mono);--opus-mono:var(--mac-mono);
+ -webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums;
+}
+:root[data-opus-edition]:not([data-opus-edition=""]) {--ui-font-family:var(--mac-font);--opus-code-font:var(--mac-mono);--opus-mono:var(--mac-mono);--ui-control-radius:var(--mac-control-radius);--ui-surface-radius:var(--mac-card-radius);}
+:root[data-opus-edition=spatial]:not([data-interface-paradigm=dark-studio]) {
+ --ui-page-bg:#f5f5f7;--ui-sidebar-bg:#f5f5f7;--ui-workspace-rail-bg:#f5f5f7;
+ --ui-workspace-tabs-bg:#f5f5f7;--ui-surface-bg:#fff;--ui-workspace-tools-bg:#fff;
+ --ui-workspace-canvas-bg:#fafafc;--ui-surface-border:rgba(0,0,0,.08);--ui-divider-line:rgba(0,0,0,.08);
+ --ui-control-accent:#007aff;--ui-control-focus:#007aff;--opus-accent:#007aff;
+}
+:root[data-opus-edition=spatial][data-interface-paradigm=dark-studio] {
+ --ui-page-bg:#16181d;--ui-sidebar-bg:#16181d;--ui-workspace-rail-bg:#16181d;
+ --ui-workspace-tabs-bg:#16181d;--ui-surface-bg:#1f2229;--ui-workspace-tools-bg:#1f2229;
+ --ui-workspace-canvas-bg:#111317;--ui-surface-border:rgba(255,255,255,.08);--ui-divider-line:rgba(255,255,255,.08);
+ --ui-control-accent:#0a84ff;--ui-control-focus:#0a84ff;--opus-accent:#0a84ff;
+}
+:root[data-opus-edition] .canvas-clear-toolbar {
+ display:flex;align-items:center;gap:4px;padding:3px 6px;opacity:1;border:1px solid var(--ui-surface-border);
+ border-radius:8px;background:color-mix(in srgb,var(--ui-surface-bg) 80%,transparent);backdrop-filter:blur(16px);
+}
+:root[data-opus-edition] .model-workspace .canvas-clear-toolbar button,
+:root[data-opus-edition] .canvas-clear-toolbar button {position:static;display:inline-flex;align-items:center;justify-content:center;min-height:28px;min-width:0;width:auto;padding:3px 6px;}
+:root[data-opus-edition] .canvas-clear-toolbar button::before,
+:root[data-opus-edition] .canvas-clear-toolbar button::after {display:none!important;content:none!important}
+:root[data-opus-edition] .canvas-clear-toolbar .canvas-clear-toolbar-handle {display:inline-flex;width:22px;flex:0 0 22px;overflow:hidden;padding:0;}
+:root[data-opus-edition] .canvas-clear-toolbar-handle svg {display:block!important;position:static!important;}
+:root[data-opus-edition] .mac-simulation-shortcuts {position:sticky;bottom:0;z-index:12;display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px 12px;background:var(--ui-surface-bg);border-top:1px solid var(--ui-surface-border);}
+:root[data-opus-edition] .mac-simulation-shortcuts button {min-height:32px;border:1px solid var(--ui-control-border);border-radius:6px;background:var(--ui-control-bg);color:var(--ui-control-ink);font:600 12px var(--ui-font-family);cursor:pointer;}
+:root[data-opus-edition] .mac-simulation-shortcuts button:first-child {background:var(--ui-action-primary-bg);color:#fff;}
+:root[data-opus-edition] .workbench-tool-grid [data-action-id=elements] .element-preset-palette {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));height:auto;min-height:88px;overflow:visible;gap:8px;padding:8px;}
+:root[data-opus-edition] .workbench-tool-grid [data-action-id=elements] .element-preset-heading {grid-column:1/-1;flex-direction:row;justify-content:flex-start;gap:8px;min-width:0;font-size:11px;}
+:root[data-opus-edition] .workbench-tool-grid [data-action-id=elements] .element-preset-legend {font-size:11px;line-height:1.2;white-space:normal;}
+:root[data-opus-edition] .workbench-tool-grid [data-action-id=elements] :is(.element-preset-grid,.element-preset-atom){display:contents}
+:root[data-opus-edition] .workbench-tool-grid [data-action-id=elements] .element-preset-scroll {display:none}
+:root[data-opus-edition] .workbench-tool-grid [data-action-id=elements] .element-preset-card,
+:root[data-opus-edition] .workbench-tool-grid [data-action-id=elements] .element-preset-atom .element-preset-card {width:100%;height:auto;min-height:78px;min-width:0;flex:none;padding:4px;}
+:root[data-opus-edition] .workbench-tool-grid [data-action-id=elements] .element-preset-name {font-size:11px;line-height:1.2;white-space:normal;overflow:visible;text-overflow:clip;}
+:root[data-opus-edition] .workbench-tool-grid [data-action-id=elements] .element-preset-more {font-size:11px;}
+:root[data-opus-edition] .active-structure-preview>header {flex-wrap:wrap;gap:8px}
+:root[data-opus-edition] .active-structure-preview>header>span {flex:1 1 80px;white-space:normal;overflow:visible;text-overflow:clip}
+:root[data-opus-edition] .atom-selection-controls input::placeholder {color:var(--ui-control-muted);opacity:.75}
+:root[data-opus-edition] .model-shortcut-button input.model-hold-key-corner {background:transparent;border:0;box-shadow:none;font-size:11px}
+:root[data-opus-edition] .workspace-module-rail small {background:transparent;white-space:nowrap;font-size:11px}
+:root[data-opus-edition] .workspace-symbol.workspace-global-settings::after {animation:none!important}
+:root[data-opus-edition] .workspace-layout-actions .button-primary {background:var(--ui-control-bg);color:var(--ui-control-ink);border:1px solid var(--ui-control-border);box-shadow:none}
+:root[data-opus-edition] .model-compact-legend-heading button {text-align:left;font-size:12px}
+:root[data-opus-edition] .model-metadata-overlay.model-metadata-inline,
+:root[data-opus-edition] .model-compact-legend {backdrop-filter:blur(16px)}
+:root[data-opus-edition] .task-center label {white-space:nowrap;flex-shrink:0}
+:root[data-opus-edition] .task-center :is(input,select) {min-height:30px}
+:root[data-opus-edition] .mac-agent-rail {display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px 0;width:36px}
+:root[data-opus-edition] .es-dock-layout[data-dock=right][data-expanded=false] {grid-template-columns:minmax(0,1fr) 36px}
+:root[data-opus-edition] .mac-agent-rail button {display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;background:transparent;color:var(--ui-control-muted);border-radius:6px}
+:root[data-opus-edition] .model-workspace-toolbar[data-testid=model-shared-toolbar] :is(button,select) {min-height:28px;font-size:12.5px;box-shadow:none}
+:root[data-opus-edition] :is(.sy-settings-panel,.first-run-license) {border-radius:14px}
+@media (prefers-reduced-motion:reduce){:root[data-opus-edition] :is(.canvas-clear-toolbar,.mac-agent-rail button){animation:none!important;transition:none!important}}

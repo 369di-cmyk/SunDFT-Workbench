@@ -13,6 +13,25 @@ export function extraPanel(p, save) {
   return {
     body,
     bind($, act) {
+      for (const id of ["other-project", "restart-pos", "restart-wave", "restart-charge"]) {
+        const input = $("#" + id);
+        if (!input || input.dataset.enhanced) continue;
+        input.dataset.enhanced = "true";
+        input.classList.add("mac-file-native");
+        const field = document.createElement("span");
+        field.className = "mac-file-picker";
+        const name = document.createElement("span");
+        name.className = "mac-file-name";
+        name.textContent = "尚未选择文件";
+        const choose = document.createElement("button");
+        choose.type = "button"; choose.textContent = "选择文件";
+        choose.addEventListener("click", event => { event.preventDefault(); event.stopPropagation(); input.click(); });
+        const clear = document.createElement("button");
+        clear.type = "button"; clear.textContent = "清除"; clear.disabled = true;
+        clear.addEventListener("click", event => { event.preventDefault(); event.stopPropagation(); input.value = ""; input.dispatchEvent(new Event("change", {bubbles:true})); });
+        input.addEventListener("change", () => {name.textContent = input.files?.[0]?.name ?? "尚未选择文件"; clear.disabled = !input.files?.length;});
+        field.append(name, choose, clear); input.insertAdjacentElement("afterend", field);
+      }
       const scan = () => {
         const r = batch(
           p,

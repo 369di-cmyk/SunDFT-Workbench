@@ -94,7 +94,7 @@ export function useAtomSelectionTools(props: AtomSelectionToolsProps): AtomSelec
 /** Single numbering row, placed below the right-hand selection group. */
 export default function AtomSelectionControls({ controls }: { controls: AtomSelectionControlState }) {
   return <div className="atom-selection-controls" data-testid="atom-selection-controls" data-no-reorder onKeyDown={event => event.stopPropagation()} onKeyUp={event => event.stopPropagation()}>
-    <label>被选择的原子<input aria-label="被选择的原子" data-testid="builder-selection-input" value={controls.text} placeholder="1-5,8" disabled={controls.disabled} aria-invalid={controls.invalid}
+    <label>被选择的原子<input aria-label="被选择的原子" data-testid="builder-selection-input" value={controls.text} placeholder="例：1-5, 8" disabled={controls.disabled} aria-invalid={controls.invalid}
       onChange={event => controls.changeText(event.target.value)} onCompositionStart={controls.compositionStart} onCompositionEnd={event => controls.compositionEnd(event.currentTarget.value)} /></label>
     {controls.message && <span className="atom-selection-message" role="status">{controls.message}</span>}
   </div>;

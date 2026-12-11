@@ -1,3 +1,4 @@
+import { DesignPicker } from "../../design-cases/design-cases";
 import {useEffect,useLayoutEffect,useRef,useState,type KeyboardEvent,type PointerEvent,type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {Cpu,Eye,LineChart,Palette,RefreshCw,Tag,Wrench,X} from 'lucide-react';
@@ -190,7 +191,7 @@ export default function SettingsPanel(p:SettingsPanelProps){
           category={linked?.category} editing={!!linked} slot={<div ref={slot}>{p.plotEditor?.content}</div>}/>:<div hidden ref={slot}>{p.plotEditor?.content}</div>)}
         {mounted&&id==='interface'&&<div className="settings-interface-stack">
           <section className="sy-settings-card settings-interface settings-interface-card" aria-label="外观与配色">
-            <div className="settings-interface-paradigm"><h3>昼夜外观</h3><InterfaceParadigmControl value={paradigm} onChange={setParadigm} backdrop={viewportBackdrop} onBackdropChange={setViewportBackdrop}/></div>
+            <div className="settings-interface-theme"><h3>工作站主题</h3><DesignPicker/></div><div className="settings-interface-paradigm"><h3>昼夜外观</h3><InterfaceParadigmControl value={paradigm} onChange={setParadigm} backdrop={viewportBackdrop} onBackdropChange={setViewportBackdrop}/></div>
             <div className="settings-interface-theme"><h3>界面配色</h3><InterfaceThemeControl value={theme} onChange={setTheme}/></div>
           </section>
           <InterfaceMotionControl/>

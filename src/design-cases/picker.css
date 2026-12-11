@@ -1,28 +1,4 @@
-#design-picker {
-  --picker-bg: var(--preview-slate-2);
-  --picker-fg: var(--preview-slate-12);
-  --picker-line: var(--preview-slate-5);
-  --picker-active: white;
-  display:flex; align-items:center; justify-content:space-between;
-  gap:12px; box-sizing:border-box; height:42px; padding:0 20px;
-  background:var(--picker-bg); color:var(--picker-fg); border-bottom:1px solid var(--picker-line);
-  font: 12px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
-}
-#design-picker .preview-title {display:flex; gap:12px; align-items:center; white-space:nowrap;}
-#design-picker .preview-title b {font-size:13px; letter-spacing:.01em;}
-#design-picker .preview-title > span {padding-inline-start:12px;border-inline-start:1px solid var(--picker-line);}
-#design-picker .case-options {display:flex;align-items:center;gap:3px;}
-#design-picker .case-options button {display:flex;align-items:center;gap:7px;border-radius:6px;border:1px solid transparent;background:transparent;color:inherit;min-height:29px;padding:3px 10px;cursor:pointer;font:inherit;white-space:nowrap;}
-#design-picker .case-options button[aria-pressed=true] {background:var(--picker-active);border-color:var(--picker-line);font-weight:650;}
-#design-picker button:focus-visible {outline:2px solid var(--preview-blue-9);outline-offset:1px;}
-#design-picker button i {border-radius:50%;width:8px;height:8px;background:var(--preview-blue-9);}
-#design-picker button[data-choice=b] i {background:#e9ad5d;}
-html[data-design-case=b] #design-picker {--picker-bg:#151514;--picker-line:#423c33;--picker-fg:#eae3da;--picker-active:#352c20;}
-#design-picker + .sciyue-workspace-v18 {height:calc(100dvh - 42px) !important; min-height:0;}
-@media(max-width:650px) {#design-picker{padding-inline:8px;gap:5px;}#design-picker .case-options button{padding-inline:5px;}#design-picker .preview-title > span{display:none;}}
-@media(max-width:420px) {#design-picker .preview-title{display:none;} #design-picker{justify-content:center;}}
-@media(prefers-reduced-motion:no-preference){#design-picker .case-options button{transition:background-color 120ms ease,border-color 120ms ease;}}
-
-
-html[data-design-case=b] #design-picker button:focus-visible {outline-color:#f4bb70;}
-html[data-design-case=b] #design-picker button[aria-pressed=true] {border-color:var(--preview-amber-dark-8);}
+.design-switch{display:inline-flex;align-items:center;gap:2px;padding:2px;border:1px solid var(--ui-control-border);border-radius:8px;background:var(--ui-control-bg)}
+.design-switch button{min-width:30px;height:26px;border:0;border-radius:6px;background:transparent;color:var(--ui-control-ink);cursor:pointer}
+.design-switch button[aria-pressed=true]{background:var(--ui-control-selected-bg);color:var(--ui-control-selected-ink);font-weight:650}
+.design-switch button:focus-visible{outline:2px solid var(--ui-control-focus)}

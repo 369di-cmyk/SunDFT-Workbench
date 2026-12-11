@@ -273,7 +273,7 @@ export function analysisPanel({
               '<span><i style="background:' +
               s.color +
               '"></i>' +
-              s.key +
+              esc(({free: "自由能 F", e0: "零展宽外推能 E0", energy: "能量", force: "力", total: "总计"})[s.key] ?? s.key) +
               "</span>",
           )
           .join("") +

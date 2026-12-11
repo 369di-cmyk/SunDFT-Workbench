@@ -18,6 +18,8 @@ ES MCP 将本机 Agent 接入正在运行的 Ester Studio 窗口。Agent 可读�
 
 ### 通用 stdio 客户端
 
+2.2.2 新安装可复制 MCP 面板生成的命令：使用安装根下的 `mcp/es-mcp-bridge.exe` 和空参数。版本槽切换后继续使用此入口。原 2.2.1 便携版的配置如下。
+
 标准便携包以 `runtime/Ester-Studio-host.exe` 的绝对路径为 `command`，以同包 `runtime/resources/app/desktop/mcp/stdio.cjs` 的绝对路径为 `args` 第一项。为适配器进程保留 `ELECTRON_RUN_AS_NODE=1`。适配器通过当前 Windows 用户的 `LOCALAPPDATA/Ester Studio/MCP/v1` 发现实例，经本机命名管道连接。显式配置 `ES_MCP_DISCOVERY_DIR` 时，以客户端传给适配器的目录为准。内嵌终端使用 `ES_MCP_INSTANCE_ID` 和 `ES_MCP_WINDOW_ID` 提供默认窗口。
 
 当这套便携包尚未运行时，未指定窗口的 `es_connect({})` 可启动同包的 `Ester-Studio.exe`，并等待工作台就绪。工作台启动时保持系统焦点，连接仍沿实际授权流程。将 `--list` 加到适配器参数末尾可只列出同包已运行的窗口。配置稳定的 `--client` 名称，或保持 MCP `initialize` 中的客户端名称稳定，便于 ES 识别已记住的客户端。
@@ -101,7 +103,10 @@ ES MCP 将本机 Agent 接入正在运行的 Ester Studio 窗口。Agent 可读�
 
 ### 专用建模和输入操作
 
-- `model_geometry` 接受按顺序排列的 2、3 或 4 个原子 ID 及目标值，分别编辑键长、键角和二面角。距离用 Å，角度用度。例如在 `sides` 中传 `{first:"fixed",last:"branch"}` 可固定第一侧、移动末端分支。`model_bond_perception` 在可编辑模型上使用原生经验成键或 GFN2 成键，可选重建或补充已有键。
+对非空可编辑模型，`model_read` 返回当前工作模型的总电荷和自旋多重度。来源缺失的数值会在建模时补为初值，自动补填或因原子清单变化而重整的电子态仍待确认。准备计算时核对当前模型和确切帧的电子态；同一组数值出现在已显示的输入框中，并不代表用户已确认。
+
+- `model_geometry` 接受按顺序排列的 2、3 或 4 个原子 ID 及目标值，分别编辑键长、键角和二面角。距离用 Å，角度用度。例如在 `sides` 中传 `{first:"fixed",last:"branch"}` 可固定第一侧、移动末端分支。
+- `model_bond_perception` 在可编辑模型上按 `mode:"rebuild"` 重建或按 `mode:"supplement"` 补充连接，携带 `model_read` 的当前模型修订。有限分子可选 `method:"empirical"` 或 `method:"gfn2"`。对一维、二维或三维周期模型用 `method:"empirical"`，按坐标距离和实际周期轴的邻居生成连接，跨胞连接保留晶格像 `image`。仅由距离支持的连接可以是键级未知（`orderKnown:false`）。周期轴未确认时，候选轴上的生成结果属于预览。
 - `model_stereochemistry` 读取原生碳立体中心 CIP 标注。指定 `modelRef` 读取工作结构，或传 `source:"frame"` 和 `model_read` 返回的 `frameKey` 读取当前已准备的结果帧。可根据 `assignments` 与 `status` 核对赋值。需要编辑时，`model_edit` 的 `invert-stereocenter` 反转指定立体中心。`model_crystal_inspect` 可查看对称性和可用的切面终止层，`model_transform` 可据此生成超胞、切面或有限团簇。
 - `model_read` 默认读取工作模型，活动结果页已有提交的科学帧时读取该帧。回执的 `source` 标明实际来源。需要当前科学帧时用 `source:"frame"` 取得同一帧的结构和 `frameKey`。用 `source:"working"` 可明确读取工作模型。工作模型回执没有科学帧键。
 - `model_fragment` 可捕获整个模型或按实际原子 ID 取得片段，也可提取成新模型。在结果页捕获或提取时传同一模型读回的 `frameKey`。可选的 `expectedRevision` 如有提供，须匹配该模型的当前修订。已经明确选出科学 `frameRef` 时，可以用 `frame_extract` 直接提取整帧。把捕获回执的 `fragmentRef` 或完整 `fragment` 交给 `model_edit` 的 `place-copied-fragment` 命令，可放置或连接。用 `model_library` 的 `kind:"personal"` 读取个人库版本，用 `model_personal_library` 的 `expectedVersion` 提交写入。
@@ -307,7 +312,7 @@ const sampling = await call("es_conformer_run", {
 
 - `hessian.space.kind:"cartesian-active"` 的 `activeDofs` 是原始原子顺序中从 0 开始的 XYZ 分量索引。活动 Hessian 仍用全体系梯度。数值中心差分对 K 个参与计算的分量通常取 2K 次梯度，无冻结时完整 3N 个分量对应 6N 次。`es_pes_mode_read` 返回所选模态在完整 3N 个笛卡尔分量上的位移方向，每个原子一组三维分量。
 - 本次曲率的位移次数读 `hessian.derivativeEvaluations`。发生复用、原生回退或不同初猜路径时，以实际 `derivativeMethod`、`displacementExecution`、`displacementSeedPolicy` 与已报告的 `displacementSeedFallback` 为准。可用的 `displacementCenterEvaluations` 是独立的平衡几何预热次数。若仅在 `actual` 有中心、位移或配对计数，则它们与 `actual.hessianParallelism` 一样属于整次运行。采用同一平衡态副本时，正负位移各用独立副本。
-- GFN2 普通优化末帧的 WBO 来源见 `actual.finalBondOrders`。原稀疏键级格式沿用 `sourceField:"wbo"`。由常驻结果内存读取时，回执另给 `providerSourceField:"libxtb:xtb_getBondOrders"`。静默 SCC 以真实原生状态及有限的能量和梯度为依据。仅原生报告迭代数时，`actual.lastEvaluation.sccIterations` 才有数值。
+- 普通优化启用 `rebuildBonds` 时，周期模型按结束帧坐标、工作晶胞和实际周期轴更新几何连接。读取已有科学结果时，仍按原帧和实际来源核对键级。例如有限分子 GFN2 普通优化末帧回执中的 `actual.finalBondOrders` 可提供 WBO，原稀疏键级格式沿用 `sourceField:"wbo"`。由常驻结果内存读取时，回执另给 `providerSourceField:"libxtb:xtb_getBondOrders"`。静默 SCC 以真实原生状态及有限的能量和梯度为依据。仅原生报告迭代数时，`actual.lastEvaluation.sccIterations` 才有数值。
 
 CI-NEB 可用 `es_pes_parameters({algorithm:"ci-neb"})` 查看原生参数和默认值。`es_ci_neb_batch` 每个成员用 `parameters.beads` 指定包括两端在内的总珠数，`nebIterations` 和 `recordInterval` 分别控制步数与记录。成员输入错误附原索引和原因，其余成员按实际条件独立执行。`acceptedRuns` 计已正式接收的运行，`observedNativeStarts` 仅计当时已有真实启动证据的运行。
 

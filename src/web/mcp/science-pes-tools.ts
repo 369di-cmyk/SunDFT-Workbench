@@ -90,8 +90,13 @@ const axisSchema = objectSchema({ ...expressionFields,name:{type:'string'},lower
   ['coordinates','upper','points']);
 
 function sourceGeometry(source: AdvancedFrameSource): PesGeometry {
+  const confirmed=Boolean(
+    (source as {electronicStateConfirmed?:boolean}).electronicStateConfirmed===true
+    ||(source as {sourceElectronicState?:{confirmed?:boolean}}).sourceElectronicState?.confirmed===true,
+  );
   return { documentId:source.ref.documentId, revision:source.ref.revision, label:source.label,
-    structure:source.sourceElectronicState?{...source.structure,...source.sourceElectronicState}:source.structure, originFrame:source.ref };
+    structure:source.sourceElectronicState?{...source.structure,...source.sourceElectronicState}:source.structure,
+    originFrame:source.ref, ...(confirmed?{electronicStateConfirmed:true}:{}) } as PesGeometry;
 }
 
 function groupRecord(controller: PesController, value: unknown): PesGroup {
@@ -398,7 +403,15 @@ function newGroup(controller:PesController,source:AdvancedFrameSource) {
   const geometry=sourceGeometry(source);
   if(geometry.structure.dimension===2||geometry.structure.periodicSource?.completeness==='partial')
     throw toolError('INVALID_ARGUMENT','势能面计算需要真实三维结构和完整周期晶胞。');
-  return controller.createGroup(geometry,undefined,{constraints:source.constraints});
+  const confirmed=Boolean(
+    (source as {electronicStateConfirmed?:boolean}).electronicStateConfirmed===true
+    ||(source as {sourceElectronicState?:{confirmed?:boolean}}).sourceElectronicState?.confirmed===true,
+  );
+  return controller.createGroup(
+    confirmed?({...geometry,electronicStateConfirmed:true} as typeof geometry):geometry,
+    undefined,
+    {constraints:source.constraints,electronicConfirmed:confirmed},
+  );
 }
 
 async function configurePath(ctx:SciencePesContext,controller:PesController,args:Record<string,unknown>,algorithm:string,call?:McCall,batchLevel?:PesMethodDraft){

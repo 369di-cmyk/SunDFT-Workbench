@@ -310,7 +310,30 @@ const evidence: Record<string, { group: string; chemistry: string; tasks: string
 
 type Method = { assetId: string; scope: string; label: string; head?: string; openShellAssetId?: string; retired?: boolean };
 const methods: Readonly<Record<string, Method>> = catalog.methods;
-export const netModelAssets: Readonly<Record<string, { label: string; bytes: number; distribution: string; license: string; source?: string; licenseUrl?: string }>> = catalog.assets;
+type CatalogWeight = {
+  label: string; bytes: number; distribution: string; license: string; source?: string; licenseUrl?: string;
+  weightVariants?: readonly { source: string; downloadUrl: string }[];
+};
+export const netModelAssets: Readonly<Record<string, CatalogWeight>> = catalog.assets;
+
+const mh1Variant = netModelAssets['mace-mh-1'].weightVariants?.find(
+  variant => new URL(variant.downloadUrl).origin === 'https://huggingface.co',
+);
+export const netModelMirrorSources: Readonly<Record<string, { label: string; shortHost: string; pageUrl: string; directUrl: string }>> = mh1Variant ? {
+  'mace-mh-1': {
+    label: '国内镜像 (hf-mirror)',
+    shortHost: 'hf-mirror.com/mace-foundations/mace-mh-1',
+    pageUrl: 'https://hf-mirror.com' + new URL(mh1Variant.source).pathname,
+    directUrl: 'https://hf-mirror.com' + new URL(mh1Variant.downloadUrl).pathname,
+  },
+} : {};
+
+export const netOverseasDirectAssets: ReadonlySet<string> = new Set([
+  'orb-v3-omat',
+  'aimnet2',
+  'aimnet2-nse',
+  'aimnet2-rxn',
+]);
 
 export function formatShortSourceUrl(url?: string): string {
   if (!url) return '';

@@ -1,4 +1,5 @@
 import { isPesNetMethod } from '../pes/contracts';
+import { clearBondEvidence } from '../../core/bond-semantics';
 import { dispersionForNewNetRun, matchesNetDispersionDevice, observedNetDispersion, observedNetModel, sameNetDispersion } from '../pes/dispersion';
 import { appliedNetSolvation, matchesNetSolvationEvidence, netMethodSupportsSolvation } from '../pes/net-solvation';
 import type { Structure, Vector3 } from '../../core/types';
@@ -232,11 +233,12 @@ export function fingertipFrameStructure(run: FingertipRun, frame: FingertipFrame
     const [x, y, z] = frame.coordinates[i];
     return { ...atom, x, y, z };
   });
-  // The snapshot retains the original graph as evidence. An evolving frame cannot inherit
-  // the original calculation's bond orders, preparation energies or serialized coordinates.
+  // The source retains the original calculation. A moving frame keeps its graph
+  // and drawing order, with the source calculation evidence removed.
   const { molfile, preparation, bondPerceptionIssues, ...base } = source;
   const result: Structure = { ...base, atoms, charge: request.charge, multiplicity: request.multiplicity,
-    bonds: source.bonds?.map(({ mbo, ...bond }) => bond) };
+    bonds: source.bonds?.map(bond => ({ ...bond })) };
+  clearBondEvidence(result);
   if (retain) frameGeometries.set(frame, { request, structure: result });
   return result;
 }

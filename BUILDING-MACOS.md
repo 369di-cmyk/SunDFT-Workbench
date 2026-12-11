@@ -1,8 +1,8 @@
 # 构建和复测 Apple Silicon 版
 
-上游作者 Zixuan Zhang。SUNDI 维护非官方整合版 2.2.1-workbench.1。以下命令从源码根目录运行。需要 Apple Silicon Mac、Xcode Command Line Tools、带 npm 的 Node.js（本次 24.22.3）、Python 3 和网络。
+上游作者 Zixuan Zhang。SUNDI 维护非官方整合版 2.2.6-workbench.1。以下命令从源码根目录运行。需要 Apple Silicon Mac、Xcode Command Line Tools、带 npm 的 Node.js（本次 24.22.3）、Python 3 和网络。
 
-发行的完整源码 ZIP 已包含 `third-party/`。Git 仓库将上游的大型第三方材料保存于完整源码附件中。Git 克隆后可以运行以下命令恢复。它会校验官方压缩包的 SHA-256，再逐个提取对应文件。已下载官方源码压缩包时可以使用 `--archive /path/to/official-source.zip`。
+发行的完整源码 ZIP 已包含 `third-party/`。Git 仓库将上游的大型第三方材料保存于完整源码附件中。Git 克隆后可以运行以下命令恢复。它会校验官方压缩包的 SHA-256，再逐个提取对应文件。2.2.6 的轻量源码包依照原作者说明，配合 2.2.3 完整包中的第三方对应源码使用。离线恢复时在下方命令后加 `--archive /path/to/Ester-Studio-v2.2.6-app-source.zip --corresponding-archive /path/to/Ester-Studio-v2.2.3-source-code.zip`。目录已存在时只校验本地文件，发现差异会停止。详见 [原作者说明](THIRD-PARTY-SOURCES.md)。
 
 ```sh
 python3 macos/restore-third-party.py
@@ -20,7 +20,7 @@ python3 macos/package.py "release/Ester Studio 电化学计算工作站.app"
 指定一个全新的输出路径。打包器使用官方 Electron darwin-arm64、编译项目写锁辅助程序、嵌入原版协议、第三方声明和应用资源，然后用 macOS codesign 进行本地临时签名和完整性验证。构建 DMG 时请先运行同目录的打包脚本。
 
 ```sh
-python3 macos/make-dmg.py "release/Ester Studio 电化学计算工作站.app" "release/Ester-Studio-2.2.1-workbench.1-arm64.dmg"
+python3 macos/make-dmg.py "release/Ester Studio 电化学计算工作站.app" "release/Ester-Studio-2.2.6-workbench.1-arm64.dmg"
 ```
 
 ## 重做功能验收
@@ -28,6 +28,9 @@ python3 macos/make-dmg.py "release/Ester Studio 电化学计算工作站.app" "r
 界面测试使用临时的用户配置目录和水分子 XYZ，运行打包好的应用并实际写入、读回工程和 PNG。测试结束后清理该临时目录。
 
 ```sh
+node macos/test-owner-retry.cjs
+node macos/test-226.mjs
+node macos/test-weight-transfer.cjs "release/Ester Studio 电化学计算工作站.app/Contents/Resources/app"
 node macos/test-ui.cjs "release/Ester Studio 电化学计算工作站.app"
 node macos/test-inputs.cjs
 ```
@@ -39,6 +42,7 @@ bash macos/install-science.command
 APP_RES="release/Ester Studio 电化学计算工作站.app/Contents/Resources/app"
 node macos/test-science.cjs "$APP_RES"
 SCIENCE_PY=$(node -e 'process.stdout.write(require("./desktop/macos-runtime.cjs").chemistry(process.cwd()).executable)')
+SCI_PY="$SCIENCE_PY" node macos/test-226.mjs
 node -e 'const r=require("./desktop/macos-runtime.cjs");process.stdout.write(JSON.stringify({...r.xtb(),...r.resident()}))' | "$SCIENCE_PY" -B macos/test-pes.py .
 ```
 

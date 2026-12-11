@@ -1,6 +1,12 @@
 """Owned, one-thread electronic lanes for a path or independent Hessian probes."""
 from __future__ import annotations
 
+import sys
+
+# CPython 3.12 platform queries can wait indefinitely on Windows WMI.
+if sys.platform == 'win32':
+    sys.modules.setdefault('_wmi', None)
+
 from concurrent.futures import Future, TimeoutError
 from contextlib import contextmanager
 import math
@@ -9,7 +15,6 @@ from pathlib import Path
 from queue import Empty, Queue
 import signal
 import subprocess
-import sys
 import threading
 from time import monotonic
 
@@ -223,7 +228,7 @@ def _child_command():
     bootstrap = executable.parent.parent / 'bootstrap.py'
     if not bootstrap.is_file():
         raise PesError('PES path lanes require the bundled worker bootstrap', 'PES_PATH_LANE')
-    return [str(executable), '-I', '-B', str(bootstrap), '--pes-path-lane']
+    return [str(executable), '-I', '-B', '-X', 'utf8', str(bootstrap), '--pes-path-lane']
 
 
 class _PathLane:

@@ -171,31 +171,37 @@ export default function SimulationCurveMonitor({
     ]);
   }, [mode, xtbFrame]);
 
-  // Capture REAL modern PES / NET / GFN2-xTB live optimization frames (lossless batched array)
-  useEffect(() => {
-    if (mode !== 'opt' || !pesLiveRun?.frames.length) return;
+  // Derive live PES / NET / GFN2-xTB optimization curve directly during render (zero extra useEffect commit hop per frame!)
+  const livePesHistory = useMemo(() => {
+    if (mode !== 'opt' || !pesLiveRun?.frames.length) return null;
     const frames = pesLiveRun.frames;
     const firstValid = frames.find((f) => typeof f.energyHartree === 'number' && Number.isFinite(f.energyHartree));
     const base = typeof firstValid?.energyHartree === 'number' ? firstValid.energyHartree : undefined;
-    if (pesRef.current.runId !== pesLiveRun.runId) {
-      pesRef.current = { runId: pesLiveRun.runId, baseEnergy: base, lastStep: frames[frames.length - 1].step };
-      setCollapsedManually(false);
-    } else {
-      pesRef.current.lastStep = frames[frames.length - 1].step;
-      if (pesRef.current.baseEnergy === undefined && base !== undefined) pesRef.current.baseEnergy = base;
-    }
-    const refBase = pesRef.current.baseEnergy ?? base;
-    setOptHistory(
-      frames.slice(-120).map((f) => {
-        const valid = typeof f.energyHartree === 'number' && Number.isFinite(f.energyHartree);
-        return {
-          step: f.step,
-          energyHartree: valid ? f.energyHartree! : null,
-          deltaKcal: valid && refBase !== undefined ? (f.energyHartree! - refBase) * HARTREE_TO_KCAL : null,
-        };
-      }),
-    );
+    return frames.slice(-120).map((f) => {
+      const valid = typeof f.energyHartree === 'number' && Number.isFinite(f.energyHartree);
+      return {
+        step: f.step,
+        energyHartree: valid ? f.energyHartree! : null,
+        deltaKcal: valid && base !== undefined ? (f.energyHartree! - base) * HARTREE_TO_KCAL : null,
+      };
+    });
   }, [mode, pesLiveRun]);
+
+  useEffect(() => {
+    if (mode !== 'opt' || !pesLiveRun?.frames.length) return;
+    if (pesRef.current.runId !== pesLiveRun.runId) {
+      const firstValid = pesLiveRun.frames.find((f) => typeof f.energyHartree === 'number' && Number.isFinite(f.energyHartree));
+      pesRef.current = {
+        runId: pesLiveRun.runId,
+        baseEnergy: typeof firstValid?.energyHartree === 'number' ? firstValid.energyHartree : undefined,
+        lastStep: pesLiveRun.frames[pesLiveRun.frames.length - 1].step,
+      };
+      setCollapsedManually((prev) => (prev ? false : prev));
+    }
+    if (!running && livePesHistory) {
+      setOptHistory(livePesHistory);
+    }
+  }, [mode, pesLiveRun?.runId, running, livePesHistory]);
 
   // Legacy single-frame live feed fallback
   useEffect(() => {
@@ -322,7 +328,8 @@ export default function SimulationCurveMonitor({
   }, [demoActive, running, mode]);
 
   const isDemo = demoActive && !running;
-  const hasRealPoints = mode === 'opt' ? optHistory.length > 0 : mdHistory.length > 0;
+  const effectiveOptHistory = livePesHistory && (running || livePesHistory.length >= optHistory.length) ? livePesHistory : optHistory;
+  const hasRealPoints = mode === 'opt' ? effectiveOptHistory.length > 0 : mdHistory.length > 0;
   const isExpanded = running || isDemo || (hasRealPoints && !collapsedManually);
 
   // Ensure expanded curve automatically scrolls into view so it is never cut off at the bottom
@@ -379,17 +386,17 @@ export default function SimulationCurveMonitor({
         };
       }
 
-      const validDeltas = optHistory.map((p) => p.deltaKcal).filter((v): v is number => v !== null);
-      const last = optHistory[optHistory.length - 1];
-      const latestValid = [...optHistory].reverse().find((p) => p.energyHartree !== null);
+      const validDeltas = effectiveOptHistory.map((p) => p.deltaKcal).filter((v): v is number => v !== null);
+      const last = effectiveOptHistory[effectiveOptHistory.length - 1];
+      const latestValid = [...effectiveOptHistory].reverse().find((p) => p.energyHartree !== null);
       if (validDeltas.length > 0 && last) {
         const minD = Math.min(...validDeltas);
         const maxD = Math.max(...validDeltas, minD + 0.05);
         const span = maxD - minD;
-        const xDenom = Math.max(1, optHistory.length - 1);
-        const pts: ([number, number] | null)[] = optHistory.map((p, idx) => {
+        const xDenom = Math.max(1, effectiveOptHistory.length - 1);
+        const pts: ([number, number] | null)[] = effectiveOptHistory.map((p, idx) => {
           if (p.deltaKcal === null) return null;
-          const frac = optHistory.length === 1 ? 0.06 : idx / xDenom;
+          const frac = effectiveOptHistory.length === 1 ? 0.06 : idx / xDenom;
           return [X0 + frac * W, Y_TOP + ((maxD - p.deltaKcal) / span) * H];
         });
         return {
@@ -409,9 +416,9 @@ export default function SimulationCurveMonitor({
               : '—',
           indeterminate: running,
           settledWidth: '0%',
-          caption: statusText || (running ? '实时追踪真实优化帧…' : `已记录 ${optHistory.length} 步真实能量`),
+          caption: statusText || (running ? '实时追踪真实优化帧…' : `已记录 ${effectiveOptHistory.length} 步真实能量`),
           scrubText: (idx: number) => {
-            const p = optHistory[idx];
+            const p = effectiveOptHistory[idx];
             if (!p || p.energyHartree === null || p.deltaKcal === null) return '';
             return `Step ${p.step} · ΔE ${p.deltaKcal.toFixed(2)} kcal/mol · ${p.energyHartree.toFixed(5)} Eh`;
           },
@@ -558,7 +565,7 @@ export default function SimulationCurveMonitor({
       caption: running ? '正在等待首个有效能量帧…' : '本帧未返回能量观测值',
       scrubText: () => '',
     };
-  }, [mode, isDemo, demoStep, optHistory, mdHistory, maxSteps, targetTempK, running, statusText]);
+  }, [mode, isDemo, demoStep, effectiveOptHistory, mdHistory, maxSteps, targetTempK, running, statusText]);
 
   const { lineD, areaD, tempD, validPts, lastValid } = useMemo(() => {
     const primary = buildSegmentedPaths(chart.pts, 84);
@@ -686,6 +693,7 @@ export default function SimulationCurveMonitor({
           </div>
 
           <div className="opus-curve-plot-wrap">
+            {/* @es-bloodline-allow raw-data-svg: 建模右侧栏 92px 紧凑实时收敛微曲线（侧栏迷你监控器，非可编辑主 ScientificPlot 图窗） */}
             <svg
               className="opus-curve-svg"
               viewBox="0 0 338 92"
@@ -722,7 +730,7 @@ export default function SimulationCurveMonitor({
                     cx={hoveredEntry.pt[0]}
                     cy={hoveredEntry.pt[1]}
                     r="4"
-                    fill="#ffffff"
+                    fill="var(--ui-surface-bg, #ffffff)"
                     stroke="var(--opus-accent, #1a8372)"
                     strokeWidth="2"
                   />

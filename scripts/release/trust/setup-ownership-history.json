@@ -1,0 +1,78 @@
+{
+  "schema": "es-setup-ownership-history/v1",
+  "installations": [
+    {
+      "channel": "beta",
+      "version": "2.2.2",
+      "revision": "r7",
+      "envelopeSha256": "b95fe9fb5180183779e9c0e663da5c5694d328d338464d0822bccff00cf043c7",
+      "launcherSha256": "814f55538b3a82654983deeeb4492a8364c6ffe828a6b9fa89900c2ae65eaa1d",
+      "bridgeSha256": "0dd81080b3a363406bd78bcdf15494aecffa609dbc64e6cdef1eb146cfd7e708",
+      "licenseSha256": "81e7b5b296ca22f08a3ead144ef434f599c88147767c5ba5ed0504a2de6d2599",
+      "evidence": "v222-wave-a-final-20261204/setup/legacy-r7-before-overlay.json"
+    },
+    {
+      "channel": "beta",
+      "version": "2.2.2",
+      "revision": "r9",
+      "envelopeSha256": "277f63f0faebbfa83deaadb257f46c7957c5892fff7ec8197136dcef67100aaf",
+      "launcherSha256": "052921e79ba105407855b251951f6a298cc90d7e47ac76396db50e3cf9e797d3",
+      "bridgeSha256": "70d732b0c2e1803ecf3fadb7cbe53743323a0432ed0e23af18fd23e0cdbcb80b",
+      "licenseSha256": "81e7b5b296ca22f08a3ead144ef434f599c88147767c5ba5ed0504a2de6d2599",
+      "evidence": "v222-wave-a-final-20261204/setup/setup-delivery-r9.json"
+    },
+    {
+      "channel": "beta",
+      "version": "2.2.2-dev1",
+      "revision": "",
+      "envelopeSha256": "3e1b49be8e2526183ec7aebf25cb42c4d7ae2bc2547c9fe5213bd57991e4b89f",
+      "launcherSha256": "74e50f7736877ba4361af9f6e967475fc0bb1093d15a2d7f5fe94fee114b99b8",
+      "bridgeSha256": "f1766436476d3667af0759fbf033cfb7c82d1e8a5c75b2e4cd52c5b4d16a1f2f",
+      "licenseSha256": "33956bf480ad12162f7ed08c585ca6f09e382bfa0ffa0c79f8d1e5b3add97b1f",
+      "evidence": "v222-dev1-20261204/setup/setup-delivery-dev1.json"
+    },
+    {
+      "channel": "beta",
+      "version": "2.2.2-dev2",
+      "revision": "",
+      "envelopeSha256": "7293169255e672562c266bbd42a7485efe67ec7905549ba2efb0ac0080305ed4",
+      "launcherSha256": "86f75a8f697f3384a1cf059669886d47d6bc1a1e0cde76d65af452f29dc6d1f3",
+      "bridgeSha256": "88c2431da42045c5a69b8568ddb3815c32294532f6d7e5365b06d20a52839cda",
+      "licenseSha256": "33956bf480ad12162f7ed08c585ca6f09e382bfa0ffa0c79f8d1e5b3add97b1f",
+      "evidence": "v222-dev2-20261204/setup/dev2-delivery-physical-setup.json"
+    },
+    {
+      "channel": "beta",
+      "version": "2.2.2-dev3",
+      "revision": "",
+      "envelopeSha256": "a2b4bf0bd1ee20f1ca73ac484c49a65ca921edeb0117efc65168819d37d96f44",
+      "launcherSha256": "b425bc961297b35eda23a811a588a72bd61f9a1dd64dd215e39326165cc9ade6",
+      "bridgeSha256": "20de34aaef65c805fbdb4d948e5cc979d9f171cd179dc6681c0987bc995bf98e",
+      "mcpAddonSha256": "63c6be5e29c276aa842fbad2dfa2164cd033eb466230c8bf50fa0bccc15e02a0",
+      "licenseSha256": "33956bf480ad12162f7ed08c585ca6f09e382bfa0ffa0c79f8d1e5b3add97b1f",
+      "evidence": "v222-dev3-20261204/setup/dev3-delivery-physical-setup.json"
+    },
+    {
+      "channel": "beta",
+      "version": "2.2.2-dev4",
+      "revision": "",
+      "envelopeSha256": "2459057571e83dcdd7e0c949426b4407c17498416fd5c8d63a127ee8c0bd4908",
+      "launcherSha256": "b425bc961297b35eda23a811a588a72bd61f9a1dd64dd215e39326165cc9ade6",
+      "bridgeSha256": "20de34aaef65c805fbdb4d948e5cc979d9f171cd179dc6681c0987bc995bf98e",
+      "mcpAddonSha256": "63c6be5e29c276aa842fbad2dfa2164cd033eb466230c8bf50fa0bccc15e02a0",
+      "licenseSha256": "33956bf480ad12162f7ed08c585ca6f09e382bfa0ffa0c79f8d1e5b3add97b1f",
+      "evidence": "v222-dev4-20261205/setup/f8-physical-standard.json"
+    },
+    {
+      "channel": "beta",
+      "version": "2.2.2-dev6",
+      "revision": "",
+      "envelopeSha256": "bc8a269944630e85af7059bfc82a743431929f38c1714ebcb38eb00ad68c8d84",
+      "launcherSha256": "b425bc961297b35eda23a811a588a72bd61f9a1dd64dd215e39326165cc9ade6",
+      "bridgeSha256": "20de34aaef65c805fbdb4d948e5cc979d9f171cd179dc6681c0987bc995bf98e",
+      "mcpAddonSha256": "63c6be5e29c276aa842fbad2dfa2164cd033eb466230c8bf50fa0bccc15e02a0",
+      "licenseSha256": "33956bf480ad12162f7ed08c585ca6f09e382bfa0ffa0c79f8d1e5b3add97b1f",
+      "evidence": "v222-dev6-20261205/qa/dev6-standard-install.json"
+    }
+  ]
+}

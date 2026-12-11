@@ -9,6 +9,7 @@ import { NET_MODELS_CHANGED, type NetModelSnapshot, type NetModelStatus } from '
 import DialogShell from '../DialogShell';
 import { DismissibleNotice } from '../DismissibleNotice';
 import { InputSettingsAction } from '../InputSettingsLayout';
+import { NetInstallDiagnostic } from './net-diagnostic-format';
 import { bootstrapWindowVisuals } from '../window-visual-bootstrap';
 import NetModelSettings, { netWeightStatusLabel } from './NetModelSettings';
 import NetInstallAction, {
@@ -27,6 +28,7 @@ import {
   netModelCards,
   netModelChoiceLabel,
   netModelFamilies,
+  netModelMirrorSources,
   netModelPublicationFacts,
   type NetModelDomain,
 } from './net-model-picker-data';
@@ -216,7 +218,7 @@ export function NetModelPickerView({ domain, method, allowed, multiplicity, sing
                 : reading ? '检测中'
                 : !available ? '当前任务不可用'
                 : !weights ? '未安装'
-                : !weightReady ? (weights.status === 'damaged' ? '文件不匹配' : '未下载')
+                : !weightReady ? (weights.status === 'damaged' ? '文件不匹配' : external ? '需导权重' : '未下载')
                 : !deviceReady ? deviceLabel
                 : readyDevice ? `已就绪 · ${readyDevice}` : '已就绪';
 
@@ -233,6 +235,19 @@ export function NetModelPickerView({ domain, method, allowed, multiplicity, sing
                 configTrigger.current = trigger;
                 if (available && !modelReady(weights)) setDraft(card.id);
                 setAsset(weights?.assetId ?? assetKey);
+              };
+
+              const importWeightDirect = (trigger: HTMLElement) => {
+                if (bridge?.importNetModel && snapshot) {
+                  void bridge.importNetModel({ assetId: assetKey, baseVersion: snapshot.version, device: effectiveDevice }).then(next => {
+                    if (!next) return;
+                    setSnapshot(next);
+                    ownerWindow.dispatchEvent(new Event(NET_MODELS_CHANGED));
+                    if (available) setDraft(card.id);
+                  }).catch(error => setIssue(error instanceof Error ? error.message : String(error)));
+                  return;
+                }
+                openWeightSettings(trigger);
               };
 
               const detailOpen = expanded[card.id] ?? false;
@@ -319,7 +334,7 @@ export function NetModelPickerView({ domain, method, allowed, multiplicity, sing
                           aria-label={`导入 ${card.label} 权重`}
                           onClick={event => {
                             event.stopPropagation();
-                            openWeightSettings(event.currentTarget);
+                            importWeightDirect(event.currentTarget);
                           }}
                         >
                           <Upload size={13} aria-hidden="true" />
@@ -368,7 +383,7 @@ export function NetModelPickerView({ domain, method, allowed, multiplicity, sing
                       <NetJobProgress job={activeRun?.job} label={card.label}/>
                     </div>
                   )}
-                  {!detailOpen && jobIssue && ownsInstallControl && <DismissibleNotice identity={jobIssue}>{jobIssue}</DismissibleNotice>}
+                  {!detailOpen && jobIssue && ownsInstallControl && <DismissibleNotice identity={jobIssue}><NetInstallDiagnostic raw={jobIssue}/></DismissibleNotice>}
 
                   {detailOpen && (
                     <div className="net-accordion-body" id={panelId}>
@@ -392,16 +407,30 @@ export function NetModelPickerView({ domain, method, allowed, multiplicity, sing
                           {definition?.source && (
                             <div className="net-fact-cell">
                               <span>官方来源</span>
-                              <button
-                                type="button"
-                                className="net-source-link-btn"
-                                disabled={!bridge?.openNetModelLink}
-                                title={definition.source}
-                                onClick={() => void bridge?.openNetModelLink?.({ assetId: assetKey, kind: 'source' })}
-                              >
-                                <span className="net-source-link-text">{formatShortSourceUrl(definition.source)}</span>
-                                <span className="net-source-link-arrow" aria-hidden="true">↗</span>
-                              </button>
+                              <div className="net-flag-row">
+                                <button
+                                  type="button"
+                                  className="net-source-link-btn"
+                                  disabled={!bridge?.openNetModelLink}
+                                  title={definition.source}
+                                  onClick={() => void bridge?.openNetModelLink?.({ assetId: assetKey, kind: 'source' })}
+                                >
+                                  <span className="net-source-link-text">{formatShortSourceUrl(definition.source)}</span>
+                                  <span className="net-source-link-arrow" aria-hidden="true">↗</span>
+                                </button>
+                                {netModelMirrorSources[assetKey] && (
+                                  <button
+                                    type="button"
+                                    className="net-source-link-btn"
+                                    disabled={!bridge?.openNetModelLink}
+                                    title={netModelMirrorSources[assetKey]!.pageUrl}
+                                    onClick={() => void bridge?.openNetModelLink?.({ assetId: assetKey, kind: 'source', mirror: 'hf-mirror' })}
+                                  >
+                                    <span className="net-source-link-text">{netModelMirrorSources[assetKey]!.label}</span>
+                                    <span className="net-source-link-arrow" aria-hidden="true">↗</span>
+                                  </button>
+                                )}
+                              </div>
                             </div>
                           )}
                         </div>
@@ -431,7 +460,7 @@ export function NetModelPickerView({ domain, method, allowed, multiplicity, sing
                             installation={installation}
                             initialDevice={targetDevice}
                             disabled={reading || !!issue}
-                            importWeights={openWeightSettings}
+                            importWeights={importWeightDirect}
                           />
                         )}
                         <div className="net-picker-model-actions">

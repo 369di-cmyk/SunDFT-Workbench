@@ -429,14 +429,14 @@ async function verifyStartingCandidate(options) {
   const receipt = await run(python, ['-I', '-B', 'scripts/release/updater-candidate-check.py',
     '--inspect-start', zip, sha256, String(bytes)], options.scriptRoot, options.output, 'verified-start-archive');
   const { trust, manifest, signature } = JSON.parse(receipt);
-  const publicKey = createPublicKey(trust.publicKeyPem);
-  const publicKeyDer = publicKey.export({ type: 'spki', format: 'der' });
-  const signer = createPrivateKey(await readFileChecked(options.privateKeyPath));
   assert.equal(trust.channel, 'internal', 'A local upgrade fixture requires an internal signature');
-  assert(publicKeyDer.equals(createPublicKey(signer).export({ type: 'spki', format: 'der' })),
-    'The existing starting package does not trust this internal signing key');
-  assert(verify(null, Buffer.from(manifest), publicKey, Buffer.from(signature, 'base64')),
-    'The starting package signature is invalid');
+  const keys = updatePackage.updatePublicKeys(trust);
+  const signer = createPrivateKey(await readFileChecked(options.privateKeyPath));
+  const signerDer = createPublicKey(signer).export({type:'spki', format:'der'});
+  assert(keys.has(signerDer.toString('hex')), 'The existing starting package does not trust this internal signing key');
+  const previousSigner = [...keys.values()].find(key => verify(null, Buffer.from(manifest), key, Buffer.from(signature,'base64')));
+  assert(previousSigner, 'The starting package signature is invalid');
+  const publicKeyDer = previousSigner.export({type:'spki',format:'der'});
   const parsed = updatePackage.validateManifest(JSON.parse(manifest));
   assert.equal(parsed.channel, trust.channel);
   assert(updatePackage.compareVersions(options.versions[0], parsed.version) > 0,

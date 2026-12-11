@@ -187,21 +187,21 @@ def predictions(calc, torch, sessions, device, family, accelerator=None, *, owne
         forces = result['forces']
     else:
         from orb_models.common.atoms.batch.graph_batch import AtomGraphs
-        from pes_net_accelerator_orb import gpu_neighbor_jit_unavailable
+        from pes_net_accelerator_orb import with_orb_neighbor_fallback
         from pes_net_periodic import orb_precision
 
         precision = orb_precision() if first.packet['model'] == 'orb-v3-omat' else nullcontext()
         with precision:
             # Build each geometry's neighbors with the existing adapter. The
             # native batched graph builder needs Triton, absent on Windows.
-            try:
-                graphs = [calc.adapter.from_ase_atoms(atoms=row.atoms, max_num_neighbors=calc.max_num_neighbors,
-                          edge_method=calc.edge_method, half_supercell=calc.half_supercell,
-                          device=calc.device) for row in sessions]
-            except Exception as error:
-                if device != 'cuda' or not gpu_neighbor_jit_unavailable(error):
-                    raise
-                raise NotImplementedError('The original ORB evaluator owns this GPU graph fallback.') from error
+            def graphs_for_rows():
+                return [calc.adapter.from_ase_atoms(atoms=row.atoms, max_num_neighbors=calc.max_num_neighbors,
+                        edge_method=calc.edge_method, half_supercell=calc.half_supercell,
+                        device=calc.device) for row in sessions]
+
+            graphs = with_orb_neighbor_fallback(calc, graphs_for_rows)
+            if calc.edge_method == 'knn_brute_force':
+                details['netNeighborMode'] = calc.edge_method
             batch = AtomGraphs.batch(graphs)
             result = calc.model.predict(batch.to(calc.device))
             model = getattr(calc.model, 'xc_model', calc.model)

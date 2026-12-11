@@ -61,12 +61,59 @@ export function postprocessFieldLabel(field:ScientificField):string {
     'temperature':'温度 T','pressure':'压力 p','electronic-energy':'电子能 E(el)','total-thermal-energy':'内能 U','total-enthalpy':'焓 H',
     'thermal-vibrational-correction':'振动热修正','thermal-rotational-correction':'转动热修正','thermal-translational-correction':'平动热修正',
     'total-thermal-correction':'总热修正','total-correction':'总能量修正','thermal-enthalpy-correction':'焓热修正','final-entropy-term':'总熵项 TS','total-entropy-correction':'熵修正 −TS','g-e-el-':'吉布斯自由能修正 G−E(el)',
+    'adopted-maxcore-mb-per-process':'每 MPI 进程 MaxCore 设置（非实测内存）',
+    'adopted-mpi-processes':'实际采用的 MPI 进程数（非 CPU 利用率）',
+    'input-maxcore-mb-per-process':'输入请求的每进程 MaxCore',
+    'input-processes':'输入请求的进程数',
+    'native-job-name':'原生输入任务名',
+    'compound-input-echo':'Compound 主任务输入回显',
+    'printed-job-number':'程序打印的任务序号',
+    'program-version-banner':'程序版本信息',
+    'frequency-scale-input':'频率校正因子输入（原样保留）',
+    'input-charge':'输入请求电荷',
+    'printed-charge':'程序打印电荷',
+    'input-multiplicity':'输入请求自旋多重度',
+    'printed-multiplicity':'程序打印自旋多重度',
+    'reference-state':'参考态（打印）',
+    'printed-orbital-basis':'程序打印轨道基组',
+    'printed-auxiliary-basis':'程序打印辅助基组',
+    'basis-functions-program-adopted':'实际采用的基函数数量',
+    'orca-ecp-core-charge-footnote':'ECP 有效核电荷附注',
+    'orca-observed-basis-center-count':'观测到的基函数中心行数',
+    'orca-observed-real-nucleus-count':'正核电荷中心数',
+    'neb-converged':'NEB 优化收敛',
+    'optimization-converged':'几何优化收敛',
+    'simplified-spectrum-method':'简化响应谱方法',
+    'cpcm-model':'溶剂模型（CPCM）',
+    'dipole-block':'偶极矩密度性质块',
+    'scf-status':'SCF 收敛状态（打印）',
+    'scf-iterations':'SCF 迭代步数（打印）',
+    'external-printed-command':'外部驱动打印命令',
+    'external-driver-command':'外部驱动命令',
+    'external-recovered-energy':'外部接口返回能量（打印）',
+    'polarizability-isotropic':'各向同性极化率',
+    'esd-module-status':'ESD 模块状态',
   };
   if(dispersionField(field)){
     const method=field.label.match(/\b(Grimme-D[234](?:\([^)]*\))?)/i)?.[1];
     return `${method?method+' ':''}色散修正 E(disp)`;
   }
   if(key==='display-electronic-energy'||key==='display-potential-energy')return field.label;
+  const frontier=key.match(/^(homo|lumo|gap)-(alpha|beta)$/);
+  if(frontier){
+    const spin=frontier[2]==='alpha'?'α 自旋':'β 自旋';
+    return frontier[1]==='gap'?`HOMO–LUMO 能隙（${spin}）`:`${frontier[1].toUpperCase()} 轨道能（${spin}）`;
+  }
+  const scanParam=key.match(/^parameter-scan-(.+)-(start|end|steps)$/);
+  if(scanParam){
+    const part=scanParam[2]==='start'?'起点':scanParam[2]==='end'?'终点':'步数';
+    return `参数扫描 ${scanParam[1]} ${part}`;
+  }
+  const orcaAu=key.match(/^orca-center-(\d+)-au-(label|za|mass|frag|x|y|z)$/);
+  if(orcaAu){
+    const part=({label:'中心标签',za:'有效核电荷 ZA',mass:'质量',frag:'片段号',x:'X 坐标（Bohr）',y:'Y 坐标（Bohr）',z:'Z 坐标（Bohr）'} as Record<string,string>)[orcaAu[2]];
+    return `原子中心 #${orcaAu[1]} ${part}`;
+  }
   const dipole=key.match(/^(?:dipole-([xyz])(?:-au)?|dipole-moment:([xyz]))$/);
   if(dipole)return `偶极矩 μ${dipole[1]??dipole[2]}`;
   if(['dipole-total','dipole-magnitude','magnitude-debye'].includes(key))return '偶极矩 |μ|';

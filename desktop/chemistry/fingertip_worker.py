@@ -1,5 +1,11 @@
 """Owned deformation runs and a same-potential lane for fingertip gestures."""
 
+import sys
+
+# CPython 3.12 platform queries can wait indefinitely on Windows WMI.
+if sys.platform == 'win32':
+    sys.modules.setdefault('_wmi', None)
+
 from contextlib import ExitStack, contextmanager
 import importlib
 import json
@@ -8,7 +14,6 @@ import os
 from pathlib import Path
 from queue import Queue
 import stat
-import sys
 import threading
 import time
 import traceback
@@ -446,7 +451,7 @@ def execute(init, workspace, fd, pending, prepared_profile=None, prepared_thread
             protocol.write(encoded.encode('ascii') + b'\n')
             protocol.flush()
 
-        status, message = 'completed', None
+        status, message, error_code = 'completed', None, None
         controls = Controls(fd, pending, request, resident=retained is not None)
         ctx = None
         before, reused = {}, False
@@ -487,15 +492,24 @@ def execute(init, workspace, fd, pending, prepared_profile=None, prepared_thread
         except PesCancelled:
             status = 'stopped'
         except Exception as error:
+            from pes_net_cuda_failure import classify_net_gpu_error
+
             traceback.print_exc()
             status, message = 'failed', str(error)
+            error_code = getattr(error, 'code', None)
+            gpu_error = classify_net_gpu_error(error, runtime.get('net', {}).get('device'))
+            if gpu_error is not None:
+                error_code, message = gpu_error
         if controls.error is not None:
             status, message = 'failed', str(controls.error)
+            error_code = getattr(controls.error, 'code', None)
         provenance = result_provenance(ctx, request, runtime, backend, prepared_profile)
         if retained is not None:
             resident_evidence(provenance, before, calculation, reused)
         restart = getattr(ctx, 'restart', None)
         optional = {'restart':restart} if restart is not None else {}
+        if isinstance(error_code, str) and error_code and len(error_code) <= 128:
+            optional['errorCode'] = error_code
         with (workspace / 'fingertip-terminal.json').open('x', encoding='utf-8') as stream:
             json.dump(dict(status=status, backend=backend, provenance=provenance, **optional),
                       stream, ensure_ascii=False, allow_nan=False, default=json_value)

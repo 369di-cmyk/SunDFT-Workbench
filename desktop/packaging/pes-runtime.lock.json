@@ -81,11 +81,19 @@
         "bytes": 965449,
         "sha256": "c9be802ea8b6d9bda22ef615295ed76696cc747bd5d2d8a4aa7cbb2c12061202"
       }
+    },
+    {
+      "lockSha256": "c25dc299083359260f136dc02786dd166f0e94fac7a41f2dbd0ddd3e67738d30",
+      "runtimeManifest": {
+        "path": "runtime.json",
+        "bytes": 965606,
+        "sha256": "b0c127ca1e7b343d3321923472e9b3c14fcd46a94fc429dd0460fcd92a224d02"
+      }
     }
   ],
   "pythonVersion": "3.12.13",
   "pythonSha256": "0d84b0acc6a5a3e7906d07c63a364e19b76410fa726c4412c74d3af7408b08d5",
-  "bootstrapSha256": "53e4ac48e6628f7095d31f21231b63e13546099fc37bcc47c89a936657d4723e",
+  "bootstrapSha256": "d1e07c1eb696511728be9eae24f2bbe6a2d5f8e742617664446a297cc50057d0",
   "pythonToolchain": {
     "path": "desktop/packaging/native-toolchain.lock.json",
     "bytes": 5843,
@@ -398,6 +406,7 @@
     "desktop/chemistry/pes_periodic.py",
     "desktop/chemistry/pes_libxtb.py",
     "desktop/chemistry/pes_net.py",
+    "desktop/chemistry/pes_net_cuda_failure.py",
     "desktop/chemistry/pes_net_workload.py",
     "desktop/chemistry/pes_net_identity.py",
     "desktop/chemistry/pes_net_delta_alpb.py",

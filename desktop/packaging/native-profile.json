@@ -21,6 +21,7 @@
     "desktop/chemistry/pes_opt_evaluator.py",
     "desktop/chemistry/pes_libxtb.py",
     "desktop/chemistry/pes_net.py",
+    "desktop/chemistry/pes_net_cuda_failure.py",
     "desktop/chemistry/pes_net_workload.py",
     "desktop/chemistry/pes_net_identity.py",
     "desktop/chemistry/pes_net_delta_alpb.py",

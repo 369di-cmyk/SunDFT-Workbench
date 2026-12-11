@@ -150,6 +150,7 @@ async function identifiedPostprocessSource(file: ResultInputFile, identity: Sour
   // GBW has no supported public text grammar here. A binary .gbw is only a
   // conversion hint, never a successful wavefunction identity/parse claim.
   if (/\.gbw$/i.test(file.name)) { const bytes = await file.readRange(0, Math.min(file.size, 1024 * 1024), options.signal); assertResultNotAborted(options.signal); if (bytes.some(byte => byte === 0)) return { kind: 'gbw', message: 'GBW须先用对应ORCA版本的orca_2mkl <basename> -molden转换为Molden；本页不运行转换。' }; }
+  if (identity.message?.startsWith('来源含非法')) return { kind: 'unsupported', message: identity.message };
   return { kind: 'unsupported', message: '未从内容识别支持的OUT、XYZ、HESS、FCHK或Molden；二进制CHK/GBW须先在原软件转换。' };
 }
 

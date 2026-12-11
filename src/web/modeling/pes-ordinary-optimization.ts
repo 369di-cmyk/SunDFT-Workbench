@@ -1,6 +1,7 @@
 import type {BondOrderObservation,ChemistryPort,DocumentStamp,ModelDocument,ModelStore} from '../../modeling/contracts';
 import type {Structure} from '../../core/types';
 import {builderCoordinateValue} from '../../core/builder-geometry';
+import * as periodicCore from '../../core/periodic';
 import {isPeriodic,perceivePeriodicConnections,requireConfirmedPeriodicity} from '../../core/periodic';
 import {isXtbMethod,supportsXtbAlpb,usesXtbSccIterations} from '../../core/xtb-capabilities';
 import type {XtbBondOrders} from '../../modeling/xtb/contracts';
@@ -249,15 +250,13 @@ export async function prepareOrdinaryOptimizationBonds(
     const parameters=validateEmpiricalBondParameters(
       (request.parameters.empiricalBondParameters as EmpiricalBondPerceptionParameters|undefined)??DEFAULT_EMPIRICAL_BOND_PARAMETERS);
     let observation:BondOrderObservation|undefined, warning:string|undefined;
-    if(request.method==='gfn2'){
+    if(request.method==='gfn2'&&!isPeriodic(structure)){
       try{
         const recorded=result?.finalObservation as {id?:string;bondOrderObservation?:BondOrderObservation}|undefined;
         if(recorded?.id===frame.id&&recorded.bondOrderObservation){
           validateOptimizationBondOrderObservation(recorded.bondOrderObservation,structure);
           observation=recorded.bondOrderObservation;
-        }else if(isPeriodic(structure)&&owner){
-          observation=await periodicOptimizationBondOrders(structure,request,port,signal);
-        }else if(!isPeriodic(structure)&&result){
+        }else if(result){
           observation=nativeOptimizationBondOrders(structure,frame,request,result);
         }
       }catch(error){
@@ -336,7 +335,19 @@ async function perceiveOptimizationBonds(
   parameters:EmpiricalBondPerceptionParameters,evidence?:XtbBondOrders,signal?:AbortSignal,
 ):Promise<Structure>{
   if(isPeriodic(structure)){
-    const {bonds,issues}=evidence?periodicBondOrderConnections(structure,evidence,parameters):perceivePeriodicConnections(structure,{parameters,preserveExisting:false});
+    const rebuildPeriodic=(periodicCore as {
+      rebuildPeriodicGeometryBonds?: (
+        target:Structure,
+        bondParameters?:EmpiricalBondPerceptionParameters,
+        options?:{preserveExplicit?:boolean},
+      )=>ReturnType<typeof perceivePeriodicConnections>;
+    }).rebuildPeriodicGeometryBonds;
+    const {bonds,issues}=rebuildPeriodic
+      ? rebuildPeriodic(structure,parameters,{preserveExplicit:true})
+      : (()=>{
+          const explicit=structure.bonds?.filter(bond=>bond.perception===undefined&&bond.mbo===undefined);
+          return perceivePeriodicConnections({...structure,bonds:explicit},{parameters,allowUnconfirmedPreview:true,preserveExisting:!!explicit});
+        })();
     signal?.throwIfAborted();
     return {...structure,bonds,bondSource:'inferred',bondPerceptionIssues:issues.length?issues:undefined,molfile:undefined};
   }

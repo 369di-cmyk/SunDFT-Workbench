@@ -11,9 +11,9 @@
       solvation:null,retainTrajectory:true
     })
 
-只需要优化后的结构时，按任务决定是否保留完整轨迹。结果帧的显式电子态按派生运行保存。普通工作模型显式传入相容 electronic 可更新所属模型。优化后的成键更新沿本次设置。如有意要更改，按当前工具提供的 rebuildBonds 选择。
+只需要优化后的结构时，按任务决定是否保留完整轨迹。结果帧的显式电子态按派生运行保存。普通工作模型显式传入相容 electronic 可更新所属模型。优化后的成键更新沿本次设置，可用 `rebuildBonds` 明确选择。周期模型以本次末帧的坐标、晶胞和实际周期轴按距离与邻居更新连接，并保留跨胞晶格像。GFN2-xTB 仍可按工具支持范围用于周期能量或几何优化。
 
-需要核对 GFN2 末帧键级来源时，在 `es_run_read` 查看 `actual.finalBondOrders` 的实际帧和来源。`sourceField:"wbo"` 沿既有键级格式。若回执另列 `providerSourceField:"libxtb:xtb_getBondOrders"`，本次从常驻计算结果读取键级。静默运行以原生 SCC 状态及有限的能量和梯度为依据，迭代轮数按实际报告填写。
+核对已报告的科学键级时，按实际帧和来源读回。例如有限分子 GFN2 末帧可在 `es_run_read` 查看 `actual.finalBondOrders`。`sourceField:"wbo"` 沿既有键级格式。若回执另列 `providerSourceField:"libxtb:xtb_getBondOrders"`，本次从常驻计算结果读取键级。静默运行以原生 SCC 状态及有限的能量和梯度为依据，迭代轮数按实际报告填写。
 
 用户选用 NET 时，从[神经网络势](neural-potentials.md)按体系核对 `net_models` 的实际权重、模型头、q/M 和设备。把明确的模型 ID 传给 `es_opt_start` 的 `method`。
 

@@ -25,6 +25,9 @@ export async function assembleCandidate(options){
   const encloses=(parent,child)=>{const name=relative(resolve(parent),resolve(child));return name===''||name!=='..'&&!name.startsWith('..'+sep)&&!isAbsolute(name);};
   for(const input of[sourceRoot,native,xtb,launcher,dist,...(electron?[electron]:[])])assert(!encloses(input,output)&&!encloses(output,input),'Candidate/input overlap refused');
   const original=JSON.parse(await checked(join(sourceRoot,'source-export-manifest.json')));assert.equal(original.schema,'sy-public-source-snapshot/v1');
+  assert(original.purpose===undefined||original.purpose==='public','Public candidate requires a public source snapshot');
+  const product=JSON.parse(await checked(join(sourceRoot,'package.json')));
+  assert(/^\d+\.\d+\.\d+$/.test(original.version)&&product.version===original.version,'Public candidate requires one matching three-part product version');
   await absent(output);await mkdir(output);await mkdir(source);
   for(const row of original.files){cleanMember(row.path);const data=await checked(join(sourceRoot,row.path));assert.equal(data.length,row.bytes);assert.equal(sha(data),row.sha256,'Exported source drift');const target=join(source,row.path);await mkdir(dirname(target),{recursive:true});await writeFile(target,data,{flag:'wx'});}
   await copyFile(join(sourceRoot,'source-export-manifest.json'),join(source,'source-export-manifest.json'));

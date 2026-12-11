@@ -4,7 +4,7 @@ import type { FingertipEvent, FingertipIdentity, FingertipRequest, FingertipStep
 
 type PreparationIdentity = { documentId: string; token: string };
 export type FingertipPreparation = PreparationIdentity & ({
-  method: PesMethodDraft['method']; device?: PesMethodDraft['device']; periodic: boolean; multiplicity: number; purpose?: 'finger';
+  method: PesMethodDraft['method']; device?: PesMethodDraft['device']; periodic: boolean; multiplicity: number; purpose?: 'finger'; allowGpuWake?: boolean;
 } | { cancel: true });
 
 export interface FingertipNativeBridge {

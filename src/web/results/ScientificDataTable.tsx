@@ -60,6 +60,8 @@ export interface ScientificDataTableProps {
   initialColumnMinWidths?: readonly number[];
   /** Opt in to each column's natural content width. Retained manual widths win. */
   numericColumnWidths?: 'uniform' | 'content';
+  /** Expand compact summary tables to fill their container width instead of half-width. */
+  fillWidth?: boolean;
   onLayoutChange?(value: ScientificTableLayoutState): void;
 }
 /** Numeric tables render every expanded row; the explicit legacy variant keeps
@@ -73,7 +75,7 @@ export function ScientificDataTable(props: ScientificDataTableProps) {
     {props.variant === 'legacy' ? <LegacyScientificDataTable {...props}/> : <NumericScientificDataTable {...props}/>}
   </ProjectUiScope>;
 }
-export function NumericScientificDataTable({ title, hideTitle, onExport, exportFileName, expansion, onRowPreview, onClearActive, projection, selectionScope, layout = 'comparison', rowBindings, rowAction, rowActions, renderHeader, onRowActivate, activeRowKey, liveActiveRow = false, revealRow, format, sorting, layoutState, initialColumnMinWidths, numericColumnWidths='uniform', onLayoutChange }: ScientificDataTableProps) {
+export function NumericScientificDataTable({ title, hideTitle, onExport, exportFileName, expansion, onRowPreview, onClearActive, projection, selectionScope, layout = 'comparison', rowBindings, rowAction, rowActions, renderHeader, onRowActivate, activeRowKey, liveActiveRow = false, revealRow, format, sorting, layoutState, initialColumnMinWidths, numericColumnWidths='uniform', fillWidth = false, onLayoutChange }: ScientificDataTableProps) {
   const suppliedActions = rowActions ?? (rowAction ? [rowAction] : []);
   const selectAction = suppliedActions.find(action=>action.kind==='select');
   const visibilityAction = suppliedActions.find(action=>action.kind==='visibility');
@@ -254,7 +256,7 @@ export function NumericScientificDataTable({ title, hideTitle, onExport, exportF
       // The card is independent of the user-sized table body. Reserve the
       // permanently visible viewport rail, rather than feeding its overflow
       // width back into the next default-width calculation.
-      const filled=scientificTableDefaultWidths(minima,numeric.map(Boolean),Math.max(0,available-12),actionWidth,initialColumnMinWidths,numericColumnWidths);
+      const filled=scientificTableDefaultWidths(minima,numeric.map(Boolean),Math.max(0,available-12),actionWidth,initialColumnMinWidths,numericColumnWidths,fillWidth);
       setDefaultWidths(previous=>filled.length!==previous.length||filled.some((value,index)=>Math.abs(value-previous[index])>.5)?filled:previous);
   };
   useEffect(()=>{measurement.current?.();},[contentSignature]);
@@ -353,7 +355,7 @@ export function NumericScientificDataTable({ title, hideTitle, onExport, exportF
     next?.setAttribute('aria-selected','true');
     markedRow.current=next;
   },[tableBody,liveActiveRow,activeRowKey,highlightVisible]);
-  return <div ref={root} className="scientific-data-table" data-variant="numeric" data-layout={layout === 'metrics' ? 'metrics' : undefined} data-highlight-active={highlightVisible||undefined} tabIndex={0} aria-label="可复制分析表格"
+  return <div ref={root} className="scientific-data-table" data-variant="numeric" data-layout={layout === 'metrics' ? 'metrics' : undefined} data-fill-width={fillWidth ? 'true' : undefined} data-highlight-active={highlightVisible||undefined} tabIndex={0} aria-label="可复制分析表格"
     onPointerDown={event=>{if(!(event.target as Element).closest('th,td,button,input,select,textarea,[role=separator]'))clear();}}
     onPointerUp={() => finishDrag()} onPointerCancel={() => cancelDrag()}
     onCopy={event => { if (!selection||(event.target as Element)?.closest?.('input,select,textarea,[contenteditable=true]')) return; event.clipboardData.setData('text/plain', scientificTableText(projection, selection)); event.preventDefault(); }}
@@ -369,8 +371,8 @@ export function NumericScientificDataTable({ title, hideTitle, onExport, exportF
       onRestore={()=>{cancelDrag();releaseResizeListeners.current?.();releaseResizeListeners.current=null;setDimensions({});}}
       exportDisabled={!projection.rows.length} onExport={()=>onExport?onExport():exportBlob(new Blob([scientificTableText(projection)],{type:'text/plain;charset=utf-8'}),exportFileName??'Ester-Studio-table.txt',root.current?.ownerDocument)}/>
     {/* The collapsed table border occupies one pixel beyond the col widths. */}
-    <div className="scientific-table-frame" style={{width:tableWidth===undefined?dimensions.width:tableWidth+15}}>
-    <div className="scientific-table-viewport" ref={viewportRef} onScroll={event=>setScroll({left:event.currentTarget.scrollLeft,top:event.currentTarget.scrollTop})}><table className="scientific-table analysis-selectable analysis-comparison-table" style={tableWidth!==undefined?{width:tableWidth,tableLayout:'fixed'}:undefined}>
+    <div className="scientific-table-frame" style={fillWidth ? { width: '100%' } : {width:tableWidth===undefined?dimensions.width:tableWidth+15}}>
+    <div className="scientific-table-viewport" ref={viewportRef} onScroll={event=>setScroll({left:event.currentTarget.scrollLeft,top:event.currentTarget.scrollTop})}><table className="scientific-table analysis-selectable analysis-comparison-table" style={fillWidth ? { width: '100%', minWidth: tableWidth, tableLayout: 'auto' } : tableWidth!==undefined?{width:tableWidth,tableLayout:'fixed'}:undefined}>
       <colgroup>{visibilityAction&&<col style={{width:48}}/>}{projection.columns.map((column, index) => <col key={column.key} style={displayedWidths[index]?{ width:displayedWidths[index] }:undefined}/>)}{!!actions.length && <col className="scientific-row-action" style={{ width: actions.length*32 }}/>}</colgroup>
       <thead><tr>{visibilityAction&&<th scope="col">显示</th>}{projection.columns.map((column, index) => <th key={column.key} scope="col" tabIndex={0} data-column={index}
         data-column-selected={scientificTableColumnSelected(selection, index) || undefined}

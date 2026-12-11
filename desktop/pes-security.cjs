@@ -8,6 +8,8 @@ const { sessionIdentity, SOLVATION_SOLVENTS } = require('./xtb-security.cjs');
 const anySolvData = require('./anysolv-solvents.json');
 
 const SCHEMA = 'es-pes/v1';
+const isScientificErrorCode = code => typeof code === 'string' && code.length <= 124
+  && /^PES_[A-Z0-9_]+(?![\s\S])/.test(code);
 const PERIODIC_CAPABILITIES = require('./pes-periodic-capabilities.json');
 const ALGORITHMS = new Map([
   ['singlepoint', new Set(['energy'])],
@@ -158,7 +160,7 @@ function validateNetSolvation(method, value, structure) {
   return value;
 }
 
-function validateStart(raw) {
+function validateStart(raw, { allowSolverOnly = false } = {}) {
   keys(raw, ['schema', 'id', 'runIdentity', 'sourceDocumentId', 'operation', 'algorithm', 'method', 'structure', 'charge', 'uhf',
     'solvation', 'constraints', 'coordinates', 'parameters', 'threads', 'memoryBudgetBytes', 'ffModel', 'resourceOverrides', 'dispersion', 'expectedNetModel'], 'Invalid PES request fields');
   assert(raw.schema === SCHEMA && ALGORITHMS.get(raw.operation)?.has(raw.algorithm), 'PES method is unavailable in this version');
@@ -235,6 +237,8 @@ function validateStart(raw) {
     'Duplicate PES constraint identity');
   distinctIds(raw.coordinates, 'Duplicate PES coordinate identity');
   assert(plain(raw.parameters), 'Invalid PES parameters');
+  assert(raw.parameters.solverOnly === undefined || allowSolverOnly && typeof raw.parameters.solverOnly === 'boolean',
+    'PES solver-only mode is reserved for preparation');
   if (net) assert(['gpu', 'cpu'].includes(raw.parameters.device), 'Invalid NET device');
   if(raw.parameters.netGpuBatchLimit!==undefined)
     assert(net&&raw.parameters.device==='gpu'&&['auto',1,2,4,8].includes(raw.parameters.netGpuBatchLimit),'Invalid NET GPU batch limit');
@@ -509,8 +513,9 @@ function validateEvent(value, request, nextSeq, alreadyAcceptedFrames) {
     if (value.error !== undefined) {
       keys(value.error, ['message', 'detail', 'code'], 'Invalid PES worker error');
       assert(value.status === 'failed' && string(value.error.message, 8192)
-        && (value.error.detail === undefined || typeof value.error.detail === 'string')
-        && (value.error.code === undefined || typeof value.error.code === 'string' && /^PES_NET_[A-Z_]+$/.test(value.error.code)),
+        && (value.error.detail === undefined || typeof value.error.detail === 'string'
+          && value.error.detail.length <= 65536 && !value.error.detail.includes('\0'))
+        && (value.error.code === undefined || isScientificErrorCode(value.error.code)),
         'Invalid PES worker failure');
     }
     assert((value.status !== 'completed' && value.resultNumericFiles === undefined) || value.result !== undefined, 'Missing completed PES result');
@@ -554,4 +559,4 @@ function validateOptimizationTiming(timing) {
   }
 }
 
-module.exports = { SCHEMA, NET_METHODS, PERIODIC_ONLY, validateStart, validateNetSolvation, validateIdentity, validateEvent, validateFrame, validatePathRecord, validateData, requiresResidentLibrary, usesFixedCellTblite };
+module.exports = { SCHEMA, NET_METHODS, PERIODIC_ONLY, validateStart, validateNetSolvation, validateIdentity, validateEvent, validateFrame, validatePathRecord, validateData, requiresResidentLibrary, usesFixedCellTblite, isScientificErrorCode };

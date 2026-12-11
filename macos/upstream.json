@@ -1,10 +1,15 @@
 {
   "repository": "Ahey1/Ester-Studio",
-  "tag": "v2.2.1",
-  "productSourceCommit": "2d0bff56746dd5fa3425521bc2c47d397701b262",
-  "sourceArchive": "https://github.com/Ahey1/Ester-Studio/releases/download/v2.2.1/Ester-Studio-v2.2.1-source-code.zip",
-  "sourceSha256": "cf794d6c121eed2fdbc145209279ca4b4bbf2f9d77e6b0b57fcd777b465e4d6f",
-  "archiveRoot": "Ester-Studio-v2.2.1-source-code",
-  "portVersion": "2.2.1-workbench.1",
-  "macPortBase": "2.2.1-macos.1"
+  "tag": "v2.2.6",
+  "productSourceCommit": "0d0d93abf1ff53ffdd5b9ffd8d0d8c028bfdbbf8",
+  "sourceArchive": "https://github.com/Ahey1/Ester-Studio/releases/download/v2.2.6/Ester-Studio-v2.2.6-app-source.zip",
+  "sourceSha256": "9d5e5b8d734b97da3a257949cf9dc17660b45bdb76428d61aef76fe0ecd2d56c",
+  "archiveRoot": "Ester-Studio-v2.2.6-app-source",
+  "portVersion": "2.2.6-workbench.1",
+  "macPortBase": "2.2.6-macos.1",
+  "correspondingSource": {
+    "archiveRoot": "Ester-Studio-v2.2.3-source-code",
+    "sourceArchive": "https://github.com/Ahey1/Ester-Studio/releases/download/v2.2.3/Ester-Studio-v2.2.3-source-code.zip",
+    "sourceSha256": "ead99292c6088af6784839fbd5b784583273b477c16ee64ea7cb34bb87ce48fc"
+  }
 }

@@ -16,7 +16,7 @@ function placement(value){
   for(const [key,number]of Object.entries(value))assert(Number.isSafeInteger(number)&&(key==='x'||key==='y'?Math.abs(number)<=100000:number>=(key==='width'?320:240)&&number<=4000),'Analysis window placement exceeds bounds');
   return{...value};
 }
-function createAnalysisWindowHost({sendToOwner,headless=false,icon,now=Date.now,uuid=randomUUID,leaseMs=30000,maxPerOwner=16}={}){
+function createAnalysisWindowHost({sendToOwner,openInstallerPage,headless=false,icon,now=Date.now,uuid=randomUUID,leaseMs=30000,maxPerOwner=16}={}){
   assert(typeof sendToOwner==='function','Analysis window event delivery required');
   const owners=new Map(),leases=new Map(),targets=new Map();let seq=0;
   // Electron's native parent relation also couples minimization on Windows.
@@ -66,6 +66,10 @@ function createAnalysisWindowHost({sendToOwner,headless=false,icon,now=Date.now,
   function attachOwner(window){
     const owner=window.webContents.id;assert(!owners.has(owner),'Analysis opener already attached');owners.set(owner,window);
     window.webContents.setWindowOpenHandler(details=>{
+      if (details.url !== 'about:blank') {
+        if (alive(window) && details.postBody == null) openInstallerPage?.(window, details.url);
+        return {action:'deny'};
+      }
       const record=targets.get(details.frameName);
       if(!alive(window)||!record||record.owner!==owner||record.state!=='prepared'||record.expiresAt<=now()||details.url!=='about:blank'||(details.features??'')!==''||details.postBody!=null)return{action:'deny'};
       record.state='opening';

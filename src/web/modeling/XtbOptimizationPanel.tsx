@@ -24,6 +24,7 @@ import {XtbResourceOverrideField} from '../TaskResourceFields';
 import {availableOrdinaryOptimizer,molecularNetMethods,ordinaryOptimizers,ORDINARY_OPTIMIZATION_DEFAULT_MAX_STEPS,periodicNetMethods,resolveOrdinaryOptimizer,validCustomOptimizationLimits,workspaceOptimizationMethodAvailable,type GeometryLimits,type OptimizationSettings,type OrdinaryOptimizer} from './tool-session';
 import {NET_PICKER_LABEL,NET_PICKER_OPTION,useNetModelPicker} from './NetModelPicker';
 import { useNetPrewarm } from './net-prewarm';
+import { trainedElectronicStateNotice } from './net-diagnostic-format';
 import './xtb-optimization.css';
 
 export { xtbPreoptimizationSolvationIssue };
@@ -91,6 +92,8 @@ const edited = (value: string) => value.trim() ? Number(value) : Number.NaN;
 interface XtbChargeMultiplicityProps {
   prefix:string; charge:number; multiplicity:number; method:string; disabled?:boolean; requireMultiplicity?:boolean;
   multiplicityLabel?:string;
+  trainedState?:boolean;
+  periodic?:boolean;
   electronicRawText?:{charge:string;multiplicity:string};
   onElectronicRawTextChange?(field:'charge'|'multiplicity',text:string):void;
   onElectronicRawTextCommit?(field:'charge'|'multiplicity',text:string):void;
@@ -104,16 +107,19 @@ interface XtbSolvationProps {
 }
 
 export function XtbChargeMultiplicityFields({prefix, charge, multiplicity, method, disabled, requireMultiplicity=false,
-  multiplicityLabel='多重度', onElectronicStateChange,electronicRawText,onElectronicRawTextChange,onElectronicRawTextCommit,electronicDisabled,electronicWarning}: XtbChargeMultiplicityProps) {
+  multiplicityLabel='多重度', trainedState=false, onElectronicStateChange,electronicRawText,onElectronicRawTextChange,onElectronicRawTextCommit,electronicDisabled,electronicWarning}: XtbChargeMultiplicityProps) {
   const unusedSpin=method==='gfnff'&&!requireMultiplicity;
   const fieldDisabled=electronicDisabled??disabled;
+  const chargeTextLabel=trainedState?'来源电荷':'电荷';
+  const spinTextLabel=trainedState?'来源多重度':multiplicityLabel;
+  const trainedTip=trainedState?'当前模型按固定训练态求值，不随电荷或自旋多重度改变能量；此处仅记录结构来源':undefined;
   return <>
-    <InputSettingsField label="电荷" controlWidth="short">
-      {electronicRawText?electronicStateIntegerInput({text:electronicRawText.charge,field:'charge',label:`${prefix}电荷`,disabled:fieldDisabled,onChange:text=>onElectronicRawTextChange?.('charge',text),onCommit:text=>onElectronicRawTextCommit?.('charge',text)}):<NumericInput aria-label={`${prefix}电荷`} stepper step="1" value={shown(charge)} disabled={fieldDisabled}
+    <InputSettingsField label={chargeTextLabel} controlWidth="short">
+      {electronicRawText?electronicStateIntegerInput({text:electronicRawText.charge,field:'charge',label:`${prefix}电荷`,disabled:fieldDisabled,onChange:text=>onElectronicRawTextChange?.('charge',text),onCommit:text=>onElectronicRawTextCommit?.('charge',text)}):<NumericInput aria-label={`${prefix}电荷`} title={trainedTip} stepper step="1" value={shown(charge)} disabled={fieldDisabled}
         onChange={event=>onElectronicStateChange({charge:edited(event.target.value),multiplicity})}/>}
     </InputSettingsField>
-    <InputSettingsField label={multiplicityLabel} controlWidth="short">
-      {electronicRawText?electronicStateIntegerInput({text:electronicRawText.multiplicity,field:'multiplicity',label:`${prefix}多重度`,disabled:fieldDisabled,onChange:text=>onElectronicRawTextChange?.('multiplicity',text),onCommit:text=>onElectronicRawTextCommit?.('multiplicity',text)}):<NumericInput aria-label={`${prefix}多重度`} title={unusedSpin?'GFN-FF不使用自旋多重度；保留输入值':undefined}
+    <InputSettingsField label={spinTextLabel} controlWidth="short">
+      {electronicRawText?electronicStateIntegerInput({text:electronicRawText.multiplicity,field:'multiplicity',label:`${prefix}多重度`,disabled:fieldDisabled,onChange:text=>onElectronicRawTextChange?.('multiplicity',text),onCommit:text=>onElectronicRawTextCommit?.('multiplicity',text)}):<NumericInput aria-label={`${prefix}多重度`} title={trainedTip??(unusedSpin?'GFN-FF不使用自旋多重度；保留输入值':undefined)}
         stepper step="1" min="1" value={shown(multiplicity)} disabled={fieldDisabled}
         onChange={event=>onElectronicStateChange({charge,multiplicity:edited(event.target.value)})}/>}
     </InputSettingsField>
@@ -130,10 +136,14 @@ export function XtbSolvationField({prefix, method, periodic, solvation, disabled
 }
 
 export function XtbElectronicFields(props: XtbChargeMultiplicityProps & XtbSolvationProps) {
-  return <InputSettingsLayout className="xtb-electronic-fields">
-    <div className="model-electronic-pair"><XtbChargeMultiplicityFields {...props}/></div>
-    <XtbSolvationField {...props}/>
-  </InputSettingsLayout>;
+  const notice=props.trainedState?trainedElectronicStateNotice(props.charge,props.multiplicity,props.periodic):null;
+  return <>
+    <InputSettingsLayout className="xtb-electronic-fields">
+      <div className="model-electronic-pair" data-trained-state={props.trainedState?'true':undefined}><XtbChargeMultiplicityFields {...props}/></div>
+      <XtbSolvationField {...props}/>
+    </InputSettingsLayout>
+    {notice&&<p className="trained-electronic-state-note" data-nonstandard={notice.nonstandard?'true':undefined} role="status">{notice.text}</p>}
+  </>;
 }
 
 export function xtbPanelSubmission(draft: XtbPanelOptions,periodic=false): XtbPanelOptions | null {
@@ -225,14 +235,15 @@ export default function XtbOptimizationPanel(props:XtbOptimizationPanelProps) {
     {picker.issue&&<DismissibleNotice identity={picker.issue}>{picker.issue}</DismissibleNotice>}
     <GxtbAvailability method={method}/>
     <InputSettingsLayout className="xtb-electronic-fields">
-      <div className="model-electronic-pair"><XtbChargeMultiplicityFields {...props} prefix="预优化" disabled={block} multiplicityLabel="自旋多重度"
-        electronicWarning={trainedState?undefined:props.electronicWarning}/></div>
+      <div className="model-electronic-pair" data-trained-state={trainedState?'true':undefined}><XtbChargeMultiplicityFields {...props} prefix="预优化" disabled={block} multiplicityLabel="自旋多重度"
+        trainedState={trainedState} periodic={periodic} electronicWarning={trainedState?undefined:props.electronicWarning}/></div>
       {props.device&&<label><span>设备</span><select aria-label="NET设备" value={props.device} disabled={block}
         onChange={event=>props.onDeviceChange(event.target.value as 'gpu'|'cpu')}>{!macNetCpu && <option value="gpu">GPU</option>}<option value="cpu">CPU</option></select></label>}
       {xtbSolvents(method,'alpb',periodic).length>0&&<XtbSolvationField prefix="预优化" method={method} periodic={periodic}
         solvation={props.solvation} disabled={block} onSolvationChange={props.onSolvationChange}/>}
       {trainedState&&<OpusInfoBadge label="模型电子态说明" items={['模型使用训练态，电荷和多重度用于记录结构来源。']} align="right"/>}
     </InputSettingsLayout>
+    {trainedState&&(()=>{const notice=trainedElectronicStateNotice(props.charge,props.multiplicity,periodic);return <p className="trained-electronic-state-note" data-nonstandard={notice.nonstandard?'true':undefined} role="status">{notice.text}</p>;})()}
     {props.onNetSolvationChange&&<NetSolvationFields method={method} periodic={periodic} value={props.netSolvation}
       disabled={block} onChange={props.onNetSolvationChange}/>}
     <div className="xtb-optimization-actions">

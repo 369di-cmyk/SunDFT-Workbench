@@ -1,3 +1,4 @@
+import { deepJsonEqual } from '../../core/deep-equal';
 import { dispersionForNewNetRun } from '../pes/dispersion';
 import { appliedNetSolvation, checkedNetSolvation, netMethodSupportsSolvation } from '../pes/net-solvation';
 import type { Structure } from '../../core/types';
@@ -14,12 +15,12 @@ import { builderCoordinateValue } from '../../core/builder-geometry';
 import { assertBuilderStereoPreserved } from '../../core/builder-stereo';
 import { automaticStem } from '../../core/naming';
 import { coordinatesFingerprint, graphFingerprint } from '../../core/modeling/graph';
-import {baseElectronicStateParameterError as baseElectronicStateError} from '../../core/base-electronic-state';
+import {baseElectronicStateError as physicalElectronicStateError,baseElectronicStateParameterError as baseElectronicStateError} from '../../core/base-electronic-state';
 import { XTB_METHOD_LABELS, type XtbEvent, type XtbRequest, type XtbElectronicArtifactReceipt,
   type XtbElectronicArtifactBundle } from '../xtb/contracts';
 import { createConformerSnapshot, generateConformerGuesses, selectConformerRepresentatives,
   prepareSameFrameDocking, DEFAULT_CONFORMER_CLUSTERING_POLICY, type ConformerOptimizationResult } from '../conformers';
-import { captureAdvancedFrame, advancedFrameWorkingCopy, assertAdvancedIsolated, assertFixedCellConformerSource, isCapturedAdvancedStructure, type AdvancedFrameSource, type AdvancedFrameRef } from './frame-source';
+import { captureAdvancedFrame, advancedFrameWorkingCopy, assertAdvancedIsolated, assertFixedCellConformerSource, isCapturedAdvancedStructure, sameAdvancedFrame, type AdvancedFrameSource, type AdvancedFrameRef } from './frame-source';
 import { DEFAULT_ADVANCED_RUN_BUDGET, type AdvancedCalculationResult, type AdvancedControllerDependencies,
   type AdvancedControllerState, type AdvancedOptimizationMethod, type AdvancedOptimizationStageConfig,
   type AdvancedResultFrame, type AdvancedRunBudget, type AdvancedStageRun, type AdvancedTaskRecord,
@@ -44,7 +45,7 @@ import type { AissRequest, AissEvent } from './docking-contracts';
 import type { ComputeResourceEvidence } from '../resource-preferences';
 import {prepareSamplingOptimization,prepareFixedCellSamplingOptimization,SamplingCandidatePreparationError} from '../conformers/sampling-preparation';
 import { startSamplingWork, type SamplingWorkRequest, type SamplingDeduplicationResult } from './sampling-work';
-import { advancedElectronicConfirmationMatches,advancedElectronicInputIdentity,advancedElectronicSourceConfirmationKey } from './electronic-confirmation';
+import { advancedElectronicConfirmationMatches,advancedElectronicSourceConfirmationKey,inheritAdvancedElectronicConfirmation } from './electronic-confirmation';
 import {normalizeConformerStageConfigs,selectAdvancedClusterInputs,selectConformerInputsByStride,conformerSelectionDigest} from './conformer-cluster-collection';
 import {resolveConformerProtection,conformerProtectionKey,conformerSamplingProtectionOptions,sharedFreezeRunDefinition,type ConformerProtectionSnapshot} from './conformer-protection';
 import type {AdvancedStageInputSelection} from './contracts';
@@ -71,7 +72,7 @@ interface NativeJob {
   observedFrames: number;
   protocolError?: string; terminal: boolean; resolve(event: XtbEvent): void; reject(error: Error): void;
 }
-const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+const same = (a: unknown, b: unknown) => a === b || deepJsonEqual(a, b);
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 const withoutDeadline = <T extends { maxWallTimeSeconds?: number }>(value: T): T => {
   const { maxWallTimeSeconds: _legacyDeadline, ...rest } = value; return rest as T;
@@ -208,7 +209,15 @@ export class AdvancedController {
     if (this.disposed || this.tasks.size || this.queue.length || this.activeRun || this.activeJobs.size || this.activeRoute) throw new Error('高级任务恢复要求空闲且未装载任务的控制器。');
     const tasks = restoreAdvancedProjectSnapshot(snapshot,options);
     for (const task of tasks) this.tasks.set(task.id, task);
-    for(const task of tasks)if(task.mixedSampling)this.ensureSamplingBatches(task);
+    for(const task of tasks)if(task.mixedSampling){
+      const state=task.mixedSampling,source=state.initialGuesses.find(row=>row.id===state.selectedInitialGuessId)?.source;
+      if(source&&state.electronicConfirmation){
+        const pair={charge:source.structure.charge!,multiplicity:source.structure.multiplicity!};
+        if(advancedElectronicConfirmationMatches(state.electronicConfirmation,source,pair,source))
+          state.electronicConfirmation=advancedElectronicSourceConfirmationKey(source,pair);
+      }
+      this.ensureSamplingBatches(task);
+    }
     // Frame IDs carry a serial suffix; fresh frames must not reuse saved IDs.
     this.frameSerial = tasks.reduce((maximum, task) => [...task.guessFrames, ...task.runs.flatMap(run => run.frames)]
       .reduce((serial, frame) => Math.max(serial, Number(frame.id.match(/-(\d+)$/)?.[1]) || 0), maximum), 0);
@@ -444,7 +453,7 @@ export class AdvancedController {
     })) };
     if (spec.kind !== 'singlepoint' && effectiveSharedFreezes(normalizedConstraints).coordinates.some(row => row.action !== 'freeze')) throw new Error('高级优化不能将扫描定义当成冻结。');
     if (!isSinglepoint && !periodic && effectiveSharedFreezes(normalizedConstraints).coordinates.some(row => row.images?.some(image => image.some(Boolean)))) throw new Error('孤立高级任务不能解释带非零晶胞图像的冻结坐标。');
-    const source = captureAdvancedFrame(spec.source.structure, spec.source.ref, spec.source.stamp, spec.source.label, normalizedConstraints);
+    const source = captureAdvancedFrame(spec.source.structure, spec.source.ref, spec.source.stamp, spec.source.label, normalizedConstraints, spec.source.electronicStateConfirmed);
     const budget = this.workflowCapacity(spec, this.budget(spec.kind === 'path' ? { maxCandidates: 128, ...spec.budget } : spec.budget)), id = this.id('task');
     if (this.tasks.has(id)) throw new Error('高级任务身份重复。');
     if (spec.kind === 'singlepoint') {
@@ -497,7 +506,7 @@ export class AdvancedController {
       }
     } else throw new Error('未知高级任务类型。');
     const storedSpec: AdvancedTaskSpec = spec.kind === 'docking' ? { ...structuredClone(spec), source,
-      partnerSource: spec.partnerSource ? captureAdvancedFrame(spec.partnerSource.structure, spec.partnerSource.ref, spec.partnerSource.stamp, spec.partnerSource.label, spec.partnerSource.constraints) : undefined,
+      partnerSource: spec.partnerSource ? captureAdvancedFrame(spec.partnerSource.structure, spec.partnerSource.ref, spec.partnerSource.stamp, spec.partnerSource.label, spec.partnerSource.constraints, spec.partnerSource.electronicStateConfirmed) : undefined,
       docking: { ...dockingSettings(spec.docking), threads: spec.docking.threads } } : spec.kind === 'sampling'
       ? { ...structuredClone(spec), source, sampling: withoutDeadline(structuredClone(spec.sampling)) }
       : { ...structuredClone(spec), source };
@@ -509,7 +518,10 @@ export class AdvancedController {
       const task = this.task(id), initialId = `${id}-initial-1`;
       task.mixedSampling = { initialGuesses: [{ id: initialId, label: 'initial', source,
         atomMapping: source.structure.atoms.map(atom => ({ sourceAtomId: atom.id!, taskAtomId: atom.id! })) }],
-      selectedInitialGuessId: initialId, draft: structuredClone(spec.mixedSampling),batches:[] };
+      selectedInitialGuessId: initialId, draft: structuredClone(spec.mixedSampling),batches:[],
+      ...(source.electronicStateConfirmed ? { electronicConfirmation: advancedElectronicSourceConfirmationKey(source, {
+        charge: source.structure.charge!, multiplicity: source.structure.multiplicity!,
+      }) } : {}) };
     }
     this.publish(); return id;
   }
@@ -616,10 +628,12 @@ export class AdvancedController {
     (run.resourceRequests ??= []).push(record); return record;
   }
   confirmMixedElectronicState(taskId: string, source: AdvancedFrameSource, electronic: {charge:number;multiplicity:number}): void {
-    const task=this.conformerTask(taskId);
-    if(!task.mixedSampling || !Number.isSafeInteger(electronic.charge) || !Number.isSafeInteger(electronic.multiplicity) || electronic.multiplicity<1
-      || task.spec.source.structure.charge!==electronic.charge || task.spec.source.structure.multiplicity!==electronic.multiplicity) throw new Error('电子态确认与任务实际电荷/多重度不一致。');
-    task.mixedSampling.electronicConfirmation=advancedElectronicSourceConfirmationKey(source,electronic);this.publish();
+    const task=this.conformerTask(taskId), state=task.mixedSampling;
+    const selected=state?.initialGuesses.find(row=>row.id===state.selectedInitialGuessId)?.source;
+    if(!state || !selected || !sameAdvancedFrame(selected.ref, source.ref)
+      || !same(selected.structure.atoms, source.structure.atoms) || baseElectronicStateError(selected.structure,electronic)
+      || selected.structure.charge!==electronic.charge || selected.structure.multiplicity!==electronic.multiplicity) throw new Error('电子态确认与任务实际电荷/多重度不一致。');
+    state.electronicConfirmation=advancedElectronicSourceConfirmationKey(selected,electronic);this.publish();
   }
   clearMixedElectronicConfirmation(taskId:string):void {
     const task=this.conformerTask(taskId);if(task.mixedSampling?.electronicConfirmation){task.mixedSampling.electronicConfirmation=undefined;this.publish();}
@@ -686,7 +700,10 @@ export class AdvancedController {
   }
   private selectedMixedSource(task:AdvancedTaskRecord,definition=task.mixedSampling!.draft,baseSource?:AdvancedFrameSource) {
     const state=task.mixedSampling!,selected=state.initialGuesses.find(initial=>initial.id===state.selectedInitialGuessId)!;
-    const source=baseSource??selected.source;
+    let source=baseSource??selected.source;
+    const electronic={charge:source.structure.charge!,multiplicity:source.structure.multiplicity!};
+    if(!source.electronicStateConfirmed && state.electronicConfirmation && !physicalElectronicStateError(source.structure,electronic)
+      && advancedElectronicConfirmationMatches(state.electronicConfirmation,source,electronic)) source=Object.freeze({...source,electronicStateConfirmed:true as const});
     // F/shared constraints belong to the document. Soft-core definitions never
     // overwrite them; a run resolves their union in its own snapshot.
     resolveConformerProtection(source,definition);
@@ -806,10 +823,12 @@ export class AdvancedController {
     const parent=editableCanonical?{...task.spec.source,structure:{...task.spec.source.structure,charge:source.structure.charge,multiplicity:source.structure.multiplicity}}:task.spec.source;
     const captured=captureMixedInitial(source,parent,editableCanonical),initial=state.initialGuesses.find(row=>row.id===state.selectedInitialGuessId)!;
     if(same(initial.source,captured.source))return;
-    const previous=initial.source,qm={charge:previous.structure.charge!,multiplicity:previous.structure.multiplicity!};
-    const sameScience=source.structure.charge===previous.structure.charge&&source.structure.multiplicity===previous.structure.multiplicity
-      &&advancedElectronicInputIdentity(previous)===advancedElectronicInputIdentity(captured.source);
-    const confirmed=sameScience&&(advancedElectronicConfirmationMatches(state.electronicConfirmation,previous,qm)||advancedElectronicConfirmationMatches(state.electronicConfirmation,captured.source,qm));
+    const previous=initial.source,qm={charge:captured.source.structure.charge!,multiplicity:captured.source.structure.multiplicity!};
+    const previousPair={charge:previous.structure.charge!,multiplicity:previous.structure.multiplicity!};
+    const unchanged=source.structure.charge===previousPair.charge&&source.structure.multiplicity===previousPair.multiplicity;
+    const previousKey=advancedElectronicConfirmationMatches(state.electronicConfirmation,previous,previousPair,previous)
+      ? advancedElectronicSourceConfirmationKey(previous,previousPair) : undefined;
+    const confirmed=advancedElectronicConfirmationMatches(unchanged?previousKey:undefined,captured.source,qm);
     initial.source=captured.source;initial.atomMapping=captured.atomMapping;initial.revision=(initial.revision??1)+1;
     task.spec.source=captured.source;state.electronicConfirmation=confirmed?advancedElectronicSourceConfirmationKey(captured.source,qm):undefined;task.revision=(task.revision??0)+1;if(publish)this.publish();
   }
@@ -2398,7 +2417,8 @@ export class AdvancedController {
             coordinates: structuredClone(effectiveSharedFreezes(initial.constraints).coordinates) };
           const changed = prepared.maxResidualAngstrom > 0;
           const source = captureAdvancedFrame(prepared.structure, frame.source.ref, { ...frame.source.stamp,
-            coordinatesFingerprint: coordinatesFingerprint(prepared.structure), constraintsFingerprint: JSON.stringify(constraints) }, frame.source.label, constraints);
+            coordinatesFingerprint: coordinatesFingerprint(prepared.structure), constraintsFingerprint: JSON.stringify(constraints) }, frame.source.label, constraints,
+            inheritAdvancedElectronicConfirmation(frame.source,prepared.structure));
           return { candidateId: frame.candidateId, source: frozen({ ...source, ...(protection ? { protection } : {}),
             ...(changed ? { samplingPreparation: { kind: 'fixed-cell-exact-core-restore' as const,
               rawFrame: frame.source.ref, referenceFrame: initial.ref, protectedAtomIds: [...protectedIds],
@@ -2411,7 +2431,7 @@ export class AdvancedController {
       if(!protectedIds.length){
         if(!protection)return{candidateId:frame.candidateId,source:frame.source};
         const constraints=liveConstraints??{...structuredClone(frame.source.constraints),frozenAtomIds:[],coordinates:structuredClone(effectiveSharedFreezes(frame.source.constraints).coordinates),enabled:true};
-        const source=captureAdvancedFrame(frame.source.structure,frame.source.ref,{...frame.source.stamp,constraintsFingerprint:JSON.stringify(constraints)},frame.source.label,constraints);
+        const source=captureAdvancedFrame(frame.source.structure,frame.source.ref,{...frame.source.stamp,constraintsFingerprint:JSON.stringify(constraints)},frame.source.label,constraints,frame.source.electronicStateConfirmed);
         return{candidateId:frame.candidateId,source:frozen({...source,protection})};
       }
       let prepared: ReturnType<typeof prepareSamplingOptimization>;
@@ -2423,7 +2443,7 @@ export class AdvancedController {
       const constraints=liveConstraints??{...structuredClone(frame.source.constraints),enabled:true,frozenAtomIds:protectedIds};
       const source=captureAdvancedFrame(prepared.structure,{...frame.source.ref,stageId:'sampling-initial-restored'},
         {...frame.source.stamp,coordinatesFingerprint:coordinatesFingerprint(prepared.structure),constraintsFingerprint:JSON.stringify(constraints)},
-        `${automaticStem(frame.source.label)}-initial`,constraints);
+        `${automaticStem(frame.source.label)}-initial`,constraints,inheritAdvancedElectronicConfirmation(frame.source,prepared.structure));
       return{candidateId:frame.candidateId,source:frozen({...source,...(protection?{protection}:{}),samplingPreparation:{kind:'rigid-fit-then-exact-core-restore' as const,...(protection?{protection}:{}),
         rawFrame:frame.source.ref,referenceFrame:initial.ref,protectedAtomIds:protectedIds,fitRmsdAngstrom:prepared.fitRmsdAngstrom,
         maxResidualAngstrom:prepared.maxResidualAngstrom,rotationAmbiguous:prepared.rotationAmbiguous}})};
@@ -2602,7 +2622,7 @@ export class AdvancedController {
     const id = `${task.id}-frame-${++this.frameSerial}`;
     const stamp: DocumentStamp = { ...structuredClone(parent.stamp), graphFingerprint: graphFingerprint(structure), coordinatesFingerprint: coordinatesFingerprint(structure) };
     const capturedSource = captureAdvancedFrame(structure, { ...parent.ref, taskId: task.id, runId: run?.id, stageId,
-      collectionId: `${run?.id ?? task.id}-${stageId}-${kind === 'intermediate' ? candidateId : 'results'}`, frameId: id, ...refPatch }, stamp, `${automaticStem(parent.label)}-frame-${this.frameSerial}`, parent.constraints);
+      collectionId: `${run?.id ?? task.id}-${stageId}-${kind === 'intermediate' ? candidateId : 'results'}`, frameId: id, ...refPatch }, stamp, `${automaticStem(parent.label)}-frame-${this.frameSerial}`, parent.constraints,inheritAdvancedElectronicConfirmation(parent,structure));
     const protection=['sampled-candidate','sampling-trajectory'].includes(kind)?run?.protection??parent.protection:parent.protection;
     const source=parent.samplingPreparation||protection?frozen({...capturedSource,...(parent.samplingPreparation?{samplingPreparation:parent.samplingPreparation}:{}),...(protection?{protection}:{})}):capturedSource;
     const frame: AdvancedResultFrame = { id, taskId: task.id, runId: run?.id, stageId, candidateId, kind, source,

@@ -1,3 +1,4 @@
+import { deepJsonEqual } from '../../core/deep-equal';
 import { readPesFloat64Rows } from './terminal-numeric';
 import { clonePesSnapshotForPersistence, ownPesResultNumerics } from '../../projects/pes-asset-codec';
 import { baseElectronicStateParameterError as baseElectronicStateError, initialBaseElectronicState, type BaseElectronicStateValues } from '../../core/base-electronic-state';
@@ -16,6 +17,7 @@ import { ordinaryOptimizationPreparation, projectOrdinaryOptimizationStructure }
 import { lastOrdinaryOptimizationFrame, validPesFrame } from './frames';
 import {PesPathRecordOwner,acquirePesPathRecord,bindPesPathRecordOwner,pesPathRecordOwner,pesPathRecords,transferPesPathRecordOwner,validPesPathRecord} from './path-records';
 import type {PesPathRecord} from './contracts';
+import { electronicInventorySignature } from '../../core/modeling/electronic-state-policy';
 import { hasSuccessfulWorkbenchResult, PesCompositionChange, PesSubmissionChanged, pesElectronicConfirmation, pesElectronicDraft, pesElectronicSourceKey, savePesElectronicDraft } from './input-state';
 
 const isLive = (run: PesRun) => run.status === 'starting' || run.status === 'running' || run.status === 'stopping';
@@ -109,9 +111,9 @@ function successfulPesResults(group: PesGroup): Map<number, string> {
 }
 
 function runningIrc(group: PesGroup, source: PesGeometry): boolean {
-  const sourceKey = JSON.stringify(source.source ?? source.documentId);
+  const sourceKey = source.source ?? source.documentId;
   return Object.values(group.runs).some(run => isLive(run) && run.request.operation === 'irc' &&
-    JSON.stringify(run.source.source ?? run.source.documentId) === sourceKey &&
+    deepJsonEqual(run.source.source ?? run.source.documentId, sourceKey) &&
     coordinatesFingerprint(run.source.structure) === coordinatesFingerprint(source.structure));
 }
 export function workbenchPartialTsFrame(run:PesRun|undefined):PesFrame|undefined {
@@ -466,14 +468,16 @@ export class PesController {
   private newGroup(initial: PesGeometry, groupId: string, options?: { constraints?: SharedModelConstraints; initialName?: string; electronicConfirmed?: boolean }): PesGroup {
     const id = pesId('initial');
     const values = initialBaseElectronicState(initial.structure);
-    const node: PesNode = { id, name: options?.initialName ?? 'initial', kind: 'initial', geometry: structuredClone(initial), runIds: [] };
+    const node: PesNode = { id, name: options?.initialName ?? 'initial', kind: 'initial',
+      geometry: structuredClone({ ...initial, electronicStateConfirmed: undefined }), runIds: [] };
     const group:PesGroup={ lifecycleVersion:'v223', id: groupId, name: nextName('pes', this.state.groups, true), initialNodeId: id, activeNodeId: id,
       initialElementSequence: initial.structure.atoms.map(atom => atom.element),
       sharedMethod: this.defaultCalculationLevel(),
       nodes: [node], cards: [], runs: {}, electronic: { charge: String(values.charge), multiplicity: String(values.multiplicity) },
       constraints: options?.constraints ? structuredClone(options.constraints) : { frozenAtomIds: [], coordinates: [], enabled: true }, ts: defaultPesTs() };
-    if(options?.electronicConfirmed && initial.structure.charge===values.charge && initial.structure.multiplicity===values.multiplicity &&
-      !baseElectronicStateError(initial.structure,values)) {
+    if((options?.electronicConfirmed??initial.electronicStateConfirmed)===true && initial.structure.charge===values.charge &&
+      initial.structure.multiplicity===values.multiplicity && !baseElectronicStateError(initial.structure,values)) {
+      node.geometry.electronicStateConfirmed=true;
       group.electronic=savePesElectronicDraft(group.electronic,pesElectronicSourceKey(group,initial),group.electronic,values);
     }
     return group;
@@ -537,12 +541,12 @@ export class PesController {
     const run = candidate?.nodeId === nodeId ? candidate : undefined;
     const record=run&&selection?pathRecordForFrame(run,selection.seriesId,selection.frameId,selection.recordId):undefined;
     const frame = selection ? observed?.frame??(run?.result?.frames ?? run?.acceptedFrames)?.find(item => item.id === selection.frameId && item.seriesId === selection.seriesId)??(run&&record?pesPathRecordOwner(run)?.frame(record.id,selection.frameId):undefined) : run?.preview??workbenchPartialTsFrame(run);
-    if (run && (frame||isLive(run)&&run.request.operation==='opt')) return { ...node.geometry, label: node.name,
+    if (run && (frame||isLive(run)&&run.request.operation==='opt')) return { ...node.geometry, label: node.name,electronicStateConfirmed:undefined,
       structure:run.request.operation==='opt'?projectOrdinaryOptimizationStructure(run.request,frame):record?this.pathStructure(run.request.structure,frame!):structureForPesFrame(run.request.structure,frame!),
       ffModel: pesSourceFfModel(group, { ...run.source, source: { runId: run.request.id } }),
       source: { ...source, runId: run.request.id, ...(frame?{seriesId:frame.seriesId,frameId:frame.id}:{}),...(record?{recordId:record.id}:{}) } };
     if(selection&&record)return;
-    if (run && isLive(run) && node.followRunId === run.request.id) return { ...run.source, label: node.name,
+    if (run && isLive(run) && node.followRunId === run.request.id) return { ...run.source, label: node.name,electronicStateConfirmed:undefined,
       ffModel: pesSourceFfModel(group, { ...run.source, source: { runId: run.request.id } }), source: { ...source, runId: run.request.id } };
     return { ...node.geometry, ...(node.kind==='initial'||node.kind==='workbench'?{inputSnapshotId:undefined}:{}), label: node.name, source };
   }
@@ -566,21 +570,36 @@ export class PesController {
     this.edit(groupId, group => {
       const node = group.nodes.find(item => item.id === nodeId);
       if (!node || (node.kind !== 'initial' && node.kind !== 'workbench')) return group;
-      if (!options?.electronicChanged && node.geometry.documentId === geometry.documentId && node.geometry.revision === geometry.revision &&
-        node.geometry.structure.charge===geometry.structure.charge && node.geometry.structure.multiplicity===geometry.structure.multiplicity) return group;
+      if(node.geometry.documentId===geometry.documentId&&geometry.revision<node.geometry.revision)return group;
+      const previous=node.geometry.structure, structure=geometry.structure;
+      const sameInventory=electronicInventorySignature(previous)===electronicInventorySignature(structure);
+      const samePair=previous.charge===structure.charge&&previous.multiplicity===structure.multiplicity;
+      const values=initialBaseElectronicState(structure);
+      const upstreamConfirmed=(options?.electronicConfirmed??geometry.electronicStateConfirmed)===true &&
+        structure.charge===values.charge&&structure.multiplicity===values.multiplicity&&!baseElectronicStateError(structure,values);
+      const revoked=options?.electronicChanged===true&&!upstreamConfirmed&&
+        node.geometry.documentId===geometry.documentId&&previous.id===structure.id;
+      if(!options?.electronicChanged&&node.geometry.documentId===geometry.documentId&&node.geometry.revision===geometry.revision&&
+        sameInventory&&samePair&&previous.id===structure.id&&
+        (geometry.electronicStateConfirmed===undefined||geometry.electronicStateConfirmed===node.geometry.electronicStateConfirmed))return group;
       const removed = new Set(nodeId===group.initialNodeId?options?.removedAtomIds??[]:[]);
       const constraints=removed.size?{...group.constraints,coordinates:group.constraints.coordinates.filter(row=>!row.atomIds.some(id=>removed.has(id))),
         frozenAtomIds:group.constraints.frozenAtomIds.filter(id=>!removed.has(id))}:group.constraints;
-      const updated={...node,geometry:structuredClone({...geometry,ffModel:geometry.ffModel??node.geometry.ffModel}),
+      const updated={...node,geometry:structuredClone({...geometry,ffModel:geometry.ffModel??node.geometry.ffModel,
+        electronicStateConfirmed:upstreamConfirmed||sameInventory&&samePair&&!revoked&&node.geometry.electronicStateConfirmed===true||undefined}),
         ...(options?.geometryChanged===false?{}:{selection:undefined,followRunId:undefined})};
       const next={...group,constraints,nodes:group.nodes.map(item=>item.id===nodeId?updated:item)};
-      if(options?.electronicChanged) {
-        const values=initialBaseElectronicState(geometry.structure);
+      const previousKey=pesElectronicSourceKey(group,{...node.geometry,inputSnapshotId:undefined,source:{groupId,nodeId}});
+      const key=pesElectronicSourceKey(next,{...updated.geometry,inputSnapshotId:undefined,source:{groupId,nodeId}});
+      const receivedConfirmation=upstreamConfirmed&&(options?.electronicChanged||!samePair||!sameInventory||node.geometry.electronicStateConfirmed!==true);
+      if(receivedConfirmation||revoked||!samePair||!sameInventory) {
         const draft={charge:String(values.charge),multiplicity:String(values.multiplicity)};
-        const key=pesElectronicSourceKey(next,{...geometry,inputSnapshotId:undefined,source:{groupId,nodeId}});
-        const confirmed=options.electronicConfirmed && geometry.structure.charge===values.charge &&
-          geometry.structure.multiplicity===values.multiplicity && !baseElectronicStateError(geometry.structure,values) ? values : undefined;
-        next.electronic=savePesElectronicDraft(group.electronic,key,draft,confirmed);
+        next.electronic=savePesElectronicDraft(group.electronic,key,draft,upstreamConfirmed?values:undefined);
+      } else if(sameInventory&&samePair&&key!==previousKey&&group.electronic.drafts?.[previousKey]) {
+        // Preserve an explicit local draft (including its awaiting-confirmation state)
+        // when a linked Store changes structure identity without changing q/M.
+        const previousSource={...node.geometry,inputSnapshotId:undefined,source:{groupId,nodeId}};
+        next.electronic=savePesElectronicDraft(group.electronic,key,group.electronic.drafts[previousKey],pesElectronicConfirmation(group,previousSource));
       }
       return next;
     });
@@ -747,12 +766,14 @@ export class PesController {
     if (!geometry.structure.atoms.length || geometry.structure.dimension === 2) throw Error('请先提供可记录的三维结构。');
     this.options.assertLiveElectronicSource?.(groupId,geometry);
     const id = pesId('snapshot'), name = geometry.label ? `${geometry.label} · 快照` : '当前结构快照';
-    const selected = { ...structuredClone(geometry), label: name, inputSnapshotId: id };
+    const draft=pesElectronicDraft(group,geometry);
+    const confirmed=pesElectronicConfirmation(group,geometry);
+    const selected = { ...structuredClone(geometry), label: name, inputSnapshotId: id,
+      electronicStateConfirmed:confirmed&&confirmed.charge===geometry.structure.charge&&
+        confirmed.multiplicity===geometry.structure.multiplicity?true:undefined };
     const node: PesNode = { id, name, kind: 'snapshot', geometry: selected, runIds: [] };
     this.setSlot(groupId,cardId,slot,selected);
-    const confirmed=pesElectronicConfirmation(group,geometry);
-    if(confirmed&&(slot==='reactant'||slot==='start')) {
-      const draft=pesElectronicDraft(group,geometry);
+    if(slot==='reactant'||slot==='start') {
       this.edit(groupId,current=>({...current,electronic:savePesElectronicDraft(current.electronic,pesElectronicSourceKey(current,selected),draft,confirmed)}));
     }
     return node;
@@ -1001,7 +1022,7 @@ export class PesController {
     const { constraints } = projectPesConstraintDefinitions(old, source.structure, source.documentId);
     const group = this.newGroup({ ...source, structure: request.structure }, pesId('pes'), { constraints });
     const confirmed = { charge: request.charge, multiplicity: request.uhf + 1 };
-    const sourceKey = pesElectronicSourceKey(group, source);
+    const sourceKey = pesElectronicSourceKey(group, { ...group.nodes[0].geometry, inputSnapshotId:undefined, source:{groupId:group.id,nodeId:group.initialNodeId} });
     const targetKeys = new Set(constraints.coordinates.map(row => row.id ?? modelCoordinateKey(row)));
     Object.assign(group, structuredClone({ ts: old.ts, sharedMethod: old.sharedMethod, ircParameters: old.ircParameters,
       hessianStepBohr: old.hessianStepBohr, cardDrafts: old.cardDrafts }), {
@@ -1406,7 +1427,7 @@ export class PesController {
         if (card.kind === 'path' && pathEndpointSlots.some(slot => slot === key)) continue;
         const owned = run.inputSources!.slots[key];
         if (geometry && owned && (geometry.inputSnapshotId ? geometry.inputSnapshotId === owned.inputSnapshotId :
-          JSON.stringify(geometry) === JSON.stringify(owned))) {
+          deepJsonEqual(geometry, owned))) {
           delete slots[key]; delete mappings[key]; changed = true;
         }
       }

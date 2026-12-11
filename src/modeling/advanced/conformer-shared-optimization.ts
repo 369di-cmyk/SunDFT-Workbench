@@ -1,3 +1,4 @@
+import { deepJsonEqual } from '../../core/deep-equal';
 import { matchesNetDispersionDevice, observedNetDispersion, sameNetDispersion, type NetDispersionSettings } from '../pes/dispersion';
 import { appliedNetSolvation, matchesNetSolvationEvidence, netMethodSupportsSolvation, type NetSolvation } from '../pes/net-solvation';
 import type { Structure, Vector3 } from '../../core/types';
@@ -29,7 +30,7 @@ type BatchOptRequest = PesRequest & { operation: 'opt' };
 const limitKeys = ['energyDifferenceHartree', 'gradientNormHartreePerBohr'] as const;
 const historicalLimitKeys = ['maxForceHartreePerBohr', 'rmsForceHartreePerBohr', 'maxDisplacementBohr', 'rmsDisplacementBohr'] as const;
 const limitValues = (values?: PesGeometryLimits) => values as Record<string, number> | undefined;
-const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
+const same = (left: unknown, right: unknown) => deepJsonEqual(left, right);
 const equalityTolerance = 1e-7;
 const energyMatches = (left: number, right: number) => Number.isFinite(left) && Number.isFinite(right)
   && Math.abs(left - right) <= 1e-10 + 16 * Number.EPSILON * Math.max(Math.abs(left), Math.abs(right));

@@ -7,15 +7,35 @@ import {fileURLToPath} from 'node:url';
 import {packageLayout} from '../portable-package-layout.mjs';
 export const ROOT=resolve(fileURLToPath(new URL('../..',import.meta.url)));
 export function productVersionMetadata(pkg){
-  const development=pkg.releaseChannel==='development',match=/^(\d+)\.(\d+)\.(\d+)(?:-dev\.([1-9]\d*))?$/.exec(pkg.version??'');
+  const match=/^(\d+)\.(\d+)\.(\d+)(?:-dev(?:\.([1-9]\d*)|([1-9]\d*)))?$/.exec(pkg.version??'');
   assert(match,'Invalid product machine version');
-  assert(development===Boolean(match[4]),'Development machine versions require the development channel; public versions use three numeric segments');
-  const components=match.slice(1,4).map(Number),round=match[4]?Number(match[4]):0;
+  const [, , , , legacyRound, betaRound]=match;
+  assert((pkg.releaseChannel==='development')===Boolean(legacyRound),'Legacy dotted development versions require the development channel');
+  if(betaRound)assert.equal(pkg.releaseChannel,'beta','DevN engineering versions require the beta channel');
+  const developmentOnly=Boolean(legacyRound||betaRound);
+  const components=match.slice(1,4).map(Number),round=Number(legacyRound??betaRound??0);
   assert([...components,round].every(value=>Number.isSafeInteger(value)&&value>=0&&value<=65535),'PE version component exceeds its real 16-bit format');
-  const releaseLabel = pkg.releaseChannel === 'release' && pkg.displayVersion === pkg.version + '-release';
-  const displayVersion=development?components.join('.')+'.dev'+round:releaseLabel?pkg.displayVersion:pkg.version;
-  assert(pkg.displayVersion===undefined&&!development||pkg.displayVersion===displayVersion,'Visible and machine product versions differ');
-  return {version:pkg.version,displayVersion,releaseChannel:pkg.releaseChannel??'release',peVersion:[...components,round].join('.'),developmentOnly:development,...(development?{buildPurpose:'internal-development'}:{})};
+  const releaseLabel = ['release','beta'].includes(pkg.releaseChannel) && pkg.displayVersion === pkg.version + '-' + pkg.releaseChannel;
+  const displayVersion=legacyRound?components.join('.')+'.dev'+round:releaseLabel&&!betaRound?pkg.displayVersion:pkg.version;
+  assert(pkg.displayVersion===undefined&&!developmentOnly||pkg.displayVersion===displayVersion,'Visible and machine product versions differ');
+  return {version:pkg.version,displayVersion,releaseChannel:pkg.releaseChannel??'release',peVersion:[...components,round].join('.'),developmentOnly,...(developmentOnly?{buildPurpose:'internal-development'}:{})};
+}
+export function assertProductLicense(license,version){
+  const lines=license.replace(/^\uFEFF/,'').split(/\r?\n/);
+  assert(lines.includes('协议版本：1.0'),'Approved product license version is required');
+  const base=/^\d+\.\d+\.\d+/.exec(version)?.[0];
+  assert(base,'Product license requires a product version');
+  const applicable=lines.filter(line=>line.startsWith('适用软件版本：'));
+  assert.equal(applicable.length,1,'Product license must identify the applicable version');
+  if(applicable[0]==='适用软件版本：Ester Studio（ES）'+base){
+    assert(lines.includes('构建标识：'+base),'Single-version product license build identity differs');
+    return;
+  }
+  const crossVersion=/^适用软件版本：Ester Studio（ES）(\d+\.\d+\.\d+) 及后续随附本许可的官方发行版本$/.exec(applicable[0]);
+  assert(crossVersion,'Product license applicability differs');
+  const current=base.split('.').map(Number),first=crossVersion[1].split('.').map(Number);
+  const differing=current.findIndex((value,index)=>value!==first[index]);
+  assert(differing===-1||current[differing]>first[differing],'Product version predates the approved cross-version license');
 }
 function assertLocalModuleClosure(root,files){
   // The assembler synthesizes package.json and explicitly copies the other

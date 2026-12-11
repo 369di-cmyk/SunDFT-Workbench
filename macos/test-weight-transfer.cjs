@@ -1,28 +1,38 @@
 'use strict';
 const assert = require('node:assert/strict');
-const { randomBytes } = require('node:crypto');
-const { macWeightResponse } = require('../desktop/macos-weight-transfer.cjs');
-const bytes = randomBytes(2 * 1024 ** 2 + 37);
-const url = 'https://download.example/model';
-const signal = new AbortController().signal;
+const { randomBytes, createHash } = require('node:crypto');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const os = require('node:os');
+const app = path.resolve(process.argv[2] || path.join(__dirname, '..'));
+const {createNetDownloadPool} = require(path.join(app, 'desktop/net-download-pool.cjs'));
 
-async function exercise() {
-  let interrupted = 0;
-  const fetchRange = async (_fetch, _url, _signal, headers) => {
-    const [,start,end] = /^bytes=(\d+)-(\d+)$/.exec(headers.Range).map(Number);
-    const data = bytes.subarray(start, end + 1);
-    const partial = start === 512 * 1024 && interrupted++ === 0;
-    return new Response(partial ? data.subarray(0, 16) : data, {status: 206,
-      headers: {'content-range': 'bytes ' + start + '-' + end + '/' + bytes.length}});
-  };
-  const result = await macWeightResponse(fetchRange, null, url, bytes.length, signal, 1000, () => {});
-  assert.deepEqual(Buffer.from(await result.arrayBuffer()), bytes);
-  assert.equal(interrupted, 2);
-  const incorrect = await macWeightResponse(async () => new Response(bytes.subarray(0, 16), {status:206}),
-    null, url, bytes.length, signal, 1000, () => {});
-  await assert.rejects(incorrect.arrayBuffer(), /分段位置/);
-  const full = await macWeightResponse(async () => new Response(bytes), null, url, bytes.length, signal, 1000, () => {});
-  assert.deepEqual(Buffer.from(await full.arrayBuffer()), bytes);
-  console.log('Range recovery, byte order, invalid ranges and full-response fallback passed.');
+async function test() {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'ester-pool-')));
+  try {
+    const bytes = randomBytes(1024 * 1024 + 25);
+    const artifact = {url: 'https://example.org/weight', bytes: bytes.length,
+      sha256: createHash('sha256').update(bytes).digest('hex')};
+    const starts = [];
+    const fetcher = async (_url, {headers}) => {
+      const range = new Headers(headers).get('Range');
+      const start = range ? Number(/^bytes=(\d+)-$/.exec(range)[1]) : 0;
+      starts.push(start);
+      const end = start ? bytes.length : 524288;
+      return new Response(bytes.subarray(start, end), {status: 206, headers: {
+        'content-range': 'bytes ' + start + '-' + (end - 1) + '/' + bytes.length,
+        'content-length': String(end - start), etag: '"weight-v1"'}});
+    };
+    const pool = createNetDownloadPool({root, fetcher, idleMs: 4000});
+    const opts = {signal: new AbortController().signal, policy: 'official'};
+    const downloaded = await pool.acquire(artifact, opts);
+    assert.deepEqual(await fs.readFile(downloaded.file), bytes);
+    assert.deepEqual(starts, [0, 524288]);
+    assert.equal((await pool.acquire(artifact, opts)).reused, true);
+    assert.equal(starts.length, 2);
+    await assert.rejects(pool.acquire({...artifact, sha256: '0'.repeat(64)}, opts),
+      error => error.code === 'NET_ARTIFACT_MISMATCH' || /校验|SHA-256/.test(error.message));
+    console.log('PASS 206 range continuation, cache reuse and corrupted weight rejection');
+  } finally { await fs.rm(root, {recursive: true, force: true}); }
 }
-exercise().catch(error => { console.error(error); process.exitCode = 1; });
+test().catch(error => { console.error(error); process.exitCode = 1; });

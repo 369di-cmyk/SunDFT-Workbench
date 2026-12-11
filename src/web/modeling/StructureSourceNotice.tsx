@@ -1,4 +1,5 @@
 import type {Structure} from '../../core/types';
+import {electronicStateWarningPrefix} from '../../core/modeling/electronic-state-policy';
 import {PostprocessSourceFeedback} from '../results/PostprocessSourceFeedback';
 
 /** Show coordinate-source decisions beside the model, including in reopened
@@ -8,7 +9,9 @@ export function StructureSourceNotice({structure}:{structure:Structure}){
     /^PDB (?:CRYST1不完整|SCALE(?:变换|矩阵))|^PDB来源 .*CRYST1为非晶体单位占位值/.test(note));
   const cellSource=structure.cell?.pbcProvenance?.evidence;
   if(cellSource?.startsWith('PDB晶胞方向及原点按SCALE变换恢复'))notices.push(cellSource);
-  if(notices.length===0)return null;
+  const electronic = structure.notes.filter(note => note.startsWith(electronicStateWarningPrefix)).at(-1);
   const message=[...new Set(notices)].join(' ');
-  return <PostprocessSourceFeedback key={message} label="结构坐标来源" message={message}/>;
+  const sourceNotice = message ? <PostprocessSourceFeedback key={message} label="结构坐标来源" message={message}/> : null;
+  const stateNotice = electronic ? <PostprocessSourceFeedback key={electronic} label="电子态调整" message={electronic.slice(electronicStateWarningPrefix.length)}/> : null;
+  return sourceNotice && stateNotice ? <>{sourceNotice}{stateNotice}</> : sourceNotice ?? stateNotice;
 }

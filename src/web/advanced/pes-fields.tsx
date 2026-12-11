@@ -90,7 +90,11 @@ export function PesMethodFields({ value, onChange, periodic=false, ownerKey='pes
   const periodicLabels:Record<string,string>={...xtb,...periodicNetMethods};
   const available=periodic?Object.fromEntries(periodicPesMethods().map(method=>[method,periodicLabels[method]??method])):{...xtb,...molecularNetMethods};
   const method = value.method, net = isPesNetMethod(method);
-  useNetPrewarm(method, value.device, multiplicity, net);
+  useNetPrewarm(method, value.device, multiplicity, net, {
+    periodic,
+    solvation: value.netSolvation,
+    dispersion: value.dispersion,
+  });
   const selected=Object.hasOwn(available,method);
   const picker=useNetModelPicker({ownerKey,periodic,method,multiplicity,device:value.device,allowed:Object.keys(available).filter(isPesNetMethod),onApply:method=>onChange({method})});
   const directOptions=selected?available:{[method]:method==='gxtb'?'g-xTB · 当前入口不可用':method+' · 当前入口不可用',...available};
@@ -225,6 +229,93 @@ const stageNames: Record<string, string> = { scan: '扫描点优化', 's-idpp': 
   'ci-fsm-initialization': 'FSM 初始路径',
   'de-gsm': '整弦优化', 'de-gsm-growth': '双端弦生长', 'de-gsm-optimization': '整弦优化', 'de-gsm-optimize': '整弦优化', 'de-gsm-climb': '双端弦攀爬',
   fsm: '冻结弦生长', 'fsm-growth': '冻结弦生长', 'fsm-growth-interrupted': '冻结弦生长中断', 'se-gsm': '单端弦生长', afir: '人工力路径' };
+export interface FormattedPesScientificError {
+  code?: string;
+  title: string;
+  hint?: string;
+  detail?: string;
+}
+
+const pesScientificErrorCatalog: Readonly<Record<string, { title: string; hint: string }>> = {
+  PES_XTB_SCC: {
+    title: 'xTB 电子自洽（SCC）未收敛',
+    hint: '请依次核对：① 体系总电荷与自旋多重度是否匹配；② 结构是否存在原子距离过近、重叠或键长畸变；③ 难收敛初猜可先用 GFN-FF 预优化几何后再切回 GFN2-xTB / GFN1-xTB 计算。',
+  },
+  PES_XTB_GEOMETRY: {
+    title: '输入几何结构存在异常，xTB 无法完成求值',
+    hint: '请检查分子或晶胞内是否存在重合原子、极端过短距离或非物理坐标。',
+  },
+  PES_COORDINATE_INVALID: {
+    title: '约束或扫描内坐标发生几何退化',
+    hint: '所选键角接近 0°/180° 或原子发生重叠导致内坐标奇异，请调整参考原子或扫描步长后重试。',
+  },
+  PES_OPT_COORDINATE: {
+    title: '约束或扫描内坐标发生几何退化',
+    hint: '所选键角接近 0°/180° 或原子发生重叠导致内坐标奇异，请调整参考原子或扫描步长后重试。',
+  },
+  PES_EVALUATOR_INVALID: {
+    title: '势能面求值返回了非有限能量或梯度',
+    hint: '结构可能存在原子严重重叠或极端键长畸变，请检查原子间距并调整初始构型。',
+  },
+  PES_OPT_LINE_SEARCH: {
+    title: '几何优化步进受阻（线搜索未找到下降方向）',
+    hint: '当前势能面局部较陡或存在自洽振荡，建议减小最大单步位移或先做预优化。',
+  },
+  PES_XTB_SOLVATION: {
+    title: 'xTB 隐式溶剂配置或输出不匹配',
+    hint: '请核对当前方法对所选溶剂的支持范围，或先切换气相验证结构。',
+  },
+};
+
+export function formatPesScientificError(error?: { code?: string; message: string; detail?: string } | null): FormattedPesScientificError | null {
+  if (!error) return null;
+  let code = error.code;
+  let cleanDetail = error.detail?.trim() || undefined;
+  const parseJsonPayload = (raw?: string) => {
+    if (!raw || !raw.trim().startsWith('{')) return undefined;
+    try {
+      const parsed = JSON.parse(raw) as { code?: unknown; message?: unknown; detail?: unknown };
+      if (parsed && typeof parsed === 'object' && (typeof parsed.code === 'string' || typeof parsed.message === 'string')) {
+        return {
+          code: typeof parsed.code === 'string' ? parsed.code : undefined,
+          message: typeof parsed.message === 'string' ? parsed.message.trim() : undefined,
+          detail: typeof parsed.detail === 'string' ? parsed.detail.trim() : undefined,
+        };
+      }
+    } catch { /* Non-JSON solver output stays verbatim. */ }
+    return undefined;
+  };
+  const fromDetail = parseJsonPayload(cleanDetail);
+  if (fromDetail) {
+    code = code ?? fromDetail.code;
+    cleanDetail = [fromDetail.message, fromDetail.detail].filter(Boolean).join('\n') || undefined;
+  }
+  const fromMessage = parseJsonPayload(error.message);
+  let baseMessage = error.message;
+  if (fromMessage) {
+    code = code ?? fromMessage.code;
+    baseMessage = fromMessage.message || 'PES 计算失败。';
+    cleanDetail = cleanDetail ?? fromMessage.detail;
+  }
+  if (!code && cleanDetail && /Self consistent charge iterator did not converge/i.test(cleanDetail)) {
+    code = 'PES_XTB_SCC';
+  }
+  const known = code ? pesScientificErrorCatalog[code] : undefined;
+  if (known) {
+    return {
+      code,
+      title: known.title,
+      hint: known.hint,
+      detail: cleanDetail && cleanDetail !== known.title ? cleanDetail : undefined,
+    };
+  }
+  return {
+    code,
+    title: baseMessage,
+    detail: cleanDetail && cleanDetail !== baseMessage ? cleanDetail : undefined,
+  };
+}
+
 export const isPesRunLive = (run?: PesRun): boolean => !!run && ['starting', 'running', 'stopping'].includes(run.status);
 export function PesRunControls({ run, stop }: { run: PesRun; stop(): void }) {
   const status = runStatus[run.status];
@@ -260,9 +351,15 @@ export function PesRunControls({ run, stop }: { run: PesRun; stop(): void }) {
     {run.error && gpuFailure &&
       <details className="pes-local-failures"><summary aria-label="查看 GPU 失败原因" title="查看 GPU 失败原因"><span aria-hidden="true">!</span></summary>
         <div role="note"><p>{run.error.message}</p>{run.error.detail&&<pre>{run.error.detail}</pre>}<p>可在基础设置手动选择 CPU 后重新提交。</p></div></details>}
-    {run.error && !gpuFailure && <DismissibleNotice identity={`${run.request.id}:${run.error.message}`}>
-      {run.error.message}{run.error.detail && <details><summary>详情</summary><pre>{run.error.detail}</pre></details>}
-    </DismissibleNotice>}
+    {run.error && !gpuFailure && (() => {
+      const formatted = formatPesScientificError(run.error);
+      if (!formatted) return null;
+      return <DismissibleNotice identity={`${run.request.id}:${formatted.code ?? formatted.title}`}>
+        <strong>{formatted.title}</strong>
+        {formatted.hint && <p className="settings-tool-desc">{formatted.hint}</p>}
+        {formatted.detail && <details><summary>详情</summary><pre>{formatted.detail}</pre></details>}
+      </DismissibleNotice>;
+    })()}
     {run.gpuMemoryLimited && !gpuFailure && <DismissibleNotice identity={`${run.request.id}:gpu-memory`}>
       GPU 显存不足，已采用较省显存的方式继续求值。
     </DismissibleNotice>}

@@ -134,6 +134,88 @@ function identityMatches(expected, actual) {
 		(expected.argv === undefined || isDeepStrictEqual(expected.argv, actual.argv))
 	);
 }
+// One query helper per process. Its input pipe closes with the parent, while
+// independently launched external tasks keep their own native job owners.
+function createProcessIdentityService(spawnProcess = spawn, helper = HELPER) {
+	let session, queued = Promise.resolve();
+	function reference(child, keepAlive) {
+		const method = keepAlive ? "ref" : "unref";
+		for (const handle of [child, child.stdin, child.stdout, child.stderr]) handle[method]?.();
+	}
+	function query(request, timeoutMs) {
+		const deadline = Date.now() + timeoutMs;
+		let released = false;
+		let complete;
+		const reply = new Promise(resolve => { complete = resolve; });
+		const timeout = { status:"unknown", reason:"IDENTITY_CONTROL_TIMEOUT" };
+		const waitTimer = setTimeout(() => { released = true; complete(timeout); }, timeoutMs);
+		const result = queued.then(() => new Promise(resolve => {
+			const remaining = deadline - Date.now();
+			if (released || remaining <= 0) { resolve(timeout); return; }
+			if (!session) {
+				const child = spawnProcess(POWERSHELL,
+					["-NoLogo","-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",helper,"-Service"],
+					{ windowsHide:true, shell:false, stdio:["pipe","pipe","pipe"] });
+				const current = { child, wait:null, output:"", idle:null };
+				session = current;
+				const fail = reason => {
+					clearTimeout(current.idle);
+					if (session === current) session = undefined;
+					current.wait?.({ status:"unknown", reason }, true);
+				};
+				child.once("error", () => fail("IDENTITY_HELPER_UNAVAILABLE"));
+				child.once("close", () => fail("IDENTITY_HELPER_CLOSED"));
+				child.stdin.on("error", () => fail("IDENTITY_HELPER_WRITE_FAILED"));
+				child.stderr.resume();
+				child.stdout.setEncoding("utf8");
+				child.stdout.on("data", chunk => {
+					if (!current.wait) return;
+					current.output += chunk;
+					if (current.output.length > 2 * 1024 * 1024) {
+						fail("IDENTITY_HELPER_OUTPUT_LIMIT");
+						return;
+					}
+					if (!current.output.includes("\n")) return;
+					try { current.wait(JSON.parse(current.output.trim())); }
+					catch { fail("IDENTITY_HELPER_INVALID_REPLY"); }
+				});
+			}
+			const current = session;
+			clearTimeout(current.idle);
+			reference(current.child, true);
+			const timer = setTimeout(() => {
+				if (session === current) session = undefined;
+				current.wait?.(timeout, true);
+			}, remaining);
+			current.wait = (value, stop = false) => {
+				clearTimeout(timer);
+				current.output = "";
+				current.wait = null;
+				if (stop) current.child.kill();
+				else {
+					current.idle = setTimeout(() => {
+						if (session === current) session = undefined;
+						current.child.stdin.end();
+					}, 10000);
+					current.idle.unref();
+				}
+				reference(current.child, false);
+				resolve(value);
+			};
+			try { current.child.stdin.write(JSON.stringify(request) + "\n"); }
+			catch {
+				if (session === current) session = undefined;
+				current.wait({ status:"unknown", reason:"IDENTITY_HELPER_WRITE_FAILED" }, true);
+			}
+		})).catch(() => ({ status:"unknown", reason:"IDENTITY_HELPER_UNAVAILABLE" }));
+		queued = result;
+		result.then(value => { clearTimeout(waitTimer); complete(value); });
+		return reply;
+	}
+	return query;
+}
+const queryWindowsIdentity = createProcessIdentityService();
+
 function createProcessIdentityProvider(options = {}) {
 	const platform = options.platform || process.platform;
 	const helper = options.helperPath || HELPER;
@@ -141,6 +223,7 @@ function createProcessIdentityProvider(options = {}) {
 	async function control(request, timeoutMs = options.controlTimeoutMs || 30000) {
 		if (platform === "darwin") return require("../../macos-process.cjs").control(request, timeoutMs);
 		if (platform !== "win32") return { status: "unknown", reason: "PLATFORM_NOT_IMPLEMENTED" };
+		if (!options.spawn && !options.helperPath) return queryWindowsIdentity(request, timeoutMs);
 		return new Promise((resolve) => {
 			const child = spawnProcess(
 				POWERSHELL,
@@ -367,7 +450,15 @@ function createProcessIdentityProvider(options = {}) {
 				return { verified: false, exitCode: null, reason: "WAIT_ABORTED" };
 			const state = await probe(identity);
 			if (state.status === "dead") {
-				const root = state.rootEnd || (await rootEndEvidence(identity));
+				let root = state.rootEnd || (await rootEndEvidence(identity));
+				// The kernel can report zero immediately, while the independent
+				// launch helper is still publishing the root's actual exit code.
+				const receiptDeadline = context.timeoutMs === undefined
+					? Date.now() + 1000 : started + context.timeoutMs;
+				while (!root && !context.signal?.aborted && Date.now() < receiptDeadline) {
+					await delay(Math.min(context.pollMs || 100, receiptDeadline - Date.now()));
+					root = await rootEndEvidence(identity);
+				}
 				return {
 					verified: true,
 					exitCode: root?.exitCode ?? null,
@@ -496,7 +587,10 @@ function createProcessIdentityProvider(options = {}) {
 	return {
 		inspect,
 		async inspectWriterOwners(pids) {
-			const { hostId, computerName, ...evidence } = await control({ action: "writer-owners", pids: [...new Set(pids)].filter(pid => Number.isInteger(pid) && pid > 0 && pid <= 0xffffffff) }, options.controlTimeoutMs || 3500);
+			// macOS can spend several seconds validating a newly copied app's helper.
+			// Extend only self-identification. Other lock owners retain the normal deadline.
+			const ownerTimeout = platform === "darwin" && pids.includes(process.pid) ? 15000 : 3500;
+			const { hostId, computerName, ...evidence } = await control({ action: "writer-owners", pids: [...new Set(pids)].filter(pid => Number.isInteger(pid) && pid > 0 && pid <= 0xffffffff) }, options.controlTimeoutMs || ownerTimeout);
 			return hostId && computerName ? { ...evidence, hostId: digest(`${hostId}:${computerName.toLowerCase()}`) } : evidence;
 		},
 		probe,
@@ -511,6 +605,8 @@ function createProcessIdentityProvider(options = {}) {
 	};
 }
 module.exports = {
+	createProcessIdentityService,
+	queryWindowsIdentity,
 	createProcessIdentityProvider,
 	identityMatches,
 	validateArgumentSerialization,

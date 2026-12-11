@@ -3,13 +3,13 @@
   "sourceFiles": [
     {
       "path": "desktop/chemistry/engine.py",
-      "bytes": 58738,
-      "sha256": "39d0b122cde55bf859340470a511c212ea13586688db8f3b0c6db35544ca4998"
+      "bytes": 58348,
+      "sha256": "008d0d2a02088056f892f2fb036b1caf9956135c64c5e8680898218eb5c5cfdc"
     },
     {
       "path": "desktop/chemistry/dynamics.py",
-      "bytes": 6532,
-      "sha256": "bdcaccc603e149af2f2a2cdb1b81fd0963890653af17c1b93b63cca71a5c4b08"
+      "bytes": 6967,
+      "sha256": "219dc6fb1c83175e5c1c3fab2c5acb7d223240209044584d6405fb49a1fd6ac7"
     },
     {
       "path": "desktop/chemistry/dynamics_native_md.py",
@@ -58,13 +58,18 @@
     },
     {
       "path": "desktop/chemistry/pes_libxtb.py",
-      "bytes": 48714,
-      "sha256": "a6208516085a87612106291a4a60bc1cc7a27443f7752f45891de27903b31422"
+      "bytes": 53781,
+      "sha256": "173ca76c803d95b40d60cfb6fdbff8dde5899379bf263b7c850489bdb636a382"
     },
     {
       "path": "desktop/chemistry/pes_net.py",
       "bytes": 22869,
       "sha256": "9037a3993f74550c9e3ce9746671df42a31e59ab37504db5302691c6d865e200"
+    },
+    {
+      "path": "desktop/chemistry/pes_net_cuda_failure.py",
+      "bytes": 7588,
+      "sha256": "7b40e79fdf0caf1643a5bba67bd5dac6d26e59fe8447fa818d90c3131e6839eb"
     },
     {
       "path": "desktop/chemistry/pes_net_workload.py",
@@ -83,8 +88,8 @@
     },
     {
       "path": "desktop/chemistry/pes_delta_alpb_process.py",
-      "bytes": 8515,
-      "sha256": "6005d37e957fc2589bb9767d58c0f6115b51f1a2c62d1e5e544aa1c89371704c"
+      "bytes": 8529,
+      "sha256": "1911c9c7eec80bbea468810b11b421c049cc48e6c74d657bf385e12ac151a6f3"
     },
     {
       "path": "desktop/chemistry/pes_net_protocol.py",
@@ -93,8 +98,8 @@
     },
     {
       "path": "desktop/chemistry/runtime_launcher.py",
-      "bytes": 9046,
-      "sha256": "d4b9c61b7d19098ccfb2218ef4dd2cbd39efe6a48055d215c8f479dbc63740da"
+      "bytes": 9187,
+      "sha256": "ab95e0b854c0d4f9f6ad731b5e798a316ed599309638c48527ab444233c0b8e2"
     },
     {
       "path": "desktop/chemistry/diagnostics.py",
@@ -113,8 +118,8 @@
     },
     {
       "path": "desktop/chemistry/orbitals.py",
-      "bytes": 42907,
-      "sha256": "e4bd80068a819af6449a5f443d9dfd46480129ba28d4d6bfde0b772185cd4a13"
+      "bytes": 43617,
+      "sha256": "aeb987e4c81c08c3303cdc3bb13482f92e61682fb84b3fbcc70514f9356f6845"
     },
     {
       "path": "desktop/chemistry/gxtb_molden.py",
@@ -123,8 +128,8 @@
     },
     {
       "path": "desktop/chemistry/orbitals_worker.py",
-      "bytes": 20169,
-      "sha256": "2f1e95dcb48e2d568a25d9776d08bfad20a0816124fd8df655f6dfd20b111237"
+      "bytes": 22666,
+      "sha256": "21478652055a64a3cef3089f554c5dd61c685749a8d6b668c3f403e5c373cda1"
     },
     {
       "path": "desktop/chemistry/analysis_result_wire.py",
@@ -133,8 +138,8 @@
     },
     {
       "path": "desktop/chemistry/wavefunction_analysis.py",
-      "bytes": 39615,
-      "sha256": "b5287ba4b1606136a7992192782cb73c3e02d52478a95f352e2bea6c510921eb"
+      "bytes": 39788,
+      "sha256": "5e60360cf7d02b5c8dd2ef665811364d28374d5f01a1303445f03cd30d7243a2"
     },
     {
       "path": "desktop/chemistry/wavefunction_prerequisites.py",
@@ -148,13 +153,13 @@
     },
     {
       "path": "desktop/chemistry/empirical_worker.py",
-      "bytes": 4010,
-      "sha256": "584123bf1dcfd662748710baaa302e5cdbdc56b5f116b5a3a19f8fd77853f433"
+      "bytes": 4173,
+      "sha256": "43895ca2ec4bd9c4d4549aa77a461d2bcbfc5ada846923c4e39277786d4c7763"
     },
     {
       "path": "desktop/chemistry/surface_worker.py",
-      "bytes": 8868,
-      "sha256": "951d485a0e41bac5d28b19f06f9b78c3129a7ad3ccb5a1be0577100023a65f4c"
+      "bytes": 9009,
+      "sha256": "040b161d965533802e48062477a1d3263d6f76a39a37fac0b908f1c5a8cb7972"
     },
     {
       "path": "desktop/chemistry/surface_analysis.py",
@@ -173,13 +178,13 @@
     },
     {
       "path": "desktop/chemistry/interaction_analysis.py",
-      "bytes": 45142,
-      "sha256": "cf6c6e871b7fdba1e7dfce1b6f2a3ef086ca6b0836261aa3fe8b4758c0b3cc8e"
+      "bytes": 46308,
+      "sha256": "54240c562c97525cc1f4b24373710bcbd22e0a58d447d7c3bee80d4b5e21c6a6"
     },
     {
       "path": "desktop/chemistry/interaction_worker.py",
-      "bytes": 8256,
-      "sha256": "eff4941d94fe7d7eb8cf3ab23702df5ce08eff815e9572c7d007d0a0b1c686fa"
+      "bytes": 8397,
+      "sha256": "ecb04e89368385eaac9f7e58d1fa2029b6d121f22f866203ed50e36760211123"
     },
     {
       "path": "desktop/chemistry/multiwfn_progress.py",
@@ -198,8 +203,8 @@
     },
     {
       "path": "desktop/chemistry/electronic_analysis_worker.py",
-      "bytes": 13242,
-      "sha256": "623de68b7b6ecba6878dee3c34add4ab08444b7c469ed152bbc6d0689879ddc4"
+      "bytes": 13383,
+      "sha256": "c76982f0555d185ce0b2a95ca6811c40534a5505040a8b07e8f9cecc3834c9eb"
     },
     {
       "path": "desktop/chemistry/orca_excitation.py",
@@ -208,18 +213,18 @@
     },
     {
       "path": "desktop/chemistry/xtb_periodic.py",
-      "bytes": 40888,
-      "sha256": "f55be68e4af781bf535d88333d1066cebc5f4c7e9c120c389180b3856d6eda91"
+      "bytes": 41058,
+      "sha256": "4c5770610bce00ace06fce6f7210612eb2e40fa05fd62f6b1679ee0d7573150c"
     },
     {
       "path": "desktop/chemistry/crystal_modeling.py",
-      "bytes": 29673,
-      "sha256": "f2c561c81cc74b96bb1701c0fe5567382e83c0390f15fd2575dd68e3ea9053cf"
+      "bytes": 29814,
+      "sha256": "9055f60cabc107a444ce99654cb1166ea5a0af4ebc787054dfada63f5fde3567"
     },
     {
       "path": "desktop/chemistry/crystal_worker.py",
-      "bytes": 2678,
-      "sha256": "445b9476b58780b6f3d5f79339f8416169fd6404e27aaed8fa35f61cee32bef7"
+      "bytes": 2819,
+      "sha256": "509263584ccae6f1d16291427d1e8f6da47d7d605b12ab93bf42fd90d6485aa1"
     },
     {
       "path": "desktop/chemistry/xtb_periodic_bonds.py",
@@ -228,8 +233,8 @@
     },
     {
       "path": "desktop/chemistry/advanced_path.py",
-      "bytes": 63869,
-      "sha256": "17ca58d8e6196113d15059d40bdeab55647658fea8ee6dde4ec6c4856ebe82db"
+      "bytes": 64010,
+      "sha256": "e2d29cbb6d0dd6215ab4be4d7e75fb27534e8e1cd4f0dd4273d0f0e45655f42c"
     },
     {
       "path": "desktop/chemistry/native_stdin.py",
@@ -238,8 +243,8 @@
     },
     {
       "path": "desktop/chemistry/conformer_sampling.py",
-      "bytes": 33649,
-      "sha256": "8466b5c4f89268441b03da0846b3963b0def14bfa09d882e762620c412f37b28"
+      "bytes": 34148,
+      "sha256": "a4fec77df94007660d8ebb777007f05b725413397c0a9006b8184f7588090eda"
     },
     {
       "path": "desktop/chemistry/conformer_gfnff.py",
@@ -295,8 +300,8 @@
   "builderSources": [
     {
       "path": "scripts/native/build.py",
-      "bytes": 31628,
-      "sha256": "c8077776119d566a1de72c0da164d6c78b34c662de201ad1b7146deaa559b783"
+      "bytes": 32414,
+      "sha256": "947b6ab6bd9d22a7bd713d1c08f6d9988155f045efec6f1795fbc2154fd428fb"
     },
     {
       "path": "scripts/native/common.py",
@@ -310,8 +315,13 @@
     },
     {
       "path": "desktop/packaging/native-engine.spec",
-      "bytes": 4094,
-      "sha256": "235f1774f33c9974d3b81fedece11e8267e72ffd0a248a0db4f10c1f85d54221"
+      "bytes": 4161,
+      "sha256": "cfd563db98cbd1a79fa5246fb24e602542e6a893e5dc4b9b7337fb361dada6cd"
+    },
+    {
+      "path": "desktop/packaging/windows-wmi-runtime-hook.py",
+      "bytes": 163,
+      "sha256": "2b5a152e1ed2c25c5623a9fd5efe4e60aa1b97afabfe10c6cdc461b8917f673b"
     },
     {
       "path": "scripts/native/runtime_pruning.py",

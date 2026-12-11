@@ -3,11 +3,15 @@ import type { NetModelAssetId } from './net-model-settings';
 
 export type NetInstallDevice = 'cpu' | 'gpu';
 export type NetInstallPart = 'environment' | 'weight';
+export type NetMirrorPolicy = 'auto-cn' | 'official';
 export const ANYSOLV_INSTALL_ASSET = 'anysolv-compact';
-export type NetInstallAssetId = NetModelAssetId | typeof ANYSOLV_INSTALL_ASSET;
+export const SHARED_TORCH_INSTALL_ASSET = 'shared-torch';
+export type NetInstallAssetId = NetModelAssetId | typeof ANYSOLV_INSTALL_ASSET | typeof SHARED_TORCH_INSTALL_ASSET;
 export type NetInstallRequest =
   | { action: 'status' | 'storage' | 'clear-temp' }
   | { action: 'cancel'; assetId?: NetInstallAssetId; device?: NetInstallDevice; part?: NetInstallPart }
+  | { action: 'set-mirror-policy'; policy: NetMirrorPolicy }
+  | { action: 'import-offline-bundle'; archivePath?: string; device?: NetInstallDevice }
   | { action: 'plan' | 'install'; assetId: NetInstallAssetId; device?: NetInstallDevice; part?: NetInstallPart; mirror?: 'official' | 'hf-mirror' };
 
 export interface NetInstallEnvironment {
@@ -18,7 +22,7 @@ export interface NetInstallEnvironment {
   downloadBytes?: number;
   python?: string;
   torch?: string;
-  cuda?: string;
+  cuda?: string | null;
   sharedReady?: boolean;
   sharedPath?: string;
 }
@@ -41,6 +45,14 @@ export interface NetInstallSnapshot {
   jobs?: NetInstallSnapshot[];
   stage?: 'queued'|'connecting'|'downloading'|'verifying'|'extracting'|'compiling'|'activating';
   host?: string;
+  mirrorPolicy?: NetMirrorPolicy;
+  activeMirrorHost?: string;
+  resumedBytes?: number;
+  cpuLightweightAvailable?: boolean;
+  sharedNetRoot?: string;
+  offlineBundleOutcome?: 'cancelled' | 'failed' | 'imported';
+  offlineBundleImportedBytes?: number;
+  offlineBundleArtifactCount?: number;
   fileName?: string;
   speedBytesPerSec?: number;
   /** 1-based item in the current stage, when the installer provides a reliable total. */

@@ -558,3 +558,21 @@ test("OUTCAR excludes inner-SCF TOTEN from ionic energy series", () => {
   const x = outcar("Iteration 1( 1)\n free energy TOTEN = 500 eV\n" + force);
   assert.deepEqual(x.energies, [-4.2]);
 });
+
+test("workbench masks survive vacuum centering, duplication and legacy project reload", () => {
+  const input = "mask\n1\n3 0 0\n0 3 0\n0 0 10\nSi\n2\nSelective dynamics\nDirect\n0 0 .15 F F F\n.5 .5 .35 T F T\n";
+  const model = JSON.parse(JSON.stringify(hostModel(input)));
+  const masks = [[false, false, false], [true, false, true]];
+  const centered = hostTransform(model, {
+    type: "vacuum", axis: 2, vacuum: 15, center: true, unwrap: true,
+  });
+  const slab = parsePoscar(centered.poscar);
+  near(slabInfo(slab).gap, 15);
+  near((slab.atoms[0].f[2] + slab.atoms[1].f[2]) / 2, 0.5);
+  assert.deepEqual(slab.atoms.map(a => a.flags), masks);
+  const expanded = hostTransform(centered.updated, { type: "supercell", repeat: [2, 1, 1] });
+  const flags = parsePoscar(expanded.poscar).atoms.map(a => a.flags);
+  assert.deepEqual(flags.sort(), [...masks, ...masks].sort());
+  model.draft.assignments.frozenAtomIds = [model.draft.structure.atoms[1].id];
+  assert.deepEqual(parsePoscar(hostPoscar(model)).atoms[1].flags, masks[0]);
+});

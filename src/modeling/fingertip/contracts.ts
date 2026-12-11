@@ -274,6 +274,7 @@ export interface FingertipEvent extends FingertipIdentity {
   frame?: FingertipFrame;
   frames?: FingertipFrame[];
   message?: string;
+  errorCode?: string;
   backend?: string;
   resourceGrant?: unknown;
   provenance?: Record<string, unknown>;

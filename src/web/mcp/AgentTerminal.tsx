@@ -9,6 +9,7 @@ export default function AgentTerminal({ bridge, visible, floating }: { bridge: A
   const mac = navigator.userAgent.includes('Macintosh');
   const container = useRef<HTMLDivElement>(null);
   const emulation = useRef<{ terminal: Terminal; fit: FitAddon } | null>(null);
+  const openedDocRef = useRef<Document | null>(null);
   const currentId = useRef<string | null>(null);
   const [client, setClient] = useState<TerminalClient>('powershell');
   const [phase, setPhase] = useState<'idle' | 'starting' | 'running' | 'stopping'>('idle');
@@ -18,7 +19,7 @@ export default function AgentTerminal({ bridge, visible, floating }: { bridge: A
     const element = container.current;
     if (!element) return;
     const terminal = new Terminal({
-      cursorBlink: true,
+      cursorBlink: false,
       fontFamily: mac ? 'Menlo, monospace' : 'Cascadia Mono, Consolas, Microsoft YaHei, monospace',
       fontSize: Number.parseFloat(getComputedStyle(element).fontSize) || 13,
       lineHeight: 1.24,
@@ -26,6 +27,7 @@ export default function AgentTerminal({ bridge, visible, floating }: { bridge: A
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(element);
+    openedDocRef.current = element.ownerDocument;
     emulation.current = { terminal, fit };
     const report = (error: unknown) => setNotice(agentPanelError(error));
     const unsubscribe = bridge.onTerminalEvent(event => {
@@ -69,6 +71,7 @@ export default function AgentTerminal({ bridge, visible, floating }: { bridge: A
       resize.dispose();
       terminal.dispose();
       emulation.current = null;
+      openedDocRef.current = null;
       const id = currentId.current;
       currentId.current = null;
       if (id) void bridge.terminalStop(id).catch(() => undefined);
@@ -81,8 +84,11 @@ export default function AgentTerminal({ bridge, visible, floating }: { bridge: A
     const view = element?.ownerDocument.defaultView;
     if (!element || !engine || !view) return;
     const { terminal, fit } = engine;
-    // Rebind xterm's display to the adopted DOM window using the same emulator and PTY.
-    terminal.open(element);
+    // Rebind xterm's display only when adopted into a different DOM document (float/dock).
+    if (openedDocRef.current !== element.ownerDocument) {
+      terminal.open(element);
+      openedDocRef.current = element.ownerDocument;
+    }
     const syncTheme = () => {
       const surface = view.getComputedStyle(element);
       terminal.options.theme = {
@@ -101,7 +107,12 @@ export default function AgentTerminal({ bridge, visible, floating }: { bridge: A
     return () => observer.disconnect();
   }, [bridge, floating]);
 
-  useEffect(() => { if (visible) emulation.current?.fit.fit(); }, [visible]);
+  useEffect(() => {
+    const engine = emulation.current;
+    if (!engine) return;
+    engine.terminal.options.cursorBlink = visible && phase === 'running';
+    if (visible) engine.fit.fit();
+  }, [visible, phase]);
 
   async function start() {
     const engine = emulation.current;

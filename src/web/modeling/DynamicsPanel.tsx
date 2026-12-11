@@ -14,7 +14,7 @@ import { useProjectState } from '../../projects/ui-state';
 import { XtbElectronicFields } from './XtbOptimizationPanel';
 import SimulationCurveMonitor from './SimulationCurveMonitor';
 import { ConformerDeviceField, ConformerMethodField, conformerNetMethods } from '../advanced/ConformerMethodFields';
-import { isPesNetMethod } from '../../modeling/pes/contracts';
+import { isPesNetMethod, isPesTrainedStateNetMethod } from '../../modeling/pes/contracts';
 import { NetDispersionFields } from './NetDispersionFields';
 import { NetSolvationFields } from './NetSolvationFields';
 import { netDispersionLabel, type NetDispersionSettings } from '../../modeling/pes/dispersion';
@@ -114,10 +114,10 @@ export default function DynamicsPanel({controller,disabled=false,compact=true,be
           <InputSettingsAction disabled={!active||state.status==='stopping'} onClick={()=>void stop()}>停止</InputSettingsAction>
         </div>
       </div>
-      {electronicState&&onElectronicStateChange&&<XtbElectronicFields prefix="MD" {...electronicState} method={method} periodic={periodic||net}
-        electronicRawText={electronicRawText} onElectronicRawTextChange={onElectronicRawTextChange} onElectronicRawTextCommit={onElectronicRawTextCommit} electronicDisabled={electronicDisabled} electronicWarning={electronicWarning}
+      {electronicState&&onElectronicStateChange&&(()=>{const trainedState=isPesTrainedStateNetMethod(method,periodic);return <XtbElectronicFields prefix="MD" {...electronicState} method={method} periodic={periodic} trainedState={trainedState}
+        electronicRawText={electronicRawText} onElectronicRawTextChange={onElectronicRawTextChange} onElectronicRawTextCommit={onElectronicRawTextCommit} electronicDisabled={electronicDisabled} electronicWarning={trainedState?undefined:electronicWarning}
         multiplicityLabel="自旋多重度" disabled={disabled||active||startPending} onElectronicStateChange={onElectronicStateChange}
-        solvation={solvation} onSolvationChange={solvation=>update({solvation})}/>}
+        solvation={solvation} onSolvationChange={solvation=>update({solvation})}/>;})()}
       {net&&<>
         <InputSettingsRow><ConformerDeviceField ariaLabel="MD设备" device={device} disabled={disabled||active||startPending}
           onChange={device=>update({device})}/></InputSettingsRow>

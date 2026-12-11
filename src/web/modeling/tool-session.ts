@@ -1,4 +1,4 @@
-import { defaultNetDevice } from '../../modeling/pes/default-net-device';
+import { defaultNetDevice as platformNetDevice } from '../../modeling/pes/default-net-device';
 import {checkedNetDispersion,type NetDispersionSettings} from '../../modeling/pes/dispersion';
 import type { ClipboardPayload, MeasurementSession, MeasurementState } from '../../modeling/contracts';
 import { isXtbMethod, supportsXtbOperation, XTB_ALPB_PRESETS, xtbSolvents, type XtbNativeMethod } from '../../core/xtb-capabilities';
@@ -48,15 +48,26 @@ export interface NetOptimizationPreferences extends OptimizationSettings {
   dispersion?: NetDispersionSettings;
   rebuildBonds?: boolean;
 }
-export const defaultNetOptimizationPreferences: Readonly<NetOptimizationPreferences> = {method:'aimnet2-auto',device:defaultNetDevice,rebuildBonds:true};
-export function workspaceNetSettings(preferences:WorkspaceOptimizationPreferences,periodic:boolean):NetOptimizationPreferences {
+export const defaultNetOptimizationPreferences: Readonly<NetOptimizationPreferences> = {method:'aimnet2-auto',device:platformNetDevice,rebuildBonds:true};
+let hostDefaultNetDevice: 'gpu'|'cpu' = platformNetDevice;
+export function setDefaultNetDevice(device: 'gpu'|'cpu'): void {
+  hostDefaultNetDevice = device;
+}
+export function defaultNetDevice(): 'gpu'|'cpu' {
+  return hostDefaultNetDevice;
+}
+export function workspaceNetSettings(
+  preferences:WorkspaceOptimizationPreferences,
+  periodic:boolean,
+  fallbackDevice:'gpu'|'cpu'=hostDefaultNetDevice,
+):NetOptimizationPreferences {
   const saved=periodic?preferences.periodicNet:preferences.net;
   const level=preferences.calculationLevel;
-  if(level&&isPesNetMethod(level.method))return {...defaultNetOptimizationPreferences,...saved,method:level.method,device:level.device??defaultNetDevice};
-  if(!periodic)return {...defaultNetOptimizationPreferences,...saved};
+  if(level&&isPesNetMethod(level.method))return {...defaultNetOptimizationPreferences,...saved,method:level.method,device:level.device??fallbackDevice};
+  if(!periodic)return {...defaultNetOptimizationPreferences,device:fallbackDevice,...saved};
   const available=(Object.keys(periodicNetMethods) as NetMethod[]).find(method=>periodicPesOperationAvailable(method,'opt'));
   const method=saved&&periodicPesOperationAvailable(saved.method,'opt')?saved.method:available??'orb-v3-omat';
-  return {...defaultNetOptimizationPreferences,...saved,method};
+  return {...defaultNetOptimizationPreferences,device:fallbackDevice,...saved,method};
 }
 export function availableOrdinaryOptimizer(method:string,periodic:boolean,optimizer:OrdinaryOptimizer):boolean {
   return periodic?periodicPesOperationAvailable(method,'opt',optimizer):optimizer!=='precon-exp';

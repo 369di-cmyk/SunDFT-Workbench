@@ -1,3 +1,4 @@
+import { deepJsonEqual } from '../../core/deep-equal';
 import type { Structure } from '../../core/types';
 import { graphFingerprint } from '../../core/modeling/graph';
 import { acceptTransportedFixedAtom } from '../../core/modeling/transported-cartesian';
@@ -10,7 +11,7 @@ const exactBonds = (structure: Structure) => JSON.stringify((structure.bonds ?? 
 /** Native coordinate frames normally preserve the input atom and bond order. */
 function sameOrderedDynamicsGraph(reference: Structure, candidate: Structure): boolean {
   if (reference.charge !== candidate.charge || reference.multiplicity !== candidate.multiplicity
-    || JSON.stringify(reference.cell ?? null) !== JSON.stringify(candidate.cell ?? null)) return false;
+    || !deepJsonEqual(reference.cell ?? null, candidate.cell ?? null)) return false;
   if (!candidate.atoms.every((atom, index) => {
     const original = reference.atoms[index];
     return (atom.formalCharge ?? 0) === (original.formalCharge ?? 0)
@@ -84,7 +85,7 @@ function checkDynamicsStructure(reference: Structure, candidate: Structure, mova
   if (candidate.atoms.some(atom => ![atom.x, atom.y, atom.z].every(Number.isFinite))) throw new Error('动态帧存在非有限坐标。');
   const sameOrderedGraph = sameOrderedDynamicsGraph(reference, candidate);
   if (!sameOrderedGraph && graphFingerprint(reference) !== graphFingerprint(candidate)) throw new Error('动态帧键图、晶胞或电子态改变。');
-  if (JSON.stringify(reference.periodicSource ?? null) !== JSON.stringify(candidate.periodicSource ?? null)) throw new Error('动态帧周期来源改变。');
+  if (!deepJsonEqual(reference.periodicSource ?? null, candidate.periodicSource ?? null)) throw new Error('动态帧周期来源改变。');
   if ((!sameOrderedGraph && exactBonds(reference) !== exactBonds(candidate)) || reference.atoms.some((atom, index) => atom.stereoParity !== candidate.atoms[index].stereoParity)) throw new Error('动态帧真实键级或立体定义改变。');
   const movable = new Set(movableAtomIds);
   if (movable.size !== movableAtomIds.length || movableAtomIds.some(id => !ids.has(id))) throw new Error('动态可动原子身份无效。');

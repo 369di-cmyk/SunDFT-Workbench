@@ -1,4 +1,4 @@
-"""Exercise the 2.2.1 fingertip worker and optional Multiwfn grid on real water coordinates."""
+"""Exercise the 2.2.6 fingertip worker and optional Multiwfn grid on real water coordinates."""
 import argparse
 import base64
 import json

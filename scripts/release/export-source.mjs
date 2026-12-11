@@ -4,12 +4,12 @@ import {readFile,readdir,lstat,mkdir,writeFile} from 'node:fs/promises';
 import {resolve,join,relative,dirname,isAbsolute} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
-import {ROOT,createPortableContract} from './contract.mjs';
+import {ROOT,createPortableContract,productVersionMetadata,assertProductLicense} from './contract.mjs';
 import {desktopAppearancePreviewFiles} from '../prepare-chemistry.mjs';
 import {skillSourceDirectory} from './portable-harness.mjs';
 export const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 export const encoded=value=>Buffer.from(JSON.stringify(value,null,2)+'\n');
-export const NATIVE_BUILDERS=Object.freeze(['scripts/native/build.py','scripts/native/common.py','scripts/native/prepare.py','desktop/packaging/native-engine.spec','scripts/native/runtime_pruning.py','desktop/packaging/native-runtime-win11-recipe.json','src/data/conformer-solvation.json','scripts/native/finite_empirical_extension.py','desktop/chemistry/finite_empirical_accel.c']);
+export const NATIVE_BUILDERS=Object.freeze(['scripts/native/build.py','scripts/native/common.py','scripts/native/prepare.py','desktop/packaging/native-engine.spec','desktop/packaging/windows-wmi-runtime-hook.py','scripts/native/runtime_pruning.py','desktop/packaging/native-runtime-win11-recipe.json','src/data/conformer-solvation.json','scripts/native/finite_empirical_extension.py','desktop/chemistry/finite_empirical_accel.c']);
 // xTB patch sources belong to the separately built xTB runtime. Do not add
 // them to engine builderSources: reused engine receipts bind that exact list.
 export const XTB_PATCH_BUILDERS=Object.freeze(['scripts/native/xtb-initial-velocity.f90','scripts/native/patch-xtb-initial-velocity.py','scripts/native/rebuild-xtb-initial-velocity.py','scripts/native/compose-xtb-initial-velocity.py']);
@@ -151,9 +151,14 @@ export async function correspondingSourceMaterials(root=ROOT){
   }
   return planned;
 }
-export async function sourcePlan({root=ROOT,sourceCommit,licenseDirectory,runtimeLockOverrides={}}){
+export async function sourcePlan({root=ROOT,sourceCommit,licenseDirectory,runtimeLockOverrides={},purpose='public'}){
   root=resolve(root);assert(/^[a-f0-9]{40}$/.test(sourceCommit??''),'Main supplies exact frozen source commit');assert(licenseDirectory&&isAbsolute(licenseDirectory),'Explicit reviewed material directory required');
-  const pkg=JSON.parse(await checked(join(root,'package.json'))),c=createPortableContract({root}),planned=new Map(),guards=[],transforms=[];
+  assert(['public','engineering'].includes(purpose),'Unknown source export purpose');
+  const pkg=JSON.parse(await checked(join(root,'package.json'))),metadata=productVersionMetadata(pkg);
+  assert(!metadata.developmentOnly||purpose==='engineering','Development builds require explicit engineering source export');
+  const licensePath=join(root,'LICENSE.txt'),rootLicense=await checked(licensePath);
+  assertProductLicense(rootLicense.toString('utf8'),metadata.version);
+  const c=createPortableContract({root}),planned=new Map(),guards=[],transforms=[];
   async function add(name,bytes,source,reason){cleanMember(name);assert(!planned.has(name.toLowerCase()),'Duplicate public member '+name);planned.set(name.toLowerCase(),{name,bytes});const input=source?await checked(source):null;if(input&&!reason)assert(bytes.equals(input),'Source changed during selection');if(input)guards.push({path:source,bytes:input.length,sha256:sha(input)});if(reason)transforms.push({path:name,reason,input:input?{bytes:input.length,sha256:sha(input)}:null,output:{bytes:bytes.length,sha256:sha(bytes)}});}
   async function tree(relativeRoot,filter=()=>true){for(const row of await filesBelow(join(root,relativeRoot))){const name=relativeRoot+'/'+row.path;if(filter(row.path))await add(name,row.bytes,join(root,name));}}
   await tree('src',name=>!name.endsWith('/README.md'));
@@ -179,7 +184,9 @@ export async function sourcePlan({root=ROOT,sourceCommit,licenseDirectory,runtim
   }
   for(const name of ['scripts/native/assemble-xtb-v208.py','scripts/native/build-xtb-v208-fire.py','scripts/portable/pes-libxtb-runtime.mjs','scripts/portable/refresh-pes-product-runtime.mjs','scripts/portable/externalize-gxtb-runtime.mjs','scripts/prepare-pes-libxtb.mjs','scripts/relink-pes-libxtb.mjs'])await add(name,await checked(join(root,name)),join(root,name));
   for(const name of ['scripts/prepare-preload.mjs','scripts/prepare-conformer-batch-runtime.mjs','scripts/prepare-task-system.mjs','desktop/preload-managed-results.cjs'])await add(name,await checked(join(root,name)),join(root,name));
-  for(const name of [...NATIVE_BUILDERS.filter(name=>name!=='src/data/conformer-solvation.json'),...XTB_PATCH_BUILDERS,'desktop/launcher/sciyue-launcher.c','desktop/launcher/version.rc','scripts/portable/launcher.mjs','scripts/portable/io.mjs','scripts/portable-package-layout.mjs','scripts/3dmol-bond-primitives.cjs','scripts/prepare-chemistry.mjs','scripts/prepare-runtime-assets.mjs','scripts/prepare-workbench-preferences.mjs','scripts/prepare-structure-provenance.mjs','scripts/desktop-start.mjs','scripts/desktop-dev.mjs','scripts/portable/assets/sciyue.ico','index.html','vite.config.ts','package-lock.json','LICENSE.txt'])await add(name,await checked(join(root,name)),join(root,name));
+  for(const name of ['desktop/launcher/installed-launcher.c','desktop/launcher/es-worker-job.c','desktop/launcher/embed-sea.c','desktop/launcher/es-mcp-dpapi.c','scripts/build-wave-native.mjs'])await add(name,await checked(join(root,name)),join(root,name));
+  for(const name of [...NATIVE_BUILDERS.filter(name=>name!=='src/data/conformer-solvation.json'),...XTB_PATCH_BUILDERS,'desktop/launcher/sciyue-launcher.c','desktop/launcher/version.rc','scripts/portable/launcher.mjs','scripts/portable/io.mjs','scripts/portable-package-layout.mjs','scripts/3dmol-bond-primitives.cjs','scripts/prepare-chemistry.mjs','scripts/prepare-runtime-assets.mjs','scripts/prepare-workbench-preferences.mjs','scripts/prepare-structure-provenance.mjs','scripts/desktop-start.mjs','scripts/desktop-dev.mjs','scripts/portable/assets/sciyue.ico','index.html','vite.config.ts','package-lock.json'])await add(name,await checked(join(root,name)),join(root,name));
+  await add('LICENSE.txt',rootLicense,licensePath);
   const artifactHelpers=join(root,'scripts/portable-artifact-identity.mjs');
   await add('scripts/portable-artifact-identity.mjs',publicArtifactPathHelpers(await checked(artifactHelpers)),artifactHelpers,'Public IO uses the unchanged packageRelativePath guard only; omit developer desktop target and internal delivery/acceptance functions');
   const icon=JSON.parse(await checked(join(root,'scripts/portable/assets/source.json')));delete icon.historicalProvenance;
@@ -187,6 +194,8 @@ export async function sourcePlan({root=ROOT,sourceCommit,licenseDirectory,runtim
   await add('scripts/portable/contract.mjs',Buffer.from("export {ROOT,createPortableContract,runId,assertCurrentRoot} from '../release/contract.mjs';\n"),null,'Public launcher contract has no old internal receipt constants');
   // The legacy internal assembler requires developer-local candidates and weights.
   await tree('scripts/release',name=>name!=='assemble-v212-offline.mjs'&&!name.endsWith('.test.mjs')&&!name.endsWith('.test.py')&&!name.includes('__pycache__/'));
+  const netRecipe='scripts/portable/net-install-recipe.py';
+  await add(netRecipe,await checked(join(root,netRecipe)),join(root,netRecipe));
   await tree('third-party/build-inputs');
   for(const row of await correspondingSourceMaterials(root))await add(row.name,row.bytes,row.source);
   for(const name of ['native-runtime','native-toolchain','xtb-runtime']){
@@ -210,23 +219,31 @@ export async function sourcePlan({root=ROOT,sourceCommit,licenseDirectory,runtim
   const ts=JSON.parse(await checked(join(root,'tsconfig.json')));ts.include=['src','vite.config.ts'];delete ts.exclude;await add('tsconfig.json',encoded(ts),join(root,'tsconfig.json'),'Product-only TypeScript build; private test corpus is not exported');
   const commands=['prepare:chemistry','prepare:runtime','predev','prebuild','dev','build','preview','prepare:desktop','desktop:start','desktop:dev'];pkg.scripts=Object.fromEntries(commands.map(k=>[k,pkg.scripts[k]]));await add('package.json',encoded(pkg),join(root,'package.json'),'Expose supported standalone source commands; locked dependencies/version unchanged');
   const licenseIndexBytes=await checked(join(licenseDirectory,'SOURCE_INDEX.json')),licenseIndex=JSON.parse(licenseIndexBytes);
-  assert.equal(licenseIndex.schema,'ester-public-license-materials/v2');assert.equal(licenseIndex.version,pkg.version);
+  assert.equal(licenseIndex.schema,'ester-public-license-materials/v2');
+  const reviewedVersions=[pkg.version];
+  if(purpose==='engineering'&&metadata.developmentOnly&&metadata.releaseChannel==='beta')reviewedVersions.push(pkg.version.replace(/-dev[1-9]\d*$/,''));
+  assert(reviewedVersions.includes(licenseIndex.version),'License materials index version differs from source export');
   for(const row of licenseIndex.files){cleanMember('licenses/'+row.path);await add('licenses/'+row.path,verifyCorrespondingSourceMember(row,await checked(join(licenseDirectory,row.path))),join(licenseDirectory,row.path));}
   await add('licenses/SOURCE_INDEX.json',licenseIndexBytes,join(licenseDirectory,'SOURCE_INDEX.json'));
+  const netNotice='licenses/NET-RUNTIME-NOTICE.md', currentNotice=join(root,netNotice);
+  if (!planned.has(netNotice.toLowerCase())) await add(netNotice,await checked(currentNotice),currentNotice);
+  else assert((await checked(currentNotice)).equals(planned.get(netNotice.toLowerCase()).bytes),'Indexed NET notice differs from the current product source');
   for(const name of ['README.md','BUILDING.md'])await add(name,await checked(join(root,'scripts/release/templates',name)),null,'Public build documentation template');
   const native={schema:'sy-source-native-identity/v1',sourceFiles:[],builderSources:[],xtbPatchSources:[]};
   for(const name of profile.nativeSources){const bytes=await checked(join(root,name));native.sourceFiles.push({path:name,bytes:bytes.length,sha256:sha(bytes)});}
   for(const name of NATIVE_BUILDERS){const bytes=await checked(join(root,name));native.builderSources.push({path:name,bytes:bytes.length,sha256:sha(bytes)});}
   for(const name of XTB_PATCH_BUILDERS){const bytes=await checked(join(root,name));native.xtbPatchSources.push({path:name,bytes:bytes.length,sha256:sha(bytes)});}
   await add('source-native-identity.json',encoded(native),null,'Exact engine sources/builders and separately identified xTB patch sources; no private receipt copied');
-  return{version:pkg.version,sourceCommit,planned:[...planned.values()],guards,transforms};
+  return{version:pkg.version,sourceCommit,purpose,planned:[...planned.values()],guards,transforms};
 }
 export async function exportSource(options){
   const plan=await sourcePlan(options),destination=resolve(options.destination);assert(destination!==ROOT&&!ROOT.startsWith(destination+'/'));
   const rel=relative(ROOT,destination).replaceAll('\\','/');assert(!/^(?:src|skills|desktop|scripts|public|third-party|node_modules|\.local)(?:\/|$)/.test(rel));
   await fresh(destination);const files=[];for(const row of plan.planned)files.push(await put(destination,row.name,row.bytes));
   for(const guard of plan.guards){const data=await checked(guard.path);assert.equal(data.length,guard.bytes);assert.equal(sha(data),guard.sha256,'Source drift during export');}
-  const manifest={schema:'sy-public-source-snapshot/v1',version:plan.version,sourceCommit:plan.sourceCommit,files,transforms:plan.transforms,officialAcceptance:false,scientificExecution:false};
+  const manifest={schema:'sy-public-source-snapshot/v1',version:plan.version,sourceCommit:plan.sourceCommit,
+    ...(plan.purpose==='engineering'?{purpose:plan.purpose}:{}),
+    files,transforms:plan.transforms,officialAcceptance:false,scientificExecution:false};
   await put(destination,'source-export-manifest.json',encoded(manifest));return{destination,files:files.length,manifestSha256:sha(encoded(manifest)),officialAcceptance:false};
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){

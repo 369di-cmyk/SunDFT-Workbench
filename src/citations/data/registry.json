@@ -5930,7 +5930,7 @@
           "kind": "official",
           "url": "https://docs.materialsproject.org/citing",
           "checkedAt": "2026-10-28",
-          "note": "数据库总体引用。PubChem官网后次访问触发reCAPTCHA，未绕过；沿用本轮先前成功读取的推荐与Crossref核验。"
+          "note": "数据库总体引用。引文依据 Materials Project 官方引用指南，文献信息经 Crossref 核对。"
         }
       ],
       "methodSummaryZh": "有明确保留来源的数据库总体引用；具体条目来源另列。"
@@ -6077,7 +6077,7 @@
           "kind": "official",
           "url": "https://joss.theoj.org/papers/10.21105/joss.05388",
           "checkedAt": "2026-10-28",
-          "note": "数据库总体引用。PubChem官网后次访问触发reCAPTCHA，未绕过；沿用本轮先前成功读取的推荐与Crossref核验。"
+          "note": "数据库总体引用。文献信息依据期刊原文和 Crossref 记录。"
         }
       ],
       "methodSummaryZh": "有明确保留来源的数据库总体引用；具体条目来源另列。"
@@ -6160,7 +6160,7 @@
           "kind": "official",
           "url": "https://pubchem.ncbi.nlm.nih.gov/docs/citations",
           "checkedAt": "2026-10-28",
-          "note": "数据库总体引用。PubChem官网后次访问触发reCAPTCHA，未绕过；沿用本轮先前成功读取的推荐与Crossref核验。"
+          "note": "数据库总体引用。引文依据 PubChem 官方推荐，文献信息经 Crossref 核对。"
         }
       ],
       "methodSummaryZh": "有明确保留来源的数据库总体引用；具体条目来源另列。"

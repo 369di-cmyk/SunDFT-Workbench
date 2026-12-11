@@ -1,3 +1,4 @@
+import { deepJsonEqual } from '../core/deep-equal';
 import type { SurfaceContext } from '../results/surface-contracts';
 import { isScientificFileDocument, type PostprocessAttachment, type PostprocessFileAttachment, type PostprocessFileDocument } from '../results/postprocess-document';
 import { isScientificFileSource } from '../results/postprocess-sources';
@@ -170,7 +171,7 @@ export async function retainExplicitExcitationCompanions(attachment:PostprocessA
 export function rawProjectCompanionOutputIdentity(attachment:PostprocessAttachment):{sourceId:string;name:string;size:number;revision:string}|undefined{
  const b=bindings.get(attachment.source);if(!b)return undefined;if(b.closed)throw Error('原始配套候选来源已关闭。');
  const bundles=[...[...b.rawLive.values()].map(value=>value.description),...b.rawSaved??[]].filter(value=>!b.rawSelection||rawSignature(value)===b.rawSelection);if(!bundles.length)return undefined;
- const first=bundles[0];for(const value of bundles)if(value.sourceId!==first.sourceId||JSON.stringify(value.output)!==JSON.stringify(first.output))throw Error('原始候选集合的OUT身份冲突。');
+ const first=bundles[0];for(const value of bundles)if(value.sourceId!==first.sourceId||!deepJsonEqual(value.output, first.output))throw Error('原始候选集合的OUT身份冲突。');
  return{sourceId:first.sourceId,name:first.output.name,size:first.output.bytes,revision:first.output.revision};
 }
 export function restoreRawProjectCompanionCandidates(attachment:PostprocessAttachment,bundles:ProjectRawCompanionBundleSnapshot[],reader:ProjectAssetReader,outputRevision:string|undefined):void{

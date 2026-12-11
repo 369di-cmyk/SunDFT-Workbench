@@ -31,13 +31,11 @@ def orb_precision():
         torch.set_default_dtype(saved_dtype)
 
 
-def load_calculator(model, weights, device, head, resident_network=None):
+def load_calculator(model, weights, device, head, resident_network=None, *, emulated=False):
     if model == ORB:
         if not isinstance(weights, Path) or head is not None:
             raise ValueError('ORB-v3 OMat 需要随包权重及固定模型配置。')
-        if str(device).startswith('cuda'):
-            from pes_net_cuda_failure import require_warp_cuda
-            require_warp_cuda(device)
+        from pes_net_accelerator_orb import orb_neighbor_options
         from orb_models.forcefield.inference.calculator import ORBCalculator
         from orb_models.forcefield.pretrained import orb_v3_conservative_inf_omat
 
@@ -48,7 +46,8 @@ def load_calculator(model, weights, device, head, resident_network=None):
             # These routes hold the cell fixed and consume only energy and
             # forces. Configure the model before ASE reads its properties.
             network.disable_stress()
-            return ORBCalculator(network, atoms_adapter=atoms_adapter, device=device)
+            return ORBCalculator(network, atoms_adapter=atoms_adapter, device=device,
+                                 **orb_neighbor_options(device, emulated))
 
     if model != POLAR and model not in MACE_HEADS:
         raise ValueError('未知的固定晶胞 NET 模型。')

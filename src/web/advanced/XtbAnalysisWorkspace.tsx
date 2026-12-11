@@ -29,6 +29,7 @@ import {assertConfirmedElectronicSnapshot,createElectronicStateDraft,electronicD
  type ElectronicStateDraft,type ElectronicStateSourceContext,type ConfirmedElectronicSnapshot,type ElectronicStateDraftField} from '../../modeling/application/electronic-state-draft';
 import {isPeriodic} from '../../core/periodic';
 import {isPesNetMethod} from '../../modeling/pes/contracts';
+import {isNetGpuFailure} from '../modeling/tool-session';
 import {NET_MOLECULAR_METHODS, NET_PERIODIC_METHODS, netMethodMatchesScope} from '../../modeling/pes/net-model-settings';
 import {DEFAULT_NET_DISPERSION} from '../../modeling/pes/dispersion';
 import {NetDispersionFields} from '../modeling/NetDispersionFields';
@@ -240,25 +241,29 @@ export default function XtbAnalysisWorkspace(p:XtbAnalysisWorkspaceProps){
   setConfirmations(previous=>{if(!previous[id])return previous;const next={...previous};delete next[id];return next;});
   setSavedConfirmations(previous=>{if(!previous[id])return previous;const next={...previous};delete next[id];return next;});
  }
- // Restore a lightweight receipt by reading the live frame again. No task or
- // model edit is replayed, and only a receipt for this exact source is usable.
+ // Restore a lightweight receipt by reading the live frame again, or inherit an
+ // explicitly confirmed model electronic state without inferring from bare 0/1.
+ const contextTrustedConfirmed=Boolean((context as {electronicStateConfirmed?:boolean}|undefined)?.electronicStateConfirmed===true);
  useEffect(()=>{
-  if(!p.active||!owner||!context||!frameIdentity||!frameReady||locked||!savedConfirmation)return;
+  if(!p.active||!owner||!context||!frameIdentity||!frameReady||locked)return;
+  if(!savedConfirmation&&!contextTrustedConfirmed)return;
   if(activeCapture.current?.target===owner&&activeCapture.current.epoch===captureEpoch.current)return;
   if(confirmed)return;
   if(!p.currentScientificFrameIdentity||!p.onCaptureElectronicSource||!p.assertConfirmedSourceCurrent)return;
-  if(!savedConfirmationMatches(savedConfirmation,context)||!values||draftError||values.charge!==context.structure.charge||values.multiplicity!==context.structure.multiplicity){revokeConfirmation(owner);return;}
+  const matchesSaved=savedConfirmation?savedConfirmationMatches(savedConfirmation,context):false;
+  if((!matchesSaved&&!contextTrustedConfirmed)||!values||draftError||values.charge!==context.structure.charge||values.multiplicity!==context.structure.multiplicity){if(savedConfirmation)revokeConfirmation(owner);return;}
   let stopped=false;
   void p.onCaptureElectronicSource().then(actual=>{
    const current=latest.current;
-   if(stopped||!alive.current||!current.active||current.displayTargetId!==owner||current.scientificFrameReady===false||current.currentScientificFrameIdentity?.(owner)!==frameIdentity||!savedConfirmationMatches(savedConfirmation,actual))return;
+   const actualTrusted=Boolean((actual as {electronicStateConfirmed?:boolean}).electronicStateConfirmed===true);
+   if(stopped||!alive.current||!current.active||current.displayTargetId!==owner||current.scientificFrameReady===false||current.currentScientificFrameIdentity?.(owner)!==frameIdentity||!(matchesSaved?savedConfirmationMatches(savedConfirmation!,actual):actualTrusted))return;
    const source=captureAdvancedFrame(actual.structure,actual.ref,actual.stamp,actual.label,actual.constraints);
    current.assertConfirmedSourceCurrent?.(source);
    const snapshot={source,...values,uhf:values.multiplicity-1,confirmationKey:advancedElectronicSourceConfirmationKey(source,values)};
    setConfirmations(previous=>({...previous,[owner]:{snapshot,frameIdentity}}));
-  }).catch(()=>{if(!stopped&&alive.current&&latest.current.scientificFrameReady!==false)revokeConfirmation(owner);});
+  }).catch(()=>{if(!stopped&&alive.current&&latest.current.scientificFrameReady!==false&&savedConfirmation)revokeConfirmation(owner);});
   return()=>{stopped=true;};
- },[p.active,owner,frameIdentity,frameReady,locked,savedConfirmation,confirmed,confirmedCurrent,currentConfirmationIdentity,draftError]);
+ },[p.active,owner,frameIdentity,frameReady,locked,savedConfirmation,contextTrustedConfirmed,confirmed,confirmedCurrent,currentConfirmationIdentity,draftError]);
  function publishDraft(next:ElectronicStateDraft){
   immediateDraft.current=next;
   electronicDraftEchoes.current.set(next.sourceKey,externalDraft);
@@ -422,7 +427,7 @@ export default function XtbAnalysisWorkspace(p:XtbAnalysisWorkspaceProps){
      </InputSettingsSection>}
      </InputSettingsSection>
     </InputSettingsStack></InputSettingsLayout>
-    {run&&<><p role="status" className="postprocess-note">{statusLabels[run.status]}</p>{run.error&&<DismissibleNotice identity={run.id}>{run.error}</DismissibleNotice>}</>}
+    {run&&<><p role="status" className="postprocess-note">{statusLabels[run.status]}</p>{run.error&&<DismissibleNotice identity={run.id}>{run.error}</DismissibleNotice>}{run.error&&task?.spec.kind==='singlepoint'&&task.spec.backend==='net'&&isNetGpuFailure(task.spec.options.method,task.spec.options.device,run.error)&&<DismissibleNotice role="alert" className="postprocess-warning" identity={`${run.id}:gpu`}>当前 GPU 不可用或驱动/CUDA 版本不匹配，可切换至 CPU 运行，或在「设置 → 神经网络势」中检查运行环境。</DismissibleNotice>}</>}
     {p.resourceError&&<DismissibleNotice role="alert" className="postprocess-warning">{p.resourceError}</DismissibleNotice>}
     {selected?.error&&<DismissibleNotice role="alert">{selected.error}</DismissibleNotice>}
     {energyEntry&&<SinglepointResultCard task={energyEntry.task} run={energyEntry.run} result={energyEntry.result} saving={saving} onExport={p.outputBridge?()=>act(exportEnergy):undefined}/>}

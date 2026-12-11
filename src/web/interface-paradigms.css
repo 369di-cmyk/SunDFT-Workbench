@@ -426,10 +426,20 @@
 }
 :root[data-interface-paradigm=dark-studio] .two-d-editor-window,
 :root[data-interface-paradigm=dark-studio] .two-d-toolbar,
-:root[data-interface-paradigm=dark-studio] .two-d-sidebar {
+:root[data-interface-paradigm=dark-studio] .two-d-sidebar,
+:root[data-interface-paradigm=dark-studio] .two-d-editor-source,
+:root[data-interface-paradigm=dark-studio] .two-d-group-library {
   background: var(--ui-surface-bg);
   color: var(--ui-field-ink);
   border-color: var(--ui-surface-border);
+}
+:root[data-interface-paradigm=dark-studio] .two-d-editor-canvas,
+:root[data-interface-paradigm=dark-studio] .two-d-editor-canvas > [data-ketcher-editor] {
+  background: #141922;
+  color: #e6eef8;
+}
+:root[data-interface-paradigm=dark-studio] .two-d-editor-canvas > [data-ketcher-editor] svg {
+  filter: invert(0.88) hue-rotate(180deg);
 }
 :root[data-interface-paradigm=dark-studio] .viewer-builder-stage .viewer-builder-appearance,
 :root[data-interface-paradigm=dark-studio] .viewer-highlights-stage .viewer-bottom-controls {

@@ -1,8 +1,8 @@
 {
   "name": "sciyue-input-studio",
-  "version": "2.2.1-workbench.1",
-  "displayVersion": "2.2.1-workbench.1",
-  "releaseChannel": "release",
+  "version": "2.2.6-workbench.1",
+  "displayVersion": "2.2.6-workbench.1",
+  "releaseChannel": "stable",
   "private": true,
   "type": "module",
   "main": "desktop/main.cjs",
@@ -65,9 +65,9 @@
   "macPort": {
     "author": "Zixuan Zhang",
     "maintainer": "SUNDI (@369di-cmyk)",
-    "upstream": "https://github.com/Ahey1/Ester-Studio/releases/tag/v2.2.1",
+    "upstream": "https://github.com/Ahey1/Ester-Studio/releases/tag/v2.2.6",
     "source": "https://github.com/369di-cmyk/SunDFT-Workbench",
-    "sourceArchive": "Ester-Studio-2.2.1-workbench.1-source.zip",
-    "tag": "v2.2.1-workbench.1"
+    "sourceArchive": "Ester-Studio-2.2.6-workbench.1-source.zip",
+    "tag": "v2.2.6-workbench.1"
   }
 }

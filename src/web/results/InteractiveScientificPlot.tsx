@@ -23,6 +23,8 @@ import {ResultsMcpPlotRegistration,type NativeMcpSettings,type PlotExportFormat}
 import {settingArray,settingBool,settingColor,settingEnum,settingNumber,settingNumberFormat,settingPositive,settingText} from './analysis-mcp-settings';
 import {objectSchema} from '../mcp/types';
 import {applyThemePlotAccent, getOpusPlotAccent, useOpusVisualEdition} from '../opus-review-edition';
+import {useInterfaceParadigm} from '../interface-paradigm-preferences';
+import {AnalysisDrawer} from './AnalysisDrawer';
 import './scientific-plot-editing.css';
 
 const available = (value: ScientificPlotViewport | null | undefined): ScientificPlotViewport => value ?? {x: [0, 1], y: [0, 1]};
@@ -121,35 +123,82 @@ function LocalPlotEditor(p: PlotEditorProps) {
 }
 
 function PlotEditor({record, appearance, identity, ...p}: PlotEditorProps & {record: PlotFigureRecord}) {
-  const spectrum = p.plotStyle === 'spectrum', histogram = p.plotStyle === 'histogram', orbital=p.plotStyle==='orbital', source = p.spectrumInset;
+  const spectrum = p.plotStyle === 'spectrum', histogram = p.plotStyle === 'histogram', orbital=p.plotStyle==='orbital', band = p.plotStyle === 'band' || Boolean(p.bandStructure), source = p.spectrumInset;
   const raster = p.raster, ruler = raster?.scale, scale = ruler?.value;
-  const supportsInset=!raster&&(Boolean(source)||!spectrum&&!histogram&&!orbital);
+  const supportsInset=!raster&&(Boolean(source)||!spectrum&&!histogram&&!orbital&&!band);
   const family=raster?'heatmap':spectrum?'spectrum':histogram?'histogram':orbital?'orbital':'line';
   const category=spectrum?p.plotPresetScope??'uv-vis':family;
   const legacy = appearance.value, library = usePlotPresetLibrary(family,p.plotPresetScope);
   const [draft, preview] = useState<PlotFigureEdits>();
   const visualEdition = useOpusVisualEdition();
+  const [interfaceParadigm] = useInterfaceParadigm();
+  const darkPreview = interfaceParadigm === 'dark-studio';
   const plotAccent = getOpusPlotAccent(visualEdition);
   const figure = draft ?? record.figure, inset = supportsInset ? figure.inset : undefined;
   const rawStyle = figure.style ?? fallbackPlotStyle(library, appearance.stored);
   const activePresetId = figure.presetId ?? appearance.stored.linePreset;
-  const style = useMemo(() => applyThemePlotAccent(rawStyle, activePresetId, plotAccent), [rawStyle, activePresetId, plotAccent]);
+  const style = useMemo(() => {
+    const themed = applyThemePlotAccent(rawStyle, activePresetId, plotAccent);
+    if (!p.integerXAxis || themed.axis.tickNumbers?.x !== undefined) return themed;
+    return { ...themed, axis: { ...themed.axis, tickNumbers: { ...themed.axis.tickNumbers, x: 'integer' as const } } };
+  }, [rawStyle, activePresetId, plotAccent, p.integerXAxis]);
   useEffect(()=>{
     if(!record.figure.style)record.initializeStyle(rawStyle,appearance.stored.linePreset??library.defaultId??library.builtins[0]?.id);
   },[record.figure.style,rawStyle,identity]);
   const axisKey = p.axisContext ?? 'default', axes = figure.coordinates?.[axisKey] ?? {};
   const mapping = plotMapping(p.axisTransforms, source?.axisUnit), insetMapping = plotMapping(source?undefined:p.axisTransforms, source?.axisUnit);
   const full = useMemo(() => {
-    if (raster) return raster.bounds;
+    const explicitY: [number, number] | undefined =
+      p.yDomain && p.yDomain.every(Number.isFinite) && p.yDomain[0] < p.yDomain[1]
+        ? [p.yDomain[0], p.yDomain[1]]
+        : undefined;
+    if (raster) {
+      return explicitY ? { x: raster.bounds.x, y: explicitY } : raster.bounds;
+    }
+    if (band && p.bandStructure?.tightY !== false) {
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const line of p.series) {
+        for (const point of line.points) {
+          if (point.y !== null && Number.isFinite(point.x) && Number.isFinite(point.y)) {
+            if (point.x < minX) minX = point.x;
+            if (point.x > maxX) maxX = point.x;
+            if (point.y < minY) minY = point.y;
+            if (point.y > maxY) maxY = point.y;
+          }
+        }
+      }
+      if (Number.isFinite(minX) && Number.isFinite(minY)) {
+        const xMid = (minX + maxX) / 2;
+        const xSpanRaw = maxX - minX;
+        const xFlat = xSpanRaw <= Math.max(Math.abs(xMid) * 1e-11, 1e-12);
+        const xBounds: [number, number] = p.xDomain && p.xDomain.every(Number.isFinite) && p.xDomain[0] < p.xDomain[1]
+          ? p.xDomain
+          : xFlat ? [minX - 0.5, minX + 0.5] : [minX, maxX];
+        if (explicitY) {
+          return { x: xBounds, y: explicitY };
+        }
+        const yMid = (minY + maxY) / 2;
+        const ySpanRaw = maxY - minY;
+        const yFlat = ySpanRaw <= Math.max(Math.abs(yMid) * 1e-7, 1e-12);
+        const ySpan = yFlat ? Math.max(Math.abs(yMid) * 1e-4, 1) : ySpanRaw;
+        const legendShown = figure.showLegend ?? (p.series.length > 1 && style.showLegend);
+        const bottomPad = yFlat ? ySpan * 0.5 : ySpan * 0.02;
+        const topPad = yFlat ? ySpan * 0.5 : (legendShown ? ySpan * 0.10 : ySpan * 0.02);
+        return { x: xBounds, y: [minY - bottomPad, maxY + topPad] as [number, number] };
+      }
+    }
     const data = plottedBounds(p.series,spectrum||histogram);
-    if(!data)return p.tableExports&&p.xDomain&&p.xDomain[1]>p.xDomain[0] ? {x:p.xDomain,y:[-1,1] as [number,number]} : data;
+    if(!data)return p.tableExports&&p.xDomain&&p.xDomain[1]>p.xDomain[0] ? {x:p.xDomain,y:explicitY ?? ([-1,1] as [number,number])} : data;
     const x=p.xDomain&&p.xDomain.every(Number.isFinite)&&p.xDomain[0]<p.xDomain[1]?p.xDomain:data.x;
+    if (explicitY) {
+      return { x, y: explicitY };
+    }
     const scale=p.secondaryYAxis?.toPrimaryScale;
     if(spectrum&&scale&&Number.isFinite(scale)&&scale>0)for(const line of p.secondaryYAxis!.series)for(const point of line.points){
       if(point.y!==null&&Number.isFinite(point.y)&&point.x>=x[0]&&point.x<=x[1])data.y[1]=Math.max(data.y[1],point.y*scale*1.12);
     }
     return {...data,x};
-  }, [raster?.bounds,p.series,p.secondaryYAxis,p.xDomain?.[0],p.xDomain?.[1],!!p.tableExports,spectrum,histogram]);
+  }, [raster?.bounds,p.series,p.secondaryYAxis,p.xDomain?.[0],p.xDomain?.[1],p.yDomain?.[0],p.yDomain?.[1],!!p.tableExports,spectrum,histogram,band,p.bandStructure?.tightY,figure.showLegend,style.showLegend]);
   const canonical = full && mapping.viewport(full, true);
   const baseView=canonical && {x:axes.x?.bounds??canonical.x,y:axes.y?.bounds??canonical.y};
   const zoomScope = p.axisTransforms || source?.axisUnit ? axisKey : p.resetKey;
@@ -173,6 +222,14 @@ function PlotEditor({record, appearance, identity, ...p}: PlotEditorProps & {rec
   const [scalePopup, setScalePopup] = useState<PlotPosition>();
   const [creatingInset, setCreatingInset] = useState(false);
   const [message, setMessage] = useState(''), [exporting, setExporting] = useState(false), exportController = useRef<AbortController | null>(null);
+  const selectionIdentity = JSON.stringify([p.selectedIndex, p.selectedPoint?.x, p.selectedPoint?.y, p.selectedPoint?.index]);
+  const [cursorDismissedKey, setCursorDismissedKey] = useState<string | null>(null);
+  useEffect(() => {
+    setCursorDismissedKey(previous => (previous && previous !== selectionIdentity ? null : previous));
+  }, [selectionIdentity]);
+  const cursorDismissed = cursorDismissedKey === selectionIdentity;
+  const effectiveSelectedIndex = cursorDismissed ? undefined : p.selectedIndex;
+  const effectiveSelectedPoint = cursorDismissed ? null : p.selectedPoint;
   const closeSettings = () => {
     setSelected(undefined);
     setScalePopup(undefined);
@@ -223,21 +280,40 @@ function PlotEditor({record, appearance, identity, ...p}: PlotEditorProps & {rec
     frame: {left: 0, right: 0, top: 0, bottom: 0}}, [inset?.style, style]);
   const titles = {title: legacy.title ?? p.title, x: legacy.xLabel ?? p.xLabel, y: legacy.yLabel ?? p.yLabel, secondary: p.secondaryYAxis?.label};
   const insetTitles = {...titles, title: 'Inset', y: projection?.data?.yLabel ?? titles.y, secondary: insetSecondary?.label};
-  const nominalWidth = style.canvas.width * 96 / 25.4, nominalHeight = style.canvas.height * 96 / 25.4;
+  const effectiveAspectGuard = p.aspectGuard ?? (p.plotStyle === 'scatter' || Boolean(raster) ? 'square' : band ? 'band' : undefined);
+  const baseNominalWidth = style.canvas.width * 96 / 25.4, baseNominalHeight = style.canvas.height * 96 / 25.4;
+  const rasterAspect = raster?.bounds
+    ? (() => {
+        const dx = Math.abs(raster.bounds.x[1] - raster.bounds.x[0]);
+        const dy = Math.abs(raster.bounds.y[1] - raster.bounds.y[0]);
+        return dx > 1e-6 && dy > 1e-6 ? Math.max(0.65, Math.min(1.8, dx / dy)) : 1;
+      })()
+    : 1;
+  const nominalWidth = baseNominalWidth;
+  const nominalHeight = raster && effectiveAspectGuard !== 'wide'
+    ? Math.round(baseNominalWidth / rasterAspect)
+    : effectiveAspectGuard === 'square'
+      ? baseNominalWidth
+      : effectiveAspectGuard === 'band'
+        ? Math.max(baseNominalHeight, Math.round(baseNominalWidth / 1.18))
+        : effectiveAspectGuard === 'wide'
+          ? Math.round(baseNominalWidth / 1.55)
+          : baseNominalHeight;
   const drawingScale = Math.max(1, 220 / nominalWidth, 220 / nominalHeight);
   const isRaster = !!raster;
   const showScale = !!scale && raster?.showScale !== false && (figure.showLegend ?? style.showLegend);
   const xStep = axes.x?.step === undefined ? undefined : mapping.displayStep('x', axes.x.step);
   const yStep = axes.y?.step === undefined ? undefined : mapping.displayStep('y', axes.y.step);
+  const useSquareFrame = !isRaster && (effectiveAspectGuard === 'square' || (!effectiveAspectGuard && style.canvas.width === style.canvas.height));
   const mainGeometry = useMemo(() => range && validPlotViewport(range) ? plotGeometry({width: nominalWidth * drawingScale, height: nominalHeight * drawingScale,
     title: titles.title, xLabel: titles.x, yLabel: titles.y, histogram, showXTicks: p.showXTicks, subtitle: p.subtitle,
     range, edits: figure, style, editable: true, secondary: p.secondaryYAxis,
-    squareFrame: !isRaster && style.canvas.width === style.canvas.height, wideFrame: true, equalAspect: isRaster, compactColorScale: isRaster,
+    squareFrame: useSquareFrame, wideFrame: true, equalAspect: isRaster, compactColorScale: isRaster,
     ...(showScale && scale ? scatterScaleGutter(scale, isRaster) : {}),
     reverseX: !!p.reverseX, reverseY: !!p.reverseY,
     xStep, yStep}) : undefined,
   [range?.x[0], range?.x[1], range?.y[0], range?.y[1], nominalWidth, nominalHeight, drawingScale, titles.title, titles.x, titles.y,
-    histogram, p.showXTicks, p.subtitle, figure, style, p.secondaryYAxis, isRaster, showScale, scale, p.reverseX, p.reverseY, xStep, yStep]);
+    histogram, p.showXTicks, p.subtitle, figure, style, p.secondaryYAxis, isRaster, useSquareFrame, effectiveAspectGuard, showScale, scale, p.reverseX, p.reverseY, xStep, yStep]);
   const insetBox = inset && mainGeometry && {x: inset.box.x * mainGeometry.width, y: inset.box.y * mainGeometry.height,
     width: inset.box.width * mainGeometry.width, height: inset.box.height * mainGeometry.height};
   const insetGeometry = useMemo(() => inset && insetBox && validPlotViewport(insetRange) ? plotGeometry({...insetBox, range: insetRange,
@@ -358,35 +434,62 @@ function PlotEditor({record, appearance, identity, ...p}: PlotEditorProps & {rec
     },
     select(rawHit, local) {
       if(rawHit.part==='inset')return;
+      if(band && p.bandStructure?.onSelectBand && !p.selectingZero){
+        if(rawHit.kind==='line' || rawHit.kind==='point'){
+          const hit = resolveHit(rawHit, local);
+          const point = findPoint(hit);
+          const seriesIndex = p.series.findIndex(line => line.id === hit.key);
+          setCursorDismissedKey(null);
+          p.bandStructure.onSelectBand(seriesIndex >= 0 ? seriesIndex : null, point);
+          return;
+        }
+        if(rawHit.kind==='paper'){
+          p.bandStructure.onSelectBand(null);
+          setCursorDismissedKey(selectionIdentity);
+          setHover(undefined);
+          p.onClearSelection?.();
+          return;
+        }
+      }
       if(raster?.select&&rawHit.kind==='paper'&&mainGeometry&&insidePlot(local,mainGeometry)){
         raster.select({x:mainGeometry.xValue(local.x),y:mainGeometry.yValue(local.y)});
         return;
       }
       if (p.resolvePointAtX && !p.selectingZero && (rawHit.kind === 'paper' || rawHit.kind === 'point' || rawHit.kind === 'line')) {
+        setCursorDismissedKey(null);
         pick(resolveSourcePoint(rawHit, local));
         return;
       }
       const hit = resolveHit(rawHit, local);
       const point = findPoint(hit);
-      if (point) {pick(point); return;}
+      if (point) {setCursorDismissedKey(null); pick(point); return;}
       if (p.onClearSelection && !p.selectingZero) {
-        if (p.selectedIndex!==undefined && (hit.kind === 'paper' || hit.kind === 'line')) p.onClearSelection();
+        if (hit.kind === 'paper' || hit.kind === 'line') {
+          setCursorDismissedKey(selectionIdentity);
+          setHover(undefined);
+          if (p.selectedIndex !== undefined || p.selectedPoint != null) p.onClearSelection();
+        }
         return;
       }
       const pane = panes[hit.part], geometry = pane?.geometry;
-      if (!pane || !geometry || !p.onSelectIndex || p.selectingZero) return;
+      if (!pane || !geometry || p.selectingZero) return;
       if (hit.part === 'main' && hit.axis === 'y' && isPlotAxisHit(hit) && p.pointReadout?.kind === 'Frame') {
+        if (!p.onSelectIndex) return;
         const value = hit.axisValue ?? geometry.yValue(local.y);
         const index = p.trajectorySource ? p.trajectorySource.pointAtY(value, visibleLines().map(line => line.id), main.range, p.selectedIndex)?.index
           : nearestVisibleFrameByEnergy(pane, value, p.selectedIndex);
-        if (index !== undefined) p.onSelectIndex(index);
+        if (index !== undefined) { setCursorDismissedKey(null); p.onSelectIndex(index); }
         return;
       }
       if (orbital || !insidePlot(local, geometry) || (hit.kind !== 'line' && hit.kind !== 'paper')) return;
       const data = controlsFor(hit.part).series, secondary = hit.part === 'inset' ? insetSecondary : p.secondaryYAxis;
       const index = nearestScientificStickIndex(secondary?.series ?? data, local, geometry.x, secondary ? geometry.secondaryY : geometry.y)
         ?? (!spectrum ? nearestScientificPlotIndex(data, geometry.xValue(local.x)) : null);
-      if (index !== null) p.onSelectIndex(index);
+      if (index !== null && p.onSelectIndex) { setCursorDismissedKey(null); p.onSelectIndex(index); return; }
+      if (hit.kind === 'paper') {
+        setCursorDismissedKey(selectionIdentity);
+        setHover(undefined);
+      }
     },
     inspect(rawHit, at, local) {
       if (dense && (rawHit.kind === 'paper' || rawHit.kind === 'line')) {
@@ -451,7 +554,11 @@ function PlotEditor({record, appearance, identity, ...p}: PlotEditorProps & {rec
   const capture = async (doc: Document, signal: AbortSignal, imageOptions?: Partial<ScientificPlotImageExportOptions>) => {
     if (p.exportReady===false) throw new Error('请等当前参数的图表更新完成。');
     const prefs = readPlotImageExportPrefs();
-    const pngOptions = { dpi: imageOptions?.dpi ?? prefs.dpi, transparent: imageOptions?.transparent ?? prefs.transparent };
+    const pngOptions = {
+      dpi: imageOptions?.dpi ?? prefs.dpi,
+      transparent: imageOptions?.transparent ?? prefs.transparent,
+      keepDarkBackground: imageOptions?.keepDarkBackground ?? false,
+    };
     if (!raster) return captureScientificSvgPng(svg.current, doc, signal, undefined, pngOptions);
     const node=svg.current;
     if(!node||!raster.ready)throw Error('格点图的像素层尚未准备好。');
@@ -467,9 +574,12 @@ function PlotEditor({record, appearance, identity, ...p}: PlotEditorProps & {rec
     if(format!=='svg'&&format!=='png'&&!data)throw new Error('当前图形没有该格式的导出。');
     if(format==='svg'&&raster&&!raster.ready)throw Error('格点图的像素层尚未准备好。');
     const transparent = imageOptions?.transparent ?? readPlotImageExportPrefs().transparent;
+    const keepDarkBackground = imageOptions?.keepDarkBackground ?? false;
+    const rawText=format!=='png'&&format!=='svg'?(typeof data?.text==='function'?data.text():data?.text??''):'';
+    const textPayload=format==='csv'&&rawText&&!rawText.startsWith('\uFEFF')?`\uFEFF${rawText}`:rawText;
     const blob=format==='png'?await capture(node.ownerDocument,signal,imageOptions)
-      :format==='svg'?new Blob([raster?await raster.captureSvg(node,signal):serializeOptimizationSvg(node,{transparent})],{type:'image/svg+xml;charset=utf-8'})
-      :new Blob([typeof data?.text==='function'?data.text():data?.text??''],{type:format==='csv'?'text/csv;charset=utf-8':format==='tsv'?'text/tab-separated-values;charset=utf-8':'text/plain;charset=utf-8'});
+      :format==='svg'?new Blob([raster?await raster.captureSvg(node,signal):serializeOptimizationSvg(node,{transparent,keepDarkBackground})],{type:'image/svg+xml;charset=utf-8'})
+      :new Blob([textPayload],{type:format==='csv'?'text/csv;charset=utf-8':format==='tsv'?'text/tab-separated-values;charset=utf-8':'text/plain;charset=utf-8'});
     assertResultNotAborted(signal);
     return {blob,filename:format!=='svg'&&format!=='png'&&data?data.fileName:`${p.exportFileName??'Ester-Studio-plot'}.${format}`};
   }
@@ -649,6 +759,7 @@ function PlotEditor({record, appearance, identity, ...p}: PlotEditorProps & {rec
         imagePreview={{
           title: p.exportLabel || titles.title,
           disabled: imagePending || p.exportReady === false,
+          darkPreview,
           baseSize: () => ({ width: Math.round(nominalWidth), height: Math.round(nominalHeight) }),
           captureImage: (imageOptions, _owner, signal) => captureExport(imageOptions.format, signal, imageOptions),
           onExport: (imageOptions) => exportFigure(imageOptions.format, imageOptions),
@@ -662,9 +773,13 @@ function PlotEditor({record, appearance, identity, ...p}: PlotEditorProps & {rec
     </span>
   </div>;
   const canvasAspect = geometry.width / geometry.height;
-  const stageHeight = sizing.height ?? Math.round(sizing.width / canvasAspect);
+  const guardedFloor = effectiveAspectGuard === 'square' ? 280 : effectiveAspectGuard === 'band' ? 300 : effectiveAspectGuard === 'wide' ? 240 : 0;
+  const minStageHeight = p.minHeight !== undefined ? Math.max(p.minHeight, guardedFloor) : guardedFloor;
+  const autoStageHeight = Math.max(minStageHeight, Math.round(sizing.width / canvasAspect));
+  const stageHeight = sizing.height ?? autoStageHeight;
   const stageStyle: CSSProperties = {
     ...sizing.style(stageHeight),
+    ...(minStageHeight > 0 ? { minHeight: minStageHeight } : {}),
     '--plot-canvas-width': geometry.width + 'px',
     '--plot-canvas-ratio': canvasAspect,
     '--scientific-plot-aspect': canvasAspect,
@@ -689,9 +804,10 @@ function PlotEditor({record, appearance, identity, ...p}: PlotEditorProps & {rec
       series={sub ? insetSeries : p.series} secondary={sub ? insetSecondary : p.secondaryYAxis} peaks={sub ? insetPeaks : p.spectrumPeaks}
       dataLayer={!sub?raster?.render(pane.geometry):undefined} selectionLabel={p.pointReadout?.kind}
       legendLabels={sub ? undefined : legacy.names}
-      selectedIndex={sub?undefined:p.selectedIndex} selectedPoint={sub?undefined:p.selectedPoint}
+      selectedIndex={sub?undefined:effectiveSelectedIndex} selectedPoint={sub?undefined:effectiveSelectedPoint}
       indexedPoints={dense} pointById={p.trajectorySource?.pointById} showXTicks={p.showXTicks} showLegend={!raster && edit.showLegend} editable
-      selectionMode={p.selectionMode??'x'} spectrum={spectrum} decimals={p.decimals}
+      selectionMode={p.selectionMode??'x'} spectrum={spectrum} scatter={p.plotStyle==='scatter'} scatterSeriesIds={p.scatterSeriesIds} decimals={p.decimals}
+      darkPreview={darkPreview} bandStructure={sub ? undefined : p.bandStructure}
       showResizeHandles={gesture.resizePart === which} gripScale={displayScale} themeAccent={plotAccent}
       guides={sub ? insetGuides : mainGuides}
       activeText={selected?.part === which && selected.target.kind === 'text' ? selected.target.id : undefined}
@@ -714,23 +830,28 @@ function PlotEditor({record, appearance, identity, ...p}: PlotEditorProps & {rec
   } : undefined;
   const canvas = <div className="scientific-plot-viewport"><div ref={assignStage} className="scientific-plot-stage"
     data-plot-size={sizing.height === undefined ? 'automatic' : undefined}
-    data-plot-screen-size={sizing.height === undefined ? 'auto' : 'manual'} style={stageStyle}>
+    data-plot-screen-size={sizing.height === undefined ? 'auto' : 'manual'}
+    data-aspect-guard={effectiveAspectGuard} style={stageStyle}>
     <svg ref={svg} xmlns="http://www.w3.org/2000/svg" width={geometry.width} height={geometry.height} viewBox={`0 0 ${geometry.width} ${geometry.height}`}
       className={`optimization-energy-svg scientific-plot-svg is-editable${creatingInset || p.selectingZero ? ' is-picking' : ''}`}
       role="group" tabIndex={0} aria-label={p.ariaLabel ?? p.title} data-testid={p.testId} fontFamily={plotFontFamily(style.fonts.ticks.font)}
       aria-keyshortcuts={dense ? 'ArrowLeft ArrowRight Home End' : undefined}
       data-plot-style={p.plotStyle ?? 'numeric'} data-line-preset={spectrum ? undefined : style.line.point.hollow ? 'hollow' : 'solid'}
+      data-aspect-guard={effectiveAspectGuard} data-plot-dark-preview={darkPreview ? 'true' : undefined}
       data-plot-page-mm={style.canvas.width} data-plot-page-height-mm={style.canvas.height}
       data-plot-left={geometry.left} data-plot-right={geometry.right} data-plot-top={geometry.top} data-plot-bottom={geometry.bottom}
       data-x-min={range.x[0]} data-x-max={range.x[1]} data-y-min={range.y[0]} data-y-max={range.y[1]} data-reverse-x={p.reverseX ?? false} data-reverse-y={p.reverseY ?? false}
-      onPointerDown={gesture.start} onPointerMove={gesture.move} onPointerUp={event => gesture.finish(event)} onPointerCancel={event => gesture.finish(event, true)}
+      onPointerDown={event => {event.currentTarget.setAttribute('data-pointer-focus', 'true'); gesture.start(event);}}
+      onBlur={event => event.currentTarget.removeAttribute('data-pointer-focus')}
+      onKeyDown={event => event.currentTarget.removeAttribute('data-pointer-focus')}
+      onPointerMove={gesture.move} onPointerUp={event => gesture.finish(event)} onPointerCancel={event => gesture.finish(event, true)}
       onLostPointerCapture={event=>gesture.finish(event,true)} onAuxClick={event=>{if(event.button===1)event.preventDefault();}}
       onPointerLeave={() => {gesture.leave(); setHover(undefined); raster?.readout?.();}} onContextMenu={gesture.contextMenu}>
       <title>{main.pane.text?.title?.content ?? titles.title}</title><desc>{`${titles.x}；${titles.y}`}</desc>
       <metadata>{metadataJson}</metadata>
       {drawing('main')}
       {showScale && ruler && <ScientificScatterColorScale value={ruler.value} frame={geometry} onChange={ruler.change}
-        positionForScalar={ruler.positionForScalar} caption={ruler.caption}
+        positionForScalar={ruler.positionForScalar} caption={ruler.caption} darkPreview={darkPreview}
         titleSelected={selected?.target.kind==='text'&&selected.target.id==='color-legend'}
         onOpenSettings={at=>{setSelected(undefined);setPanel('series');setScalePopup(scaleAt(at));}}
         onOpenTitle={(at,editText)=>selectTarget('main',{kind:'text',id:'color-legend'},scaleAt(at),undefined,editText)}
@@ -751,7 +872,17 @@ function PlotEditor({record, appearance, identity, ...p}: PlotEditorProps & {rec
       remove={canRemovePlotTarget(selected.target) ? removeTarget : undefined}/>}
   </div></div>;
   const notices = (message || projection?.error) && <DismissibleNotice role={projection?.error ? 'alert' : 'status'}>{projection?.error || message}</DismissibleNotice>;
-  const content = <>{canvas}{actions}{notices}</>;
+  const drawerNode = p.drawer ? (
+    <AnalysisDrawer
+      title={p.drawerTitle ?? '数据与辅助设置'}
+      summary={p.drawerSummary}
+      defaultOpen={p.drawerDefaultOpen}
+      onDetach={p.onDetachDrawer}
+    >
+      {p.drawer}
+    </AnalysisDrawer>
+  ) : null;
+  const content = <>{canvas}{actions}{drawerNode}{notices}</>;
   const sidebar=<>
         <PlotPresetControls library={library} active={raster?heatmapPresetId(current.pane.presetId):current.pane.presetId??appearance.stored.linePreset} style={presetSnapshot(part)}
           onChoose={(id, saved) => choose(part, id, saved)} onRestore={() => choose(part, library.defaultId, undefined, true)}/>

@@ -31,6 +31,16 @@ export default defineConfig(({ mode }) => ({
     'miew-react': resolve(import.meta.dirname, 'src/web/modeling/two-d-editor-disabled-macro.tsx'),
   } },
   plugins: [react(), ...(mode === cubeNoNetMode ? [cubeNoNetCatalog(import.meta.dirname)] : []), {
+    name: 'application-version-html',
+    transformIndexHtml() {
+      const {version, displayVersion, releaseChannel} = JSON.parse(readFileSync(resolve(import.meta.dirname, 'package.json'), 'utf8'));
+      return [{
+        tag: 'script', attrs: {id: 'es-application-version', type: 'application/json'},
+        children: JSON.stringify({version, displayVersion, releaseChannel}).replaceAll('<', '\\u003c'),
+        injectTo: 'head',
+      }];
+    },
+  }, {
     name: 'require-selected-desktop-assets',
     apply: 'build',
     buildStart() {

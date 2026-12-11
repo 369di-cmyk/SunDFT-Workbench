@@ -71,6 +71,8 @@ export interface PesSourceIdentity {
 }
 export interface PesGeometry {
   structure: Structure;
+  /** Passed only by the owner that verified this exact structure's q/M. */
+  electronicStateConfirmed?: boolean;
   documentId: string;
   revision: number;
   source?: PesSourceIdentity;
@@ -400,6 +402,8 @@ export interface PesGroup {
   electronic: { charge: string; multiplicity: string; confirmed?: BaseElectronicStateValues; sourceKey?: string;
     drafts?: Record<string, { charge: string; multiplicity: string }>;
     pendingUnscopedEdit?: boolean;
+    /** Local draft gates leave earlier group and immutable run receipts readable. */
+    awaitingConfirmation?: Record<string, true>;
     confirmationHistory?: Record<string, BaseElectronicStateValues> };
   submittedComposition?: Record<string, number>;
   constraints: SharedModelConstraints;

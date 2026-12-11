@@ -89,7 +89,8 @@ export default function FingerModePanel(p: Props) {
     edit({ coordinateIds: ids, coordinateImages: images, target });
   }
   function toggle() {
-    dispatch({ type: 'enable-finger', enabled: !enabled });
+    const enabling = !enabled;
+    dispatch({ type: 'enable-finger', enabled: enabling });
   }
   function addObject(kind: keyof typeof fingerObjects) {
     setIssue('');
@@ -102,7 +103,10 @@ export default function FingerModePanel(p: Props) {
     } catch (cause) { setIssue(cause instanceof Error ? cause.message : String(cause)); }
   }
   return <InputSettingsStack>
-    <div className="fingertip-hotkey"><Hand size={15} aria-hidden="true"/><kbd>Ctrl</kbd><span>+</span><kbd>空格</kbd><span>+</span><kbd>鼠标中键</kbd></div>
+    <div className="fingertip-hotkey" title="开启指尖模式后，对准目标原子（或已设抓手/R选区）直接按住 Ctrl + 鼠标中键即可拖动；与中文输入法零冲突">
+      <Hand size={15} aria-hidden="true"/><kbd>Ctrl</kbd><span>+</span><kbd>鼠标中键拖动</kbd>
+      <span className="fingertip-hotkey-note">对准原子或抓手拖拽 · Esc 取消</span>
+    </div>
     <DraftSectionCard title="操控设置" {...section('motion')}>
       <InputSettingsRow>
         <ChoiceField label="跟随方式" value={settings.follow} options={{ fixed: '步进冻结', spring: '弹簧跟随', ...(internal ? { internal: '旧版内坐标手柄' } : {}) }}

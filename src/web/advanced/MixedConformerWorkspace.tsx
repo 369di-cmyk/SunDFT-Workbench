@@ -59,7 +59,7 @@ import SamplingSphereEditor from "./SamplingSphereEditor";
 import InlineModelHelp from '../modeling/InlineModelHelp';
 import { overrideAdvancedTaskSource } from "./capture-source";
 import {conformerInitialGeometrySelected,conformerInitialCompatible,conformerInitialHasInformation} from './conformer-initial-state';
-import {advancedElectronicConfirmationMatches,advancedElectronicDraftState,advancedElectronicTextValues,submitAdvancedElectronicText,type AdvancedElectronicText} from './electronic-state-sync';
+import {advancedElectronicConfirmationMatches,advancedElectronicDraftState,advancedElectronicTextValues,sharedElectronicConfirmationMatches,submitAdvancedElectronicText,type AdvancedElectronicText} from './electronic-state-sync';
 import {
 	createAdvancedDisplay,
 	sameDisplaySource,
@@ -228,7 +228,7 @@ export default function MixedConformerWorkspace(p: AdvancedWorkspaceProps) {
   const lastElectronicEdit=useRef<{key:string;field:'charge'|'multiplicity'}|null>(null);
 	const [confirmedElectronic,setConfirmedElectronic]=useState(task?.mixedSampling?.electronicConfirmation??'');
 	const confirmationSource=editingInitial?source:observedInitialSource??taskSource;
-	const electronicConfirmed=frameSelected&&(advancedElectronicConfirmationMatches(confirmedElectronic,confirmationSource,electronic)||advancedElectronicConfirmationMatches(task?.mixedSampling?.electronicConfirmation,confirmationSource,electronic));
+	const electronicConfirmed=frameSelected&&(advancedElectronicConfirmationMatches(confirmedElectronic,confirmationSource,electronic)||advancedElectronicConfirmationMatches(task?.mixedSampling?.electronicConfirmation,confirmationSource,electronic)||(Boolean(confirmationSource&&!baseElectronicStateError(confirmationSource.structure,electronic))&&sharedElectronicConfirmationMatches(confirmationSource,p.sourceElectronicState,electronic)));
 	const resources = usableComputeResources(p.computeResources);
 	const samplingFrameSummaries = useMemo(() => {
 		const summaries = new Map<string, string>();
@@ -619,8 +619,8 @@ export default function MixedConformerWorkspace(p: AdvancedWorkspaceProps) {
 		const previous={charge:task.spec.source.structure.charge!,multiplicity:task.spec.source.structure.multiplicity!};
 		const hasResults=collections.some(collection=>collection.frames.length>0)||Boolean(task.mixedSampling?.batches?.some(batch=>batch.cards.some(card=>card.frameIds.length)))||task.runs.some(run=>run.frames.length>0);
 		const accepted=commitConformerElectronicDraft(previous,submitted,hasResults,confirm,()=>{
-			if(p.onConformerElectronicStateChange)p.onConformerElectronicStateChange(task.id,initialId,captured,{...submitted,confirmed:false});
-			else p.onElectronicStateChange?.(captured,{...submitted,confirmed:false});
+			if(p.onConformerElectronicStateChange)p.onConformerElectronicStateChange(task.id,initialId,captured,{...submitted,confirmed:true});
+			else p.onElectronicStateChange?.(captured,{...submitted,confirmed:true});
 			const current=p.onReadConformerInitialSource?.(task.id)??captured;
 			if(current.ref.documentId!==captured.ref.documentId||current.ref.documentEpoch!==captured.ref.documentEpoch||!conformerInitialGeometrySelected(captured,current))throw Error('初始帧在确认期间已变化，请重新确认。');
 			setConfirmedElectronic(p.controller.confirmMixedInitialSource(task.id,current,submitted));

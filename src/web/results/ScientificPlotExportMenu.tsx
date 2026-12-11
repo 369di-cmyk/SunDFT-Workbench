@@ -16,11 +16,15 @@ export interface ScientificPlotImageExportOptions {
   format: 'png' | 'svg';
   dpi: number;
   transparent: boolean;
+  /** Keep dark-studio canvas styling in export; defaults to false (white publication paper). */
+  keepDarkBackground?: boolean;
 }
 
 export interface ScientificPlotImageExportProps {
   title?: string;
   disabled?: boolean;
+  /** Whether the plot is currently previewed on a dark-studio canvas. */
+  darkPreview?: boolean;
   baseSize?(): { width: number; height: number } | undefined;
   captureImage(options: ScientificPlotImageExportOptions, ownerDocument: Document, signal: AbortSignal): Promise<{ blob: Blob; filename: string }>;
   onExport(options: ScientificPlotImageExportOptions, ownerDocument: Document): void | Promise<void>;
@@ -74,6 +78,7 @@ export function ScientificPlotExportMenu({
   const initialPrefs = useMemo(() => readPlotImageExportPrefs(), []);
   const [dpi, setDpi] = useState<number>(initialPrefs.dpi);
   const [transparent, setTransparent] = useState<boolean>(initialPrefs.transparent);
+  const [keepDarkBackground, setKeepDarkBackground] = useState<boolean>(false);
   const [previewFormat, setPreviewFormat] = useState<'png' | 'svg'>('png');
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewPending, setPreviewPending] = useState(false);
@@ -116,7 +121,8 @@ export function ScientificPlotExportMenu({
     revokeUrl();
   }, [revokeUrl]);
 
-  const previewKey = JSON.stringify([previewFormat, dpi, transparent, previewNonce]);
+  const effectiveKeepDark = Boolean(imagePreview?.darkPreview && keepDarkBackground && !transparent);
+  const previewKey = JSON.stringify([previewFormat, dpi, transparent, effectiveKeepDark, previewNonce]);
   useEffect(() => {
     if (!dialogOpen || !imagePreview) return;
     const owner = root.current?.ownerDocument;
@@ -132,7 +138,7 @@ export function ScientificPlotExportMenu({
     const timer = realm.setTimeout(() => {
       if (controller.signal.aborted) return;
       void imagePreview
-        .captureImage({ format: previewFormat, dpi, transparent }, owner, controller.signal)
+        .captureImage({ format: previewFormat, dpi, transparent, keepDarkBackground: effectiveKeepDark }, owner, controller.signal)
         .then(({ blob }) => {
           if (controller.signal.aborted) return;
           const nextUrl = realm.URL.createObjectURL(blob);
@@ -174,7 +180,7 @@ export function ScientificPlotExportMenu({
     setPreviewPending(false);
     setDialogOpen(false);
     revokeUrl();
-    void imagePreview.onExport({ format, dpi, transparent }, owner);
+    void imagePreview.onExport({ format, dpi, transparent, keepDarkBackground: effectiveKeepDark }, owner);
   };
 
   return (
@@ -205,6 +211,7 @@ export function ScientificPlotExportMenu({
                 const latest = readPlotImageExportPrefs();
                 setDpi(latest.dpi);
                 setTransparent(latest.transparent);
+                setKeepDarkBackground(false);
                 setPreviewError('');
                 setDialogOpen(true);
                 setPreviewNonce(n => n + 1);
@@ -371,6 +378,18 @@ export function ScientificPlotExportMenu({
                   />
                   <span>透明背景（PNG 与 SVG 同步生效）</span>
                 </label>
+                {imagePreview.darkPreview && (
+                  <label className="viewport-export-check">
+                    <input
+                      type="checkbox"
+                      aria-label="保留当前暗色背景"
+                      checked={keepDarkBackground}
+                      disabled={transparent}
+                      onChange={event => setKeepDarkBackground(event.target.checked)}
+                    />
+                    <span>保留当前暗色背景（默认导出白纸出版图）</span>
+                  </label>
+                )}
               </div>
             </aside>
           </div>
@@ -380,7 +399,7 @@ export function ScientificPlotExportMenu({
               <ScientificImageCopyButton
                 disabled={disabled || imagePreview.disabled}
                 resetKey={previewKey}
-                capture={async (owner, signal) => (await imagePreview.captureImage({ format: 'png', dpi, transparent }, owner, signal)).blob}
+                capture={async (owner, signal) => (await imagePreview.captureImage({ format: 'png', dpi, transparent, keepDarkBackground: effectiveKeepDark }, owner, signal)).blob}
               />
             </div>
             <div className="viewport-export-footer-actions">

@@ -9,7 +9,7 @@ import updatePackage from '../../desktop/update-package.cjs';
 import portableLayout from '../../desktop/portable-layout.cjs';
 
 const { readChecked, identity, directoryIdentity, checkDirectory } = portableStorage;
-const { validateManifest, readInstalledManifest, SCHEMA, MANIFEST, SIGNATURE } = updatePackage;
+const { validateManifest, readInstalledManifest, updatePublicKeys, SCHEMA, MANIFEST, SIGNATURE } = updatePackage;
 const { resolvePortableLayout } = portableLayout;
 const TRUST = 'runtime/resources/app/desktop/update-package-trust.json';
 
@@ -67,7 +67,7 @@ export async function signUpdatePackage({ directory, version, revision = '', cha
   const trust = JSON.parse((await readChecked(path.join(root, TRUST), 16384)).bytes.toString('utf8'));
   const candidatePublicKey = createPublicKey(key).export({ type: 'spki', format: 'der' });
   if (trust.channel !== channel
-      || !candidatePublicKey.equals(createPublicKey(trust.publicKeyPem).export({ type: 'spki', format: 'der' }))) {
+      || !updatePublicKeys(trust).has(candidatePublicKey.toString('hex'))) {
     throw new Error('The distributable trust configuration does not match this signer and channel.');
   }
   resolvePortableLayout({ executable: path.join(root, 'runtime', 'Ester-Studio-host.exe'), version });

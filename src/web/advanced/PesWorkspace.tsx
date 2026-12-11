@@ -11,7 +11,9 @@ import { confirmCoordinateSelection } from '../../modeling/application/coordinat
 import { modelCoordinateKey } from '../../modeling/constraints';
 import {periodicPesOperationAvailable} from '../../modeling/pes/periodic-capabilities';
 import type { PesGeometry, PesNode, PesParameter, PesParameters, PesConvergencePreset, PesSellaCoordinateSystem } from '../../modeling/pes/contracts';
-import {isPesTrainedStateNetMethod} from '../../modeling/pes/contracts';
+import { PES_CALC_PROFILE, PES_SCHEMA, isPesTrainedStateNetMethod } from '../../modeling/pes/contracts';
+import { desktopBridge } from '../../modeling/platform/desktop';
+import { createPesFfModel } from '../../modeling/pes/ff-model';
 import type { PesController } from '../../modeling/pes/controller';
 import { PES_ALGORITHMS, PES_CONVERGENCE_OPTIONS, defaultPesMethod, effectivePesScanAlgorithm, projectedForcePreset, pesId, pesParameterSections, isSellaTsAlgorithm, usesPesExecutionProfile, sellaPresetParameters, withTsSellaCoordinates } from '../../modeling/pes/defaults';
 import { cardSource, mergePesConstraintEdit, projectPesConstraintDefinitions, resolvePesConstraintTarget } from '../../modeling/pes/request';
@@ -28,7 +30,9 @@ import ConformerConstraintSettings from './ConformerConstraintSettings';
 import { PesCalculationCard } from './pes-cards';
 import type {AnalysisCaptureTarget} from '../results/useAnalysisAtomCapture';
 import {isNetGpuFailure} from '../modeling/tool-session';
+import { trainedElectronicStateNotice } from '../modeling/net-diagnostic-format';
 import { pesGroupSnapshotSources, type PesTabSnapshotSource } from '../modeling/pes-tab-snapshot';
+import { scheduleWhenPointerIdle } from '../modeling/startup-idle-gate';
 import { isPesNetMethod, isPesRunLive, PesDetails, PesExpressionEditor, pesMessage, PesMethodFields,
   PesParameterSections, PesRunControls, PesSelect, PesText, type PesSelectionScope } from './pes-fields';
 import './pes-workspace.css';
@@ -159,6 +163,60 @@ export default function PesWorkspace(props: PesWorkspaceProps) {
   const [loadingSource,setLoadingSource]=useState<string|null>(null);
   const sourceRequest=useRef<AbortController|null>(null);
   useEffect(()=>()=>sourceRequest.current?.abort(),[controller,groupId,activeNodeId]);
+  const prewarmSharedMethod = group?.sharedMethod ?? defaultPesMethod();
+  const prewarmActiveCardKind = group?.cards.find(card => !card.collapsed)?.kind ?? group?.cards[0]?.kind ?? 'scan';
+  const prewarmGroupNode = group?.nodes.find(node => node.id === activeNodeId);
+  const prewarmNodeRun = group ? group.runs[prewarmGroupNode?.runIds.at(-1) ?? ''] : undefined;
+  const prewarmEditableRun = prewarmGroupNode && (prewarmGroupNode.kind === 'workbench' || prewarmGroupNode.kind === 'initial') || prewarmNodeRun?.request.operation === 'irc' ? prewarmNodeRun : undefined;
+  const prewarmWorkbenchLive = isPesRunLive(prewarmEditableRun);
+  const prewarmSourceReady = props.sourceReady !== false;
+  useEffect(() => {
+    if (!group || prewarmWorkbenchLive || !prewarmSourceReady || !geometry.structure.atoms.length) return;
+    const bridge = desktopBridge();
+    if (!bridge?.preparePes) return;
+    const preparePes = bridge.preparePes.bind(bridge);
+    return scheduleWhenPointerIdle(() => {
+      try {
+        const net = isPesNetMethod(prewarmSharedMethod.method);
+        const periodicGeom = Boolean(geometry.structure.cell?.pbc.some(Boolean));
+        const charge = Number.isSafeInteger(geometry.structure.charge) ? geometry.structure.charge! : 0;
+        const mult = Number.isSafeInteger(geometry.structure.multiplicity) && (geometry.structure.multiplicity ?? 1) >= 1
+          ? geometry.structure.multiplicity!
+          : 1;
+        const warmId = `pes-warm-${crypto.randomUUID()}`;
+        const structure = structuredClone(geometry.structure);
+        const ffModel = prewarmSharedMethod.method === 'gfnff' ? createPesFfModel(warmId, structure, charge, mult) : undefined;
+        const effectiveDevice = prewarmSharedMethod.device ?? (net ? 'gpu' : undefined);
+        const req = {
+          schema: PES_SCHEMA,
+          id: warmId,
+          operation: 'opt' as const,
+          runIdentity: { groupId: `warm-${groupId}`, taskId: warmId, runId: warmId },
+          sourceDocumentId: geometry.documentId,
+          method: prewarmSharedMethod.method,
+          algorithm: (periodicGeom ? 'lbfgs' : 'tric') as 'lbfgs' | 'tric',
+          structure,
+          charge,
+          uhf: mult - 1,
+          ...(ffModel ? { ffModel } : {}),
+          constraints: { frozenAtomIds: [], coordinates: [] },
+          coordinates: [],
+          parameters: {
+            maxSteps: 1,
+            maxStepAngstrom: 0.1,
+            convergencePreset: 'loose' as const,
+            calcProfile: PES_CALC_PROFILE,
+            policyVersion: 'v212' as const,
+            ...(effectiveDevice ? { device: effectiveDevice } : {}),
+            ...(net ? { solverOnly: true } : {}),
+          },
+        };
+        void preparePes(req as Parameters<typeof preparePes>[0]).catch(() => {});
+      } catch {
+        // Incomplete draft never surfaces errors during passive solver prewarm.
+      }
+    }, { minDelayMs: 240, bootQuietUntilMs: 2600, settleAfterPointerMs: 400, idleTimeoutMs: 500 });
+  }, [Boolean(group), prewarmWorkbenchLive, prewarmSourceReady, groupId, activeNodeId, prewarmActiveCardKind, geometry.documentId, geometry.structure.atoms.length, prewarmSharedMethod.method, prewarmSharedMethod.device]);
   const lastElectronic=useRef<{key:string;values:BaseElectronicStateValues}|null>(null);
   const editedElectronic=useRef(new Set<'charge'|'multiplicity'>());
   const latest = useRef(props); latest.current = props;
@@ -172,6 +230,8 @@ export default function PesWorkspace(props: PesWorkspaceProps) {
   const sourceReady = props.sourceReady !== false;
   const currentSourceActions=sourceReady&&!props.captureActive;
   const workbenchLive = isPesRunLive(latestEditableRun);
+  const tsWorkbenchLive = isPesRunLive(latestWorkbenchRun);
+  const optimizationLive = isPesRunLive(latestOptimizationRun);
   const calculationLocked = controller.calculationCardLocked(groupId);
   const scanGeometry=group.cards.some(card=>card.kind==='scan')
     ? props.readCurrentScanGeometry?props.readCurrentScanGeometry():sourceReady?geometry:undefined
@@ -347,7 +407,7 @@ export default function PesWorkspace(props: PesWorkspaceProps) {
       {showNetWarning && <DismissibleNotice identity={`${groupId}:${lastNetRun.request.id}`} className="net-device-warning">
         ⚠ {netError} 可手动选择 CPU 后重新提交。
       </DismissibleNotice>}
-      <BaseElectronicStateFields embedded chargeFieldLabel="电荷" charge={Number(q)} multiplicity={Number(m)} confirmed={pesElectronicConfirmed(group,electronicGeometry)}
+      <BaseElectronicStateFields embedded trainedState={trainedState} chargeFieldLabel={trainedState ? '来源电荷' : '电荷'} multiplicityFieldLabel={trainedState ? '来源多重度' : '自旋多重度'} charge={Number(q)} multiplicity={Number(m)} confirmed={pesElectronicConfirmed(group,electronicGeometry)}
         rawText={{ charge: q, multiplicity: m }} rawInvalid={{ charge: !validQ, multiplicity: !validM }} error={electronicIssue}
         warning={electronicWarning||null}
         onChargeChange={value => controller.editElectronic(groupId, 'charge', String(value),electronicGeometry)}
@@ -355,7 +415,12 @@ export default function PesWorkspace(props: PesWorkspaceProps) {
         onRawTextChange={(field, value) => {editedElectronic.current.add(field);controller.editElectronic(groupId, field, value,electronicGeometry);}} onRawTextCommit={commitElectronic} confirmButtonText="确认"
         confirmationDisabled={!electronicGeometry.structure.atoms.length} onConfirm={() => perform(() => {
           controller.confirmElectronic(groupId,electronicGeometry,undefined,true);
-        })}/>
+        })}>
+        {trainedState && (() => {
+          const notice = trainedElectronicStateNotice(Number(q), Number(m), Boolean(electronicGeometry.structure.cell?.pbc.some(Boolean)));
+          return <p className="trained-electronic-state-note" data-nonstandard={notice.nonstandard ? 'true' : undefined} role="status">{notice.text}</p>;
+        })()}
+      </BaseElectronicStateFields>
     </InputSettingsCard>
     <GlobalConstraints scope={currentSelection} geometry={geometry} value={projectPesConstraintDefinitions(group,geometry.structure).constraints} change={changeConstraints} perform={perform} disabled={!sourceReady||workbenchLive}
       targets={group.constraintTargets ?? {}} editTarget={(id, text) => controller.editConstraintTarget(groupId, id, text)}/>
@@ -411,8 +476,19 @@ export default function PesWorkspace(props: PesWorkspaceProps) {
         stop={() => { if (run) stop(run.request.id); }} move={direction => controller.moveCard(groupId, card.id, direction)}
         remove={() => perform(() => controller.removeCard(groupId, card.id))}/></div>;
     })}
-    {latestOptimizationRun && <PesRunControls run={latestOptimizationRun} stop={() => stop(latestOptimizationRun.request.id)}/>}
-    <InputSettingsCard title="过渡态搜索设置" sectionKey={'pes-ts:'+groupId} level="card" collapsible stack className={'pes-workbench-card' + (workbenchLive ? ' is-compute-running' : '')}>
+    {latestOptimizationRun && (
+      <InputSettingsCard
+        title="结构预优化"
+        sectionKey={'pes-opt:' + groupId}
+        level="card"
+        collapsible
+        stack
+        className={'pes-opt-run-card' + (optimizationLive ? ' is-compute-running' : '')}
+      >
+        <PesRunControls run={latestOptimizationRun} stop={() => stop(latestOptimizationRun.request.id)}/>
+      </InputSettingsCard>
+    )}
+    <InputSettingsCard title="过渡态搜索设置" sectionKey={'pes-ts:'+groupId} level="card" collapsible stack className={'pes-workbench-card' + (tsWorkbenchLive ? ' is-compute-running' : '')}>
       <p>当前结构 {groupNode?.name ?? geometry.structure.name}{geometry.source?.frameId ? ' · 所选帧' : ''}</p>
       {!!Object.keys(tsAlgorithms).length && <InputSettingsRow className="pes-algorithm-coordinate-row">
         <PesSelect label="优化算法" value={tsAlgorithmSelected ? ts.algorithm : ''} options={tsAlgorithmSelected ? tsAlgorithms : { '': '选择优化算法', ...tsAlgorithms }}
@@ -433,9 +509,12 @@ export default function PesWorkspace(props: PesWorkspaceProps) {
       <IrcSettings groupId={groupId} values={irc} update={patch => controller.updateIrc(groupId, patch)}/>
       {showHessianSettings && <HessianSettings key={groupId} groupId={groupId} step={group.hessianStepBohr ?? .002}
         update={step => controller.setHessianStep(groupId, step)}/>}
+      {optimizationLive && !tsWorkbenchLive && (
+        <p className="pes-method-fact">当前结构正在进行普通预优化，完成后可继续启动过渡态、Hessian 或 IRC 计算。</p>
+      )}
       {!workbenchLive && periodic && Object.keys(tsAlgorithms).length===0 &&
         <p className="pes-method-fact">当前计算级别未开放固定晶胞过渡态搜索。</p>}
-      {!workbenchLive && <InputSettingsRow variant="actions">{(['ts', 'hessian', 'irc'] as const).map(operation => {
+      {!workbenchLive && <InputSettingsRow variant="actions" className="pes-sticky-submit-row">{(['ts', 'hessian', 'irc'] as const).map(operation => {
         const periodicSupported=!periodic||periodicPesOperationAvailable(sharedMethod.method,operation,operation==='ts'?ts.algorithm:undefined);
         const reason=sharedMethod.method==='gxtb'?'本工程的 g-xTB 计算级别尚未开放此操作'
           :!periodicSupported?'当前计算级别或算法暂不支持此固定晶胞任务'

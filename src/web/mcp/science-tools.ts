@@ -721,9 +721,9 @@ export function scienceTools(ctx:ScienceToolsContext):McTool[]{
       ...netRecipeFields,netSolvation:netSolvationSchema,...presentationFields}),
     async call(args,call){return submitSinglepoint(ctx,await advancedController(ctx),args,call);},
   },{
-    name:'es_opt_start',description:'Start ordinary optimization with the applied modeling method (also used by Space), or explicitly select a method for this system type. A compatible electronic pair updates the editable model or applies to this derived result-frame run. Set retainTrajectory=true for subsequent crop, export or frame-based inputs. Read the finished run with es_run_read, then pass its collectionRef as frames_select targetRef.',
+    name:'es_opt_start',description:'Start ordinary optimization with the applied modeling method (also used by Space), or explicitly select a method for this system type. When rebuildBonds=true, periodic models rebuild PBC geometric bonds preserving explicit user/source bonds and lattice images (never running periodic GFN2 MBO), while finite molecules may use GFN2-assisted bond updates. A compatible electronic pair updates the editable model or applies to this derived result-frame run. Set retainTrajectory=true for subsequent crop, export or frame-based inputs. Read the finished run with es_run_read, then pass its collectionRef as frames_select targetRef.',
     inputSchema:objectSchema({target:targetSchema,...optimizationSchema,optimizer:{enum:ordinaryOptimizerNames},electronic:wavefunctionSchema.electronic,
-      scope:{enum:['all','selection','unselected']},rebuildBonds:boolean,retainTrajectory:boolean,
+      scope:{enum:['all','selection','unselected']},rebuildBonds:{...boolean,description:'Rebuild bonds on the final frame: periodic structures run geometric PBC rebuild preserving explicit bonds and lattice images (never periodic GFN2 MBO); finite molecules may use GFN2-assisted updates.'},retainTrajectory:boolean,
       resourceOverrides:objectSchema({xtbSingleTaskThreads:positiveInteger},['xtbSingleTaskThreads']),...presentationFields}),
     async call(args,call){
       const electronic=electronicOptions(args.electronic),presentation=presentationMode(args);

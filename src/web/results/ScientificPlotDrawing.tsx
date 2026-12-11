@@ -5,6 +5,7 @@ import {formatPlotTick, plotDataBounds, plotTicks, scientificPlotPaths, type Sci
 import {decimalEnergyValue, formatResultValue, fullPrecisionValue} from '../../results/numeric-format';
 import {isEnergyUnit} from '../../results/energy';
 import {plotFontFamily, plotPt} from './ScientificPlotSettings';
+import {adaptSeriesColorForDarkPreview, isDarkInkColor, SCIENTIFIC_PLOT_LIGHT_PALETTE, scientificPlotPalette, type ScientificBandStructureConfig} from './scientific-plot-theme';
 
 export interface PlotGeometry {
   width: number; height: number;
@@ -203,7 +204,8 @@ export function plotGeometry({width, height, title, subtitle, range, reverseX, r
     top=clamp(top+(frame.top-offset.top)*base.height,margin,bottom-minimum);
   }
   if (equalAspect) {
-    const ratio=(range.x[1]-range.x[0])/(range.y[1]-range.y[0]);
+    const xSpan = range.x[1] - range.x[0], ySpan = range.y[1] - range.y[0];
+    const ratio = xSpan > 0 && ySpan > 0 && Number.isFinite(xSpan / ySpan) ? xSpan / ySpan : 1;
     const target=Math.min(right-left,(bottom-top)*ratio);
     const midX=(left+right)/2,midY=(top+bottom)/2;
     left=midX-target/2;right=midX+target/2;top=midY-target/ratio/2;bottom=midY+target/ratio/2;
@@ -234,12 +236,13 @@ export function plotGeometry({width, height, title, subtitle, range, reverseX, r
   };
 }
 
-export function resolvePlotSeriesStyle(line: ScientificPlotSeries, all: readonly ScientificPlotSeries[], style: PlotStyle, edits: PlotPaneEdits, editable: boolean, themeAccent?: string) {
+export function resolvePlotSeriesStyle(line: ScientificPlotSeries, all: readonly ScientificPlotSeries[], style: PlotStyle, edits: PlotPaneEdits, editable: boolean, themeAccent?: string, isScatter = false) {
   const index = all.findIndex(item => item.id === line.id);
-  const current=edits.series?.[line.id] ?? (index === 0 && edits.style && !line.pointLabels && !line.dashed ? style.line : {
+  const current=edits.series?.[line.id] ?? (index === 0 && edits.style && !line.pointLabels && !line.dashed && !isScatter ? style.line : {
     ...style.line,
     ...(!editable || index > 0 || line.color ? {color: line.color ?? (index === 0 && themeAccent ? themeAccent : plotThemeColors[Math.max(0, index) % plotThemeColors.length])} : {}),
     ...(line.dashed ? {dash: 'dash' as const, points: false, fill: 'none' as const} : {}),
+    ...(isScatter ? {points: true, fill: 'none' as const} : {}),
     ...(index > 0 || line.kind === 'stick' || line.pointLabels ? {fill: 'none' as const} : {}),
     ...(line.kind==='stick'?{width:Math.min(style.line.width,1)}:{}),
   });
@@ -275,9 +278,13 @@ export type PlotDrawingMount = {
   decimals?: number;
   selectionMode: 'x' | 'series';
   spectrum: boolean;
+  scatter?: boolean;
+  scatterSeriesIds?: readonly string[];
   part: 'main' | 'inset';
   activeText?: string;
   transparentPaper?: boolean;
+  darkPreview?: boolean;
+  bandStructure?: ScientificBandStructureConfig;
   themeAccent?: string;
   guides: readonly (PlotGuide & {displayValue: number})[];
   onKeyboardPoint?(point: ScientificPlotPoint): void;
@@ -294,9 +301,11 @@ function pathForMarker(point: PlotPointStyle, x: number, y: number) {
   }
 }
 
-function markerInk(marker: PlotPointStyle) {
+function markerInk(marker: PlotPointStyle, darkPreview = false) {
+  const palette = scientificPlotPalette(darkPreview);
   return {
-    fill: marker.marker === 'cross' ? 'none' : marker.hollow ? '#fff' : marker.fillColor,
+    fill: marker.marker === 'cross' ? 'none' : marker.hollow ? palette.hollowFill : marker.fillColor,
+    ...(darkPreview && marker.hollow ? {'data-plot-light-fill': SCIENTIFIC_PLOT_LIGHT_PALETTE.hollowFill} : {}),
     stroke: marker.edgeColor,
     strokeWidth: plotPt(marker.edgeWidth),
   };
@@ -345,12 +354,14 @@ function trajectoryMarker(marker:PlotPointStyle, points:readonly ScientificPlotP
 
 function textAppearance(p: PlotDrawingMount, id: string, role: PlotFontRole, x: number, y: number, note = p.edits.text?.[id]) {
   const font = {...p.style.fonts[role], ...note?.font};
+  const palette = scientificPlotPalette(Boolean(p.darkPreview));
   return {
     x: x + (note?.position?.x ?? 0) * p.geometry.width,
     y: y + (note?.position?.y ?? 0) * p.geometry.height,
     fontFamily: plotFontFamily(font.font), fontSize: plotPt(font.size),
     fontWeight: font.bold ? 700 : 400, fontStyle: font.italic ? 'italic' : 'normal',
-    fill: '#111',
+    fill: palette.text,
+    ...(p.darkPreview ? {'data-plot-light-fill': SCIENTIFIC_PLOT_LIGHT_PALETTE.text} : {}),
     ...(p.editable ? {'data-plot-hit': 'text', 'data-plot-key': id, 'data-plot-current': p.activeText === id || undefined} : {}),
   };
 }
@@ -388,20 +399,52 @@ function pointHit(line: ScientificPlotSeries, point: ScientificPlotPoint, index:
   };
 }
 
+function resolveSeriesVisual(
+  line: ScientificPlotSeries,
+  index: number,
+  style: ReturnType<typeof resolvePlotSeriesStyle>,
+  p: PlotDrawingMount,
+) {
+  const bandSel = p.bandStructure?.selectedBandIndex;
+  const isBandMode = Boolean(p.bandStructure);
+  const isSelectedBand =
+    isBandMode &&
+    bandSel != null &&
+    (index === bandSel || line.id === `band-${bandSel}` || line.points[0]?.index === bandSel);
+  const dark = Boolean(p.darkPreview);
+  const lightColor = isSelectedBand ? SCIENTIFIC_PLOT_LIGHT_PALETTE.selectedBand : style.color;
+  const screenColor = isSelectedBand
+    ? scientificPlotPalette(dark).selectedBand
+    : dark && isBandMode
+      ? adaptSeriesColorForDarkPreview(style.color)
+      : style.color;
+  const opacity = isBandMode && bandSel != null && !isSelectedBand ? (dark ? 0.8 : 0.65) : undefined;
+  return {
+    isBandMode,
+    isSelectedBand,
+    lightColor,
+    screenColor,
+    opacity,
+    lightStrokeAttr: dark && screenColor !== lightColor ? { 'data-plot-light-stroke': lightColor } : {},
+  };
+}
+
 const PlotSeriesInk = memo(function PlotSeriesInk({p, line, index}: {p: PlotDrawingMount; line: ScientificPlotSeries; index: number}) {
   const all = p.secondary ? [...p.series, ...p.secondary.series] : p.series;
-  const style = resolvePlotSeriesStyle(line, all, p.style, p.edits, p.editable, p.themeAccent);
+  const isScatter = Boolean((p.scatter || p.scatterSeriesIds?.includes(line.id)) && !line.dashed && line.kind !== 'stick' && line.kind !== 'histogram');
+  const style = resolvePlotSeriesStyle(line, all, p.style, p.edits, p.editable, p.themeAccent, isScatter);
+  const visual = resolveSeriesVisual(line, index, style, p);
   const g = p.geometry, secondary = index >= p.series.length, projectY = secondary ? g.secondaryY : g.y;
   const strokeWidth = plotPt(style.width), dash = plotDashArray(style.dash, strokeWidth);
   const pathHit = p.editable ? {'data-plot-hit': 'line', 'data-plot-key': line.id} : {};
   const points = line.points;
   const selected = (point: ScientificPlotPoint) => p.selectedIndex !== undefined && point.index === p.selectedIndex;
-  const linePaths = line.kind !== 'stick' && line.kind !== 'histogram' ? scientificPlotPaths(points, g.x, projectY) : [];
+  const linePaths = !isScatter && line.kind !== 'stick' && line.kind !== 'histogram' ? scientificPlotPaths(points, g.x, projectY) : [];
   const gradId = `${p.id}-fill-${index}`;
   const histogram = line.kind==='histogram';
   const barBaseline = clamp(projectY(0), g.top, g.bottom);
   const markerPaths: string[] = [], markerOverlays: {style: PlotPointStyle; path: string; key: string}[] = [];
-  const drawsMarkers = line.kind !== 'stick' && line.kind !== 'histogram' && style.points && !p.spectrum && p.selectionMode !== 'series';
+  const drawsMarkers = !visual.isBandMode && line.kind !== 'stick' && line.kind !== 'histogram' && (isScatter || style.points) && !p.spectrum && p.selectionMode !== 'series';
   const markerStyle = drawsMarkers ? trajectoryMarker(style.point,points,g,p.range.x,
     secondary && g.secondaryRange ? g.secondaryRange : p.range.y,projectY) : style.point;
   if (drawsMarkers) {
@@ -423,8 +466,10 @@ const PlotSeriesInk = memo(function PlotSeriesInk({p, line, index}: {p: PlotDraw
     }
   }
   const drawMarker = (marker: PlotPointStyle, path: string, key?: string) =>
-    <path key={key} d={path} {...markerInk(marker)} pointerEvents="none"/>;
-  return <g data-series-id={line.id} data-plot-curve="true" data-y-axis={secondary ? 'secondary' : 'primary'}>
+    <path key={key} d={path} {...markerInk(marker, Boolean(p.darkPreview))} pointerEvents="none"/>;
+  const effectiveLineColor = visual.screenColor;
+  const effectiveLineWidth = visual.isSelectedBand ? Math.max(strokeWidth + 1.1, 2.5) : strokeWidth;
+  return <g data-series-id={line.id} data-plot-curve="true" data-band-selected={visual.isSelectedBand ? 'true' : undefined} data-y-axis={secondary ? 'secondary' : 'primary'} opacity={visual.opacity}>
     {style.fill === 'gradient' && <defs>{histogram
       ? <BarGradient id={gradId} base={style.barGradient?.base??histogramGradientBase} tip={style.barFillColor??style.color}/>
       : <linearGradient id={gradId} x1="0" x2="0" y1="0" y2="1">
@@ -439,7 +484,7 @@ const PlotSeriesInk = memo(function PlotSeriesInk({p, line, index}: {p: PlotDraw
       return <g key={i}>
         {style.fill !== 'none' && first !== undefined && last !== undefined && <path d={`${path} L${last},${y} L${first},${y} Z`}
           fill={style.fill === 'gradient' ? `url(#${gradId})` : style.color} fillOpacity={style.fill === 'solid' ? style.opacity : 1} pointerEvents="none"/>}
-        <path d={path} fill="none" stroke={style.color} strokeWidth={strokeWidth} strokeDasharray={dash} strokeLinecap="round"/>
+        <path d={path} fill="none" stroke={effectiveLineColor} {...visual.lightStrokeAttr} strokeWidth={effectiveLineWidth} strokeDasharray={dash} strokeLinecap="round"/>
         {(p.editable || seriesPoint) && <path d={path} {...pathHit} {...(seriesPoint ? pointHit(line, seriesPoint, points.indexOf(seriesPoint), p) : {})}
           stroke="transparent" strokeWidth="12" fill="none" data-plot-interaction="target"/>}
       </g>;
@@ -474,7 +519,8 @@ const PlotSeriesInk = memo(function PlotSeriesInk({p, line, index}: {p: PlotDraw
   a.themeAccent === b.themeAccent &&
   a.series === b.series && a.secondary === b.secondary && a.edits.style === b.edits.style && a.edits.series === b.edits.series &&
   a.edits.points === b.edits.points && a.id === b.id && a.editable === b.editable &&
-  a.spectrum === b.spectrum && a.selectionMode === b.selectionMode && a.decimals === b.decimals &&
+  a.spectrum === b.spectrum && a.scatter === b.scatter && a.scatterSeriesIds === b.scatterSeriesIds && a.selectionMode === b.selectionMode && a.decimals === b.decimals &&
+  a.darkPreview === b.darkPreview && a.bandStructure === b.bandStructure &&
   a.indexedPoints === b.indexedPoints && a.pointById === b.pointById && a.onKeyboardPoint === b.onKeyboardPoint &&
   (first.kind !== 'stick' || a.selectedIndex === b.selectedIndex));
 
@@ -495,8 +541,13 @@ function AxisTickMarks({plot,side,ticks,project,labels,ink}:{
   labels:ReturnType<typeof tickLabels>;ink:ReturnType<typeof textAppearance>;
 }){
   const g=plot.geometry, axis=plot.style.axis, horizontal=side==='top'||side==='bottom';
+  const palette=scientificPlotPalette(Boolean(plot.darkPreview));
+  const isDefaultAxisDark=isDarkInkColor(axis.color);
+  const strokeColor=plot.darkPreview&&isDefaultAxisDark?palette.axis:axis.color;
+  const lightStrokeAttr=plot.darkPreview&&isDefaultAxisDark?axis.color:undefined;
   const setting=plotSideTicks(axis,side,!!g.secondaryRange);
   if(setting.direction==='off' || horizontal&&plot.showXTicks===false)return null;
+  if(horizontal&&plot.bandStructure&&plot.bandStructure.kPoints.length>0)return null;
   const inset=side==='left'||side==='top'?1:-1;
   const location=side==='left'?g.left:side==='right'?g.right:side==='top'?g.top:g.bottom;
   const compact=plot.part==='inset', major=compact?3:5;
@@ -507,7 +558,7 @@ function AxisTickMarks({plot,side,ticks,project,labels,ink}:{
     : at+(compact?ink.fontSize*.34:4);
   const labelSpace = horizontal ? labels.digits * ink.fontSize * .57 + 2 : ink.fontSize + 2;
   const markSpace = ticks.major.length > 1 ? Math.abs(project(ticks.major[1]) - project(ticks.major[0])) : Infinity;
-  const labelStride = compact ? Math.max(1, Math.ceil(labelSpace / markSpace)) : 1;
+  const labelStride = compact && Number.isFinite(markSpace) && markSpace > 1e-6 ? Math.max(1, Math.ceil(labelSpace / markSpace)) : 1;
   const reaches=(value:number,size:number)=>{
     const a=location+(setting.direction==='out'||setting.direction==='both'?-inset*size:0);
     const b=location+(setting.direction==='in'||setting.direction==='both'?inset*size:0);
@@ -519,13 +570,13 @@ function AxisTickMarks({plot,side,ticks,project,labels,ink}:{
       const physical=side==='right'&&g.secondaryRange?g.yValue(at,false):value;
       const target={'data-plot-hit':'tick','data-plot-axis':horizontal?'x':'y','data-plot-value':physical};
       return <g key={value} {...target}>
-        <line {...reaches(at,major)} stroke={axis.color} strokeWidth={plotPt(axis.width)}/>
+        <line {...reaches(at,major)} stroke={strokeColor} data-plot-light-stroke={lightStrokeAttr} strokeWidth={plotPt(axis.width)}/>
         {setting.labels&&index%labelStride===0&&<text {...ink} {...target} x={horizontal?at:location-labelOffset*inset}
           y={labelY(at)}
           textAnchor={horizontal?'middle':side==='left'?'end':'start'}>{labels.format(value)}</text>}
       </g>;
     })}
-    {ticks.minor.map(value=><line key={value} {...reaches(project(value),compact?2:3)} stroke={axis.color} strokeWidth={plotPt(axis.width)}/>)}
+    {ticks.minor.map(value=><line key={value} {...reaches(project(value),compact?2:3)} stroke={strokeColor} data-plot-light-stroke={lightStrokeAttr} strokeWidth={plotPt(axis.width)}/>)}
   </g>;
 }
 
@@ -570,16 +621,25 @@ const PlotStaticLayer = memo(function PlotStaticLayer({p}: {p: PlotDrawingMount}
     && point.y >= yRange[0] && point.y <= yRange[1];
   const showAnnotation = p.edits.text?.annotation?.hidden === undefined ? p.style.showAnnotation : !p.edits.text.annotation.hidden;
   const reference = p.subtitle ? wrapLabel(p.subtitle, g.width - 20, 11) : [];
+  const palette = scientificPlotPalette(Boolean(p.darkPreview));
+  const isDefaultAxisDark = isDarkInkColor(axis.color);
+  const axisStrokeColor = p.darkPreview && isDefaultAxisDark ? palette.axis : axis.color;
+  const axisLightStroke = p.darkPreview && isDefaultAxisDark ? axis.color : undefined;
+  const band = p.bandStructure;
+  const bandKPoints = band?.kPoints ?? [];
+  const fermiY = band && band.fermiLevel !== undefined ? band.fermiLevel : (band ? 0 : undefined);
+  const showFermi = fermiY !== undefined && Number.isFinite(fermiY) && fermiY >= p.range.y[0] && fermiY <= p.range.y[1];
+  const bandGap = band?.bandGap ?? null;
   return <>
-    <defs><clipPath id={clip}><rect x={g.left} y={g.top} width={g.right - g.left} height={g.bottom - g.top}/></clipPath></defs>
-    {!compact && <rect width={g.width} height={g.height} fill={p.transparentPaper?'transparent':'#fff'} data-plot-hit="paper"/>}
-    {compact && <rect x={g.left} y={g.top} width={g.right-g.left} height={g.bottom-g.top} fill="#fff" pointerEvents="none"/>}
+    <defs><clipPath id={clip} data-plot-clip-frame="true"><rect x={g.left} y={g.top} width={g.right - g.left} height={g.bottom - g.top}/></clipPath></defs>
+    {!compact && <rect width={g.width} height={g.height} fill={p.transparentPaper?'transparent':palette.paper} data-plot-paper="true" data-plot-light-fill={p.darkPreview && !p.transparentPaper ? SCIENTIFIC_PLOT_LIGHT_PALETTE.paper : undefined} data-plot-hit="paper"/>}
+    {compact && <rect x={g.left} y={g.top} width={g.right-g.left} height={g.bottom-g.top} fill={palette.paper} data-plot-paper="true" data-plot-light-fill={p.darkPreview ? SCIENTIFIC_PLOT_LIGHT_PALETTE.paper : undefined} pointerEvents="none"/>}
     {p.editable && <rect x={g.left} y={g.top} width={g.right-g.left} height={g.bottom-g.top}
       fill="transparent" className="plot-data-paper" data-plot-hit="paper" data-plot-interaction="zoom"/>}
     {p.dataLayer && <g clipPath={`url(#${clip})`} pointerEvents="none">{p.dataLayer}</g>}
     <TextObject p={p} id="title" role="title" label={p.title} x={midX} wrap={2*Math.min(innerMidX,g.width-innerMidX)-10} align="end"
       y={g.top - (compact?4:8) - (g.topTickRoom??0) - reference.length * 13} textAnchor="middle"/>
-    {reference.length > 0 && <text data-plot-reference="true" x={g.width/2+g.position.x} y={g.top - 6} fill="#475569" fontSize={11} textAnchor="middle">
+    {reference.length > 0 && <text data-plot-reference="true" x={g.width/2+g.position.x} y={g.top - 6} fill={palette.subtitle} data-plot-light-fill={p.darkPreview ? SCIENTIFIC_PLOT_LIGHT_PALETTE.subtitle : undefined} fontSize={11} textAnchor="middle">
       {reference.map((line,index) => <tspan key={index} x={g.width/2+g.position.x} y={g.top-6-(reference.length-index-1)*13}>{line}</tspan>)}</text>}
     <TextObject p={p} id="y" role="y" label={p.yLabel} note={yCaption} x={Math.max(yFont.ascent + yInset + 4, g.left - tickWidth - 17 - (yRows.length-1)*(ySize+2))}
       y={midY} rotate={-90} rows={yRows} align="start" textAnchor="middle"/>
@@ -587,17 +647,29 @@ const PlotStaticLayer = memo(function PlotStaticLayer({p}: {p: PlotDrawingMount}
     <AxisTickMarks plot={p} side="bottom" ticks={g.xTicks} project={g.x} labels={xTicks} ink={tickInk}/>
     <AxisTickMarks plot={p} side="top" ticks={g.xTicks} project={g.x} labels={xTicks} ink={tickInk}/>
     {!p.secondary&&<AxisTickMarks plot={p} side="right" ticks={g.yTicks} project={g.y} labels={yTicks} ink={tickInk}/>}
+    {bandKPoints.length > 0 && <g data-band-kpoints="true">
+      {bandKPoints.map((kp, idx) => {
+        if (!Number.isFinite(kp.x) || kp.x < p.range.x[0] - 1e-9 || kp.x > p.range.x[1] + 1e-9) return null;
+        const kx = g.x(kp.x);
+        const isInterior = kx > g.left + 1 && kx < g.right - 1;
+        return <g key={`${kp.label}-${idx}`} data-band-kpoint-label={kp.label}>
+          {isInterior && <line x1={kx} x2={kx} y1={g.top} y2={g.bottom} stroke={palette.grid} data-plot-light-stroke={p.darkPreview ? SCIENTIFIC_PLOT_LIGHT_PALETTE.grid : undefined} strokeWidth={1} strokeDasharray="3 3" pointerEvents="none"/>}
+          <line x1={kx} x2={kx} y1={g.bottom} y2={g.bottom + 5} stroke={axisStrokeColor} data-plot-light-stroke={axisLightStroke} strokeWidth={width}/>
+          <text x={kx} y={g.bottom + 17} textAnchor="middle" fontFamily={tickInk.fontFamily} fontSize={tickInk.fontSize} fontWeight={500} fill={palette.text} data-plot-light-fill={p.darkPreview ? SCIENTIFIC_PLOT_LIGHT_PALETTE.text : undefined}>{kp.label.replace(/\s*\|\s*/g, '\u2009|\u2009')}</text>
+        </g>;
+      })}
+    </g>}
     {axis.frame === 'full'
-      ? <rect data-plot-frame="true" x={g.left} y={g.top} width={g.right - g.left} height={g.bottom - g.top} fill="none" stroke={axis.color} strokeWidth={width}/>
+      ? <rect data-plot-frame="true" x={g.left} y={g.top} width={g.right - g.left} height={g.bottom - g.top} fill="none" stroke={axisStrokeColor} data-plot-light-stroke={axisLightStroke} strokeWidth={width}/>
       : <path data-plot-frame="true" d={`M${g.left},${g.top} V${g.bottom} H${g.right}`
         +(showEdge('top')?` M${g.left},${g.top} H${g.right}`:'')
-        +(showEdge('right')?` M${g.right},${g.top} V${g.bottom}`:'')} fill="none" stroke={axis.color} strokeWidth={width}/>}
+        +(showEdge('right')?` M${g.right},${g.top} V${g.bottom}`:'')} fill="none" stroke={axisStrokeColor} data-plot-light-stroke={axisLightStroke} strokeWidth={width}/>}
     {p.secondary && g.secondaryTicks && <g data-plot-axis="secondary-y">
       <AxisTickMarks plot={p} side="right" ticks={g.secondaryTicks} project={g.secondaryY} labels={rightTicks} ink={tickInk}/>
       <TextObject p={p} id="secondary-y" role="y" label={p.secondary.label} note={rightCaption} x={g.width + g.position.x - plotPt(p.style.fonts.y.size)} y={midY} rotate={90}
         wrap={g.bottom-g.top+18} align="start" textAnchor="middle"/>
     </g>}
-    <g clipPath={`url(#${clip})`}>
+    <g clipPath={`url(#${clip})`} data-plot-clipped-curves="true">
       {p.guides.map(guide => {
         const horizontal = guide.axis === 'y', at = horizontal ? g.y(guide.displayValue) : g.x(guide.displayValue);
         const stroke = {...p.style.guide, ...guide.stroke}, width = plotPt(stroke.width);
@@ -609,7 +681,26 @@ const PlotStaticLayer = memo(function PlotStaticLayer({p}: {p: PlotDrawingMount}
             x={horizontal ? g.right - 7 : at + 6} y={horizontal ? at - 7 : g.top + 17} textAnchor={horizontal ? 'end' : 'start'} note={guide.label}/>}
         </g>;
       })}
+      {showFermi && <g data-band-fermi="true" pointerEvents="none">
+        <line x1={g.left} x2={g.right} y1={g.y(fermiY!)} y2={g.y(fermiY!)} stroke={palette.fermi} data-plot-light-stroke={p.darkPreview ? SCIENTIFIC_PLOT_LIGHT_PALETTE.fermi : undefined} strokeWidth={1.1} strokeDasharray="5 4"/>
+        <text x={g.right - 6} y={g.y(fermiY!) - 4} textAnchor="end" fontFamily={tickInk.fontFamily} fontSize={Math.max(10, tickInk.fontSize - 1)} fill={palette.fermi} data-plot-light-fill={p.darkPreview ? SCIENTIFIC_PLOT_LIGHT_PALETTE.fermi : undefined}>{band?.fermiLabel ?? 'EF'}</text>
+      </g>}
       {all.map((line, index) => <PlotSeriesInk key={line.id} p={p} line={line} index={index}/>)}
+      {bandGap && <g data-band-gap-marker="true" pointerEvents="none">
+        {bandGap.vbm && bandGap.cbm && fitMark({x: bandGap.vbm.x, y: bandGap.vbm.y}) && fitMark({x: bandGap.cbm.x, y: bandGap.cbm.y}) ? (() => {
+          const x1 = g.x(bandGap.vbm.x), y1 = g.y(bandGap.vbm.y);
+          const x2 = g.x(bandGap.cbm.x), y2 = g.y(bandGap.cbm.y);
+          const labelX = clamp((x1 + x2) / 2 + 8, g.left + 8, g.right - 96);
+          const labelY = clamp((y1 + y2) / 2, g.top + 14, g.bottom - 10);
+          const tag = `Eg = ${formatResultValue(bandGap.value, 2)} ${bandGap.unit ?? 'eV'}`;
+          return <>
+            <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={palette.bandGap} data-plot-light-stroke={p.darkPreview ? SCIENTIFIC_PLOT_LIGHT_PALETTE.bandGap : undefined} strokeWidth={1.6} strokeDasharray={bandGap.direct === false ? '4 2' : undefined}/>
+            <circle cx={x1} cy={y1} r={3.5} fill={palette.bandGap} data-plot-light-fill={p.darkPreview ? SCIENTIFIC_PLOT_LIGHT_PALETTE.bandGap : undefined}/>
+            <circle cx={x2} cy={y2} r={3.5} fill={palette.bandGap} data-plot-light-fill={p.darkPreview ? SCIENTIFIC_PLOT_LIGHT_PALETTE.bandGap : undefined}/>
+            <text x={labelX} y={labelY} dominantBaseline="central" fontFamily={tickInk.fontFamily} fontSize={Math.max(10, tickInk.fontSize)} fontWeight={600} fill={palette.bandGap} data-plot-light-fill={p.darkPreview ? SCIENTIFIC_PLOT_LIGHT_PALETTE.bandGap : undefined}>{tag}</text>
+          </>;
+        })() : <text x={g.right - 8} y={g.top + 16} textAnchor="end" fontFamily={tickInk.fontFamily} fontSize={Math.max(10, tickInk.fontSize)} fontWeight={600} fill={palette.bandGap} data-plot-light-fill={p.darkPreview ? SCIENTIFIC_PLOT_LIGHT_PALETTE.bandGap : undefined}>{`Eg = ${formatResultValue(bandGap.value, 2)} ${bandGap.unit ?? 'eV'}`}</text>}
+      </g>}
       {p.peaks && p.series[0] && p.peaks.map((point, row) => fitMark(point) && <circle key={row}
         {...pointHit(p.series[0], point, row, p)} cx={g.x(point.x)} cy={g.y(point.y!)}
         r={6} fill="transparent" data-plot-peak-anchor="true" data-plot-interaction="target"/>)}
@@ -648,7 +739,8 @@ const PlotStaticLayer = memo(function PlotStaticLayer({p}: {p: PlotDrawingMount}
     a.indexedPoints === b.indexedPoints && a.pointById === b.pointById &&
     a.showXTicks === b.showXTicks && a.showLegend === b.showLegend &&
     a.editable === b.editable && a.selectionMode === b.selectionMode &&
-    a.spectrum === b.spectrum && a.decimals === b.decimals &&
+    a.spectrum === b.spectrum && a.scatter === b.scatter && a.scatterSeriesIds === b.scatterSeriesIds && a.decimals === b.decimals &&
+    a.darkPreview === b.darkPreview && a.bandStructure === b.bandStructure &&
     a.showResizeHandles === b.showResizeHandles && a.gripScale === b.gripScale &&
     a.transparentPaper === b.transparentPaper && a.activeText === b.activeText &&
     a.onKeyboardPoint === b.onKeyboardPoint && samePlotGuides(a.guides, b.guides) &&
@@ -671,7 +763,7 @@ export function ScientificPlotDrawing(p: PlotDrawingMount) {
       {!p.spectrum && validPoint(selected) && <>
         <circle cx={g.x(selected.x)} cy={g.y(selected.y)} r={5} fill="#a87321" pointerEvents="none"/>
         {showAnnotation && <TextObject p={p} id="annotation" role="annotation" label={`${p.selectionLabel ?? 'Frame'} ${selected.readoutId ?? selected.index! + 1}`}
-          x={g.x(selected.x) + (g.x(selected.x) < midX ? 8 : -8)} y={Math.max(g.top + plotPt(p.style.fonts.annotation.size), g.y(selected.y) - 8)}
+          x={clamp(g.x(selected.x) + (g.x(selected.x) < midX ? 8 : -8), g.left + 6, g.right - 6)} y={clamp(g.y(selected.y) - 8, g.top + plotPt(p.style.fonts.annotation.size), g.bottom - 6)}
           textAnchor={g.x(selected.x) < midX ? 'start' : 'end'} data-plot-selected-label="true"/>}
       </>}
     </g>}
@@ -680,24 +772,60 @@ export function ScientificPlotDrawing(p: PlotDrawingMount) {
 
 function PlotLegend({p, all}: {p: PlotDrawingMount; all: readonly ScientificPlotSeries[]}) {
   const g = p.geometry, group = p.edits.text?.legend;
-  const origin = textAppearance(p, 'legend', 'legend', g.right - Math.min(125, (g.right - g.left) / 2), g.top);
+  const isBandMode = Boolean(p.bandStructure);
+  const dark = Boolean(p.darkPreview);
+  const palette = scientificPlotPalette(dark);
+  const visibleLines = all.map((line, index) => ({ line, index })).filter(({ line }) => !line.pointLabels);
+  const baseFontSize = plotPt(group?.font?.size ?? p.style.fonts.legend.size);
+  const maxLabelChars = visibleLines.reduce((acc, { line }) => {
+    const text = p.legendLabels?.[line.id] ?? line.label ?? line.id;
+    return Math.max(acc, text.length);
+  }, 4);
+  const estimatedBoxW = Math.min(Math.max(125, Math.ceil(maxLabelChars * baseFontSize * 0.68 + 38)), Math.max(125, (g.right - g.left) * 0.52));
+  const defaultX = isBandMode ? Math.max(g.left + 8, g.right - estimatedBoxW - 6) : g.right - Math.min(125, (g.right - g.left) / 2);
+  const defaultY = isBandMode ? g.top + 6 : g.top;
+  const origin = textAppearance(p, 'legend', 'legend', defaultX, defaultY);
   let rowTop = origin.y + 4;
+  const rows = visibleLines.map(({ line, index }) => {
+    const id = `legend:${line.id}`, entry = p.edits.text?.[id], note = {...entry, font: {...group?.font, ...entry?.font}};
+    const isScatter = Boolean((p.scatter || p.scatterSeriesIds?.includes(line.id)) && !line.dashed && line.kind !== 'stick' && line.kind !== 'histogram');
+    const style = resolvePlotSeriesStyle(line, all, p.style, p.edits, p.editable, p.themeAccent, isScatter);
+    const visual = resolveSeriesVisual(line, index, style, p);
+    const baseWidth = plotPt(style.width);
+    const width = visual.isSelectedBand ? Math.max(baseWidth + 0.9, 2.3) : baseWidth;
+    const marker = !isBandMode && (isScatter || style.points) && !p.spectrum && line.kind !== 'stick' && line.kind !== 'histogram' ? style.point : undefined;
+    const markerSize = marker ? plotPt(marker.size) : 0, fontSize = plotPt(note.font.size ?? p.style.fonts.legend.size);
+    const height = Math.max(fontSize + 5, markerSize + 5), x = origin.x + (isBandMode ? 6 : 0), y = rowTop + height / 2;
+    rowTop += height;
+    return { line, index, id, note, isScatter, style, visual, width, marker, markerSize, fontSize, height, x, y };
+  });
+  const boxHeight = Math.max(0, rowTop - origin.y + 4);
   return <g data-plot-series-legend="true" data-plot-hit={p.editable ? 'legend' : undefined} data-plot-key="legend">
-    {all.map((line,index) => {
-      if(line.pointLabels)return null;
-      const id = `legend:${line.id}`, entry = p.edits.text?.[id], note = {...entry, font: {...group?.font, ...entry?.font}};
-      const style = resolvePlotSeriesStyle(line, all, p.style, p.edits, p.editable), width = plotPt(style.width);
-      const marker = style.points && !p.spectrum && line.kind !== 'stick' && line.kind !== 'histogram' ? style.point : undefined;
-      const markerSize = marker ? plotPt(marker.size) : 0, fontSize = plotPt(note.font.size ?? p.style.fonts.legend.size);
-      const height = Math.max(fontSize + 5, markerSize + 5), x = origin.x, y = rowTop + height / 2;
-      rowTop += height;
+    {isBandMode && rows.length > 0 && (
+      <rect
+        x={origin.x}
+        y={origin.y}
+        width={estimatedBoxW}
+        height={boxHeight}
+        rx={4}
+        fill={palette.paper}
+        fillOpacity={0.92}
+        stroke={palette.grid}
+        strokeWidth={0.75}
+        data-plot-paper="true"
+        data-plot-light-fill={dark ? SCIENTIFIC_PLOT_LIGHT_PALETTE.paper : undefined}
+        data-plot-light-stroke={dark ? SCIENTIFIC_PLOT_LIGHT_PALETTE.grid : undefined}
+        pointerEvents="none"
+      />
+    )}
+    {rows.map(({ line, index, id, note, isScatter, style, visual, width, marker, markerSize, fontSize, height, x, y }) => {
       const gradId=`${p.id}-fill-${index}`;
-      return <g key={line.id}>
+      return <g key={line.id} opacity={visual.opacity}>
         {line.kind==='histogram'
           ? <rect x={x+3} y={y-3.5} width={13} height={7} {...barInk(style,gradId)} data-plot-legend-sample="bar"/>
-          : <line x1={x} x2={x + 19} y1={y} y2={y} stroke={style.color} strokeWidth={width}
+          : !isScatter && <line x1={x} x2={x + 19} y1={y} y2={y} stroke={visual.screenColor} {...visual.lightStrokeAttr} strokeWidth={width}
             strokeDasharray={plotDashArray(style.dash, width)} data-plot-legend-sample="line"/>}
-        {marker && <path d={pathForMarker(marker, x + 9.5, y)} {...markerInk(marker)} data-plot-legend-sample="point"/>}
+        {marker && <path d={pathForMarker(marker, x + 9.5, y)} {...markerInk(marker, dark)} data-plot-legend-sample="point"/>}
         {p.editable && <rect x={Math.min(x, x + 9.5 - markerSize / 2) - 2} y={y - height / 2}
           width={Math.max(19, markerSize) + 4} height={height} fill="transparent" data-plot-interaction="target"/>}
         <TextObject p={p} id={id} role="legend" label={p.legendLabels?.[line.id] ?? line.label ?? line.id}

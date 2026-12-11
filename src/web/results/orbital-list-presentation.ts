@@ -40,6 +40,11 @@ export function orbitalElectronMark(occupation: number | null, spin: Wavefunctio
   if (occupation === 1) return spin === 'beta' ? '↓' : '↑';
   return Number.isInteger(occupation) ? String(occupation) : formatResultValue(occupation,decimals);
 }
+/**
+ * @deprecated Legacy Multiwfn orbital grid spacing & empirical relativeTime table.
+ * Native L2 / periodic engines must supply dynamic `QualityProfile[]` via
+ * `src/web/results/compute-quality-profiles.ts` (DEC-34 / J-13 FOUND-06).
+ */
 export const ORBITAL_QUALITY_LEVELS = [
   { id: 'toy', label: '玩具', spacing: .25, relativeTime: .22 },
   { id: 'rough', label: '粗糙', spacing: .20, relativeTime: .42 },

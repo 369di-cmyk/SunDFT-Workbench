@@ -1,4 +1,5 @@
 "use strict";
+const { isDeepStrictEqual } = require('node:util');
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const crypto = require("node:crypto");
@@ -141,7 +142,7 @@ async function recoverHostLibrary({
 				const records = targetStore.list(kind, { limit: 1000, offset });
 				for (const record of records) {
 					const value = mapLocations(record, kind, expected.root, target, copied);
-					if (JSON.stringify(value) === JSON.stringify(record)) continue;
+					if (isDeepStrictEqual(value, record)) continue;
 					value.revision = record.revision + 1;
 					mutations.push({
 						kind,

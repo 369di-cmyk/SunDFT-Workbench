@@ -58,6 +58,15 @@
   display: none;
 }
 
+.pes-sticky-submit-row {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  padding: 8px 0 4px;
+  background: var(--ui-surface-bg);
+  border-top: 1px solid color-mix(in srgb, var(--ui-surface-border) 75%, transparent);
+}
+
 [data-testid="pes-result-workspace"] {
   display: flex;
   flex: 1;

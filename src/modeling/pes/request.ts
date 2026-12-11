@@ -1,3 +1,4 @@
+import { deepJsonEqual } from '../../core/deep-equal';
 import { baseElectronicStateParameterError as baseElectronicStateError } from '../../core/base-electronic-state';
 import { pesElectronicConfirmation } from './input-state';
 import type { Structure } from '../../core/types';
@@ -158,7 +159,7 @@ export function mergePesConstraintEdit(group:PesConstraintOwner,structure:Struct
   const removed=project({frozenAtomIds:previous.frozenAtomIds.filter(id=>!afterIds.has(id)),coordinates:previous.coordinates.filter(row=>!afterRows.has(modelCoordinateKey(row)))});
   const updated=project({frozenAtomIds:next.frozenAtomIds.filter(id=>!beforeIds.has(id)),coordinates:next.coordinates.filter(row=>{
     const old=beforeRows.get(modelCoordinateKey(row));
-    return !old||old.value!==row.value||old.action!==row.action||JSON.stringify([old.atomIds,old.images])!==JSON.stringify([row.atomIds,row.images]);
+    return !old||old.value!==row.value||old.action!==row.action||!deepJsonEqual([old.atomIds,old.images], [row.atomIds,row.images]);
   })});
   const excludedIds=new Set(removed.frozenAtomIds),excludedRows=new Set(removed.coordinates.map(modelCoordinateKey));
   const replacements=new Map(updated.coordinates.map(row=>[modelCoordinateKey(row),row]));

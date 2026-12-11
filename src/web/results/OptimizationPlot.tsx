@@ -467,7 +467,7 @@ function OptimizationPlotBody({result,currentIndex,currentConvergence,onSelectFr
         }}}
       pointReadout={{ kind: 'Frame', xUnit: chart.axis.unit, yUnit: unitLabel }} selectingZero={selectingZero} onSetZeroPoint={setZeroFromPoint}
       axisContext={axisContext} axisTransforms={{ y: { scale: convertEnergy({ value: 1, unit: 'hartree' }, unit)!, offset: relative ? -(series.referenceValue ?? 0) : 0 } }}
-      responsive={responsive} xDomain={chart.axis.range} resetKey={`${result.id}:${nodeLayer}`} testId="optimization-energy-svg" ariaLabel={`作业 ${(result.jobIndex??0)+1} · ${relative ? '相对' : '原始'}能量，单位${unit}；点击曲线横向位置选择结构帧`}
+      responsive={responsive} xDomain={chart.axis.range} integerXAxis={!chart.axis.physical} resetKey={`${result.id}:${nodeLayer}`} testId="optimization-energy-svg" ariaLabel={`作业 ${(result.jobIndex??0)+1} · ${relative ? '相对' : '原始'}能量，单位${unit}；点击曲线横向位置选择结构帧`}
       exportLabel="能量图"
       exportFileName={`Ester-Studio-opt-energy-job-${(result.jobIndex ?? 0) + 1}`} exportText={{ fileName: `Ester-Studio-energy-job-${(result.jobIndex ?? 0) + 1}.txt`, text }}
       metadata={plotMetadata}/>

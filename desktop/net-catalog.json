@@ -65,7 +65,15 @@
       "license": "ASL",
       "licenseUrl": "https://github.com/gabor1/ASL/blob/main/ASL.md",
       "sha256": "a522eb7f59c7879963d41586528f4980baf33e086c94aa92e3eafdeccad3be47",
-      "bytes": 59208139
+      "bytes": 59208139,
+      "weightVariants": [
+        {
+          "sha256": "ec00a2705854622fbbd898ccfb7701072fcd674709102d009fb919c1b8cc5dde",
+          "bytes": 59208715,
+          "source": "https://huggingface.co/mace-foundations/mace-mh-1/tree/95fc198fe533fd351b4b74bd0fdbdc6c10a2dddd",
+          "downloadUrl": "https://huggingface.co/mace-foundations/mace-mh-1/resolve/95fc198fe533fd351b4b74bd0fdbdc6c10a2dddd/mace-mh-1.model"
+        }
+      ]
     },
     "aimnet2": {
       "assetId": "aimnet2",

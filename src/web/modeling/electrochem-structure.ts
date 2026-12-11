@@ -67,7 +67,7 @@ export function modelPoscar(model: ModelDocument, label: string) {
     const flags =
       atom.id && frozen.has(atom.id)
         ? [false, false, false]
-        : (atom.vaspSelectiveDynamics ?? [true, true, true]);
+        : (atom.vaspSelectiveDynamics ?? (atom.selectiveDynamics?.some(Boolean) ? atom.selectiveDynamics : [true, true, true]));
     if (!groups.has(atom.element)) groups.set(atom.element, []);
     groups.get(atom.element)!.push({
       id: atom.id!,
@@ -96,6 +96,14 @@ export function modelPoscar(model: ModelDocument, label: string) {
 export function structureFromDft(poscar: string, label: string): Structure {
   const structure = parsePeriodicStructures(poscar, "POSCAR")?.[0];
   if (!structure?.cell) throw Error("当前 POSCAR 缺少有效晶胞。");
+  // Workbench constraints move with atoms during slab centering. The editor's
+  // own Cartesian freezes remain separate and take priority on export.
+  for (const atom of structure.atoms) {
+    if (atom.selectiveDynamics) {
+      atom.vaspSelectiveDynamics = atom.selectiveDynamics;
+      delete atom.selectiveDynamics;
+    }
+  }
   structure.name = label + " · " + electrochemModule.name;
   return structure;
 }

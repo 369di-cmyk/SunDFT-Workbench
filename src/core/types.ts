@@ -38,6 +38,8 @@ export interface Atom {
   stereoParity?: -1 | 0 | 1;
   /** User construction seed, not a force-field atom type or an oxidation state. */
   geometryPresetId?: string;
+  /** POSCAR Selective dynamics in lattice-vector order, true for a mobile direction. */
+  selectiveDynamics?: [boolean, boolean, boolean];
 }
 
 export type Vector3 = [number, number, number];
@@ -117,6 +119,8 @@ export interface Structure {
   atoms: Atom[];
   charge: number | null;
   multiplicity: number | null;
+  /** Working defaults from an incomplete source pair, or null once superseded. */
+  electronicStateSuggestion?: { kind: 'missing-source-state'; charge: number; multiplicity: number } | null;
   notes: string[];
   /** Persistent reference provenance. Library properties never become current computed results. */
   libraryProvenance?: StructureLibraryProvenance;

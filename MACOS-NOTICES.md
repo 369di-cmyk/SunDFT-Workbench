@@ -1,6 +1,6 @@
 # Ester Studio for macOS · 第三方材料
 
-Ester Studio 原作者为 Zixuan Zhang，版权所有 © 2026。SUNDI（GitHub @369di-cmyk）维护非官方 macOS 移植。应用本身和移植更改沿用根目录的 LICENSE.txt。第三方作品的权利人和授权条件见各组件声明。[上游 2.2.1](https://github.com/Ahey1/Ester-Studio/releases/tag/v2.2.1)
+Ester Studio 原作者为 Zixuan Zhang，版权所有 © 2026。SUNDI（GitHub @369di-cmyk）维护非官方 macOS 移植。应用本身和移植更改沿用根目录的 LICENSE.txt。第三方作品的权利人和授权条件见各组件声明。[上游 2.2.6](https://github.com/Ahey1/Ester-Studio/releases/tag/v2.2.6)
 
 发行包保留了上游完整的 licenses/ 目录，包括结构数据、字体、2D/3D 编辑器、可视化和科学方法的来源。源码包保留原有第三方对应源码、补丁及构建材料。请按研究实际用途引用上游软件、本移植版本及使用的方法。文献导出功能保留在主菜单。
 

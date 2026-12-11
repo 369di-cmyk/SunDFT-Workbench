@@ -53,11 +53,18 @@ def main(directory):
     wheels = json.loads((ROOT / 'macos/net-wheels-arm64.json').read_text())
     # The upstream 0.1.8 arm64 extension has unresolved Abseil symbols.
     profile['packages']['orb']['dm-tree'] = '0.1.9'
+    # The Windows CPU overrides contain Windows-only torch and Warp binaries.
+    # Both packages have pinned native arm64 wheels in the Mac inventory.
+    for key in ('torch-2.10.0+cpu', 'warp-lang-1.19.0-cpu-py312'):
+        profile['archive'].pop(key)
     inventories = []
     for inventory in profile['memberFiles']:
         file = inventory['file']
         group = file.removeprefix('net-install-members-').removesuffix('.json')
+        if group == 'common-cpu':
+            continue
         members = json.loads((PACKAGING / file).read_text())
+        members.pop('warp-lang-1.19.0-cpu-py312', None)
         for key in members.keys() & wheels.keys():
             wheel = wheels[key]
             src = directory / wheel['filename']
@@ -75,7 +82,7 @@ def main(directory):
         name = f'net-mac-members-{group}.json'
         inventories.append(dict(file=name, sha256=write(name, native_names(members))))
     profile.update(devices=['cpu'], memberFiles=inventories, torch='2.10.0')
-    for key in ('cuda', 'warpCuda', 'legacyViews', 'dispersion'):
+    for key in ('cuda', 'warpCuda', 'legacyViews', 'legacySharedViews', 'deviceOverrides', 'dispersion'):
         profile.pop(key, None)
     write('net-mac-recipe.json', dict(schema=recipe['schema'], python='3.12.16',
                                       profiles={'darwin-arm64':native_names(profile)}))

@@ -2,9 +2,10 @@
 
 const { createHash, randomUUID } = require('node:crypto');
 const { createReadStream } = require('node:fs');
-const { lstat, mkdir, readFile, realpath, rename, unlink } = require('node:fs/promises');
+const { lstat, mkdir, readFile, realpath, rename, unlink, writeFile } = require('node:fs/promises');
 const path = require('node:path');
 const { stageWeight, weightMismatch } = require('./net-weight-transfer.cjs');
+const { defaultNetDevice } = require('./cpu-resources.cjs');
 
 const catalog = require('./net-catalog.json');
 const ASSETS = Object.freeze(Object.fromEntries(Object.entries(catalog.assets).map(([id, asset]) =>
@@ -33,17 +34,39 @@ function getAsset(assetId) {
 
 function modelLink(input) {
   const asset = getAsset(input?.assetId);
+  if (input.kind === 'source' && input.mirror === 'hf-mirror') {
+    const source = mirroredWeightUrl(asset.weightVariants?.find(variant => variant.downloadUrl)?.source);
+    if (source) return source;
+  }
   if (input.kind === 'source') return asset.source;
   if (input.kind === 'license') return asset.licenseUrl;
   throw new Error('未知的模型链接类型。');
 }
 
+function ordinaryPathSpelling(location) {
+  if (process.platform !== 'win32') return path.resolve(location);
+  const value = location.replaceAll('/', '\\');
+  const prefix = '\\\\?\\';
+  if (value.slice(0, 8).toLowerCase() === prefix + 'unc\\') return path.resolve('\\\\' + value.slice(8));
+  if (value.startsWith(prefix) && /^[A-Za-z]:\\/.test(value.slice(4))) return path.resolve(value.slice(4));
+  return path.resolve(value);
+}
+
 async function ordinaryMember(folder, file, kind = 'file') {
   try {
-    const stat = await lstat(file);
-    if (!(kind === 'file' ? stat.isFile() : stat.isDirectory())) throw new Error('权重位置必须是普通文件或目录。');
-    const [actualRoot, actual] = await Promise.all([realpath(folder), realpath(file)]);
-    if (path.relative(actualRoot, actual) !== path.relative(folder, file)) throw new Error('权重位置不在应用指定目录内。');
+    const requestedRoot = ordinaryPathSpelling(folder), requested = ordinaryPathSpelling(file);
+    const stat = await lstat(requested);
+    if (stat.isSymbolicLink() || !(kind === 'file' ? stat.isFile() : stat.isDirectory())) {
+      throw new Error('权重位置必须是普通文件或目录。');
+    }
+    const [actualRoot, actual] = (await Promise.all([realpath(requestedRoot), realpath(requested)])).map(ordinaryPathSpelling);
+    const expectedMember = path.relative(requestedRoot, requested);
+    const actualMember = path.relative(actualRoot, actual);
+    if (path.isAbsolute(expectedMember) || expectedMember.split(path.sep)[0] === '..'
+        || path.isAbsolute(actualMember) || actualMember.split(path.sep)[0] === '..'
+        || path.relative(path.join(requestedRoot, actualMember), requested)) {
+      throw new Error('权重位置不在应用指定目录内。');
+    }
     return stat;
   } catch (error) {
     if (error.code === 'ENOENT') return null;
@@ -57,10 +80,89 @@ async function hashFile(file) {
   return hash.digest('hex');
 }
 
+function mirroredWeightUrl(address) {
+  if (!address) return undefined;
+  const url = new URL(address);
+  if (url.protocol !== 'https:' || url.hostname !== 'huggingface.co' || url.username || url.password) return undefined;
+  url.hostname = 'hf-mirror.com';
+  return url.href;
+}
+
+function weightIdentities(asset) {
+  return [asset, ...(asset.weightVariants ?? [])];
+}
+
+function weightBySize(asset, bytes) {
+  return weightIdentities(asset).find(identity => identity.bytes === bytes);
+}
+
+function importedWeightPath(root, asset, identity) {
+  return root && path.join(root, `${asset.assetId}-${identity.sha256}.model`);
+}
+
+function weightIdentityFromSelection(asset, record) {
+  if (record?.schema !== 1) return undefined;
+  return weightIdentities(asset).find(identity => identity.sha256 === record.sha256);
+}
+
+async function readWeightSelection(root, asset) {
+  if (!root || !asset.weightVariants?.length) return undefined;
+  const file = path.join(root, `${asset.assetId}.active.json`);
+  try {
+    const member = await ordinaryMember(root, file);
+    if (!member || member.size > 256) return undefined;
+    return weightIdentityFromSelection(asset, JSON.parse(await readFile(file, 'utf8')));
+  } catch { /* Invalid or missing selection leaves the pinned files recoverable. */ }
+  return undefined;
+}
+
+async function activateImportedWeight(root, asset, identity, signal) {
+  if (!asset.weightVariants?.length) return;
+  const file = path.join(root, `${asset.assetId}.active.json`);
+  const temporary = path.join(root, `.weight-selection-${randomUUID()}.tmp`);
+  try {
+    await ordinaryMember(root, file);
+    await writeFile(temporary, JSON.stringify({ schema: 1, sha256: identity.sha256 }), { flag: 'wx', mode: 0o600, flush: true });
+    signal?.throwIfAborted();
+    await rename(temporary, file);
+  } finally {
+    await unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error; });
+  }
+}
+
+async function weightState(asset, owner, file, verify, declared, identity = asset) {
+  let status = 'missing';
+  let stamp;
+  try {
+    const member = file && await ordinaryMember(owner, file);
+    if (member) {
+      stamp = [member.dev, member.ino, member.size, member.mtimeMs, member.ctimeMs];
+      status = !declared || member.size !== identity.bytes || verify(file) && await hashFile(file) !== identity.sha256
+        ? 'damaged' : asset.distribution === 'user' ? 'imported' : 'bundled';
+    }
+  } catch { status = 'damaged'; }
+  return { file, status, stamp, identity };
+}
+
+async function readImportedWeight(root, asset, verify, expectedSha256) {
+  const identities = weightIdentities(asset);
+  const selected = expectedSha256 === undefined ? await readWeightSelection(root, asset)
+    : identities.find(identity => identity.sha256 === expectedSha256);
+  const candidates = expectedSha256 !== undefined ? (selected ? [selected] : [])
+    : [...new Set([selected, ...identities].filter(Boolean))];
+  let damaged;
+  for (const identity of candidates) {
+    const state = await weightState(asset, root, importedWeightPath(root, asset, identity), verify, true, identity);
+    if (state.status === 'imported' || state.status === 'bundled' || identity === selected && state.status === 'damaged') return state;
+    if (state.status === 'damaged') damaged ??= state;
+  }
+  return damaged ?? { file: importedWeightPath(root, asset, selected ?? asset), status: 'missing', identity: selected ?? asset };
+}
+
 function createNetModelRegistry({ root, cacheRoot, python, periodicWorker, managedRuntime, importManagedWeight }) {
   // Immutable identities live side by side; rolling out a new pinned revision
   // does not retarget an already submitted run or delete its weight.
-  const cachedPath = asset => cacheRoot && path.join(cacheRoot, `${asset.assetId}-${asset.sha256}.model`);
+  const cachedPath = asset => importedWeightPath(cacheRoot, asset, asset);
   const importQueues=new Map();
   const revisions=new Map();
   const offeredAssets = Object.values(ASSETS).filter(asset => asset.methods.some(method => !method.retired));
@@ -108,20 +210,6 @@ function createNetModelRegistry({ root, cacheRoot, python, periodicWorker, manag
       installedOnDemand: runtime.installedOnDemand };
   }
 
-  async function weightState(asset, owner, file, verify, declared) {
-    let status = 'missing';
-    let stamp;
-    try {
-      const member = file && await ordinaryMember(owner, file);
-      if (member) {
-        stamp = [member.dev, member.ino, member.size, member.mtimeMs, member.ctimeMs];
-        status = !declared || member.size !== asset.bytes || verify(file) && await hashFile(file) !== asset.sha256
-          ? 'damaged' : asset.distribution === 'user' ? 'imported' : 'bundled';
-      }
-    } catch { status = 'damaged'; }
-    return { file, status, stamp };
-  }
-
   async function installedSolvent(device) {
     const selected = managedRuntime?.readySolvent(device);
     const layout = selected && managedRuntime?.locations?.(selected, 'anysolv-compact', device);
@@ -130,9 +218,9 @@ function createNetModelRegistry({ root, cacheRoot, python, periodicWorker, manag
       ? { root: solventRoot, pythonPaths: layout?.pythonPaths } : null;
   }
 
-  function runtimeCandidates(asset, verify, legacy = availability(root)) {
+  function runtimeCandidates(asset, verify, legacy = availability(root), expectedSha256) {
     const roots = new Map();
-    const imported = asset.distribution === 'user' || !importManagedWeight ? weightState(asset, cacheRoot, cachedPath(asset), verify, true)
+    const imported = asset.distribution === 'user' || !importManagedWeight ? readImportedWeight(cacheRoot, asset, verify, expectedSha256)
       .then(state => asset.distribution === 'user' || state.status!=='missing' ? {...state,status:state.status==='bundled'?'imported':state.status} : undefined) : null;
     return async device => {
       const installedRoot = managedRuntime?.readyRoot(asset.assetId, device);
@@ -180,7 +268,8 @@ function createNetModelRegistry({ root, cacheRoot, python, periodicWorker, manag
     const ownership = weights.find(state => preferredFile && state.file === preferredFile && hasWeight(state)) ??
       weights.find(state => state.status === 'imported') ?? states.find(state => state.runtimeAvailable && hasWeight(state)) ?? weights.find(hasWeight) ??
       weights.find(state => state.status === 'damaged') ?? states.find(state => state.runtimeAvailable) ?? states[0];
-    const { assetId, label, distribution, fileName, version, publisher, license, sha256, bytes, package: backend, runtimeVersion, methods } = asset;
+    const { assetId, label, distribution, fileName, version, publisher, license, package: backend, runtimeVersion, methods } = asset;
+    const { sha256, bytes } = ownership.identity;
     return { model: { assetId, label, distribution, fileName, version, publisher, license, sha256, bytes, backend, runtimeVersion, methods,
       status: ownership.status, runtimeAvailable: Object.values(runtimeDevices).some(Boolean), runtimeDevices,
       ...(ownership.installedOnDemand ? { installedOnDemand: true } : {}) },
@@ -239,9 +328,10 @@ function createNetModelRegistry({ root, cacheRoot, python, periodicWorker, manag
       if (typeof source !== 'string' || !path.isAbsolute(source)) throw new Error('请选择官方发布的权重文件。');
       const selected = await lstat(source);
       const mismatch = () => weightMismatch(asset);
-      if (!selected.isFile() || selected.size !== asset.bytes) throw mismatch();
+      const identity = selected.isFile() && !selected.isSymbolicLink() && weightBySize(asset, selected.size);
+      if (!identity) throw mismatch();
       if (importManagedWeight) {
-        const result = await importManagedWeight(asset.assetId, input.device ?? 'gpu', source, assertRevision);
+        const result = await importManagedWeight(asset.assetId, input.device ?? await defaultNetDevice(), source, assertRevision);
         if (result.phase === 'ready') return refreshImported(asset, result.weight?.installedPath);
         if (result.phase !== 'unavailable' || asset.distribution !== 'user') {
           throw new Error(result.error ?? '权重导入未完成。');
@@ -249,13 +339,14 @@ function createNetModelRegistry({ root, cacheRoot, python, periodicWorker, manag
       }
       await mkdir(cacheRoot, { recursive: true });
       await ordinaryMember(cacheRoot, cacheRoot, 'directory');
-      const target = cachedPath(asset);
+      const target = importedWeightPath(cacheRoot, asset, identity);
       const temp = path.join(cacheRoot, `.import-${randomUUID()}.tmp`);
       try {
-        await stageWeight(createReadStream(source), temp, asset, { mismatch });
+        await stageWeight(createReadStream(source), temp, identity, { mismatch });
         await assertRevision();
         await ordinaryMember(cacheRoot, target);
         await rename(temp, target);
+        await activateImportedWeight(cacheRoot, asset, identity);
         return refreshImported(asset, target);
       } finally {
         await unlink(temp).catch(error => { if (error.code !== 'ENOENT') throw error; });
@@ -268,14 +359,15 @@ function createNetModelRegistry({ root, cacheRoot, python, periodicWorker, manag
     return result;
   }
 
-  async function resolveConfigured(method, assetId, { device = 'gpu', solvation, dispersion } = {}) {
+  async function resolveConfigured(method, assetId, { device = 'gpu', solvation, dispersion, expectedSha256 } = {}) {
     const entry = METHODS.get(method);
     if (!entry) return null;
     if (entry.retired) throw new NetError('PES_NET_RETIRED', '此模型已从新计算选项移除。可查看已保存结果，或从原结构选择其他计算级别。');
     const asset = assetId ? getAsset(assetId) : entry.asset;
     const { head } = entry;
     const skipHash = () => false;
-    const candidates = await runtimeCandidates(asset, skipHash)(device);
+    const pin = asset.weightVariants?.length && weightIdentities(asset).some(identity => identity.sha256 === expectedSha256);
+    const candidates = await runtimeCandidates(asset, skipHash, undefined, pin ? expectedSha256 : undefined)(device);
     const anysolv = solvation?.model === 'anysolv';
     const separateSolvent = anysolv && await installedSolvent(device);
     const needsCudaD3 = device === 'gpu' && Boolean(dispersion) && dispersion.method !== 'rpbe-d3-zero';
@@ -293,10 +385,11 @@ function createNetModelRegistry({ root, cacheRoot, python, periodicWorker, manag
       solventAvailable ||= Boolean(solvent);
       const hasD3 = !needsCudaD3 || (layout ? Boolean(layout.d3Table) : await auxiliaryMember(runtimeRoot, CUDA_D3_TABLE));
       if (anysolv && !solvent || !hasD3) continue;
-      return { assetId: asset.assetId, model: method, family: asset.family, weightPath: state.file, sha256: asset.sha256,
-        bytes: asset.bytes, version: asset.version, publisher: asset.publisher, source: asset.source,
+      const warpArchiveSha256 = managedRuntime?.warpArchiveSha256?.(runtimeRoot, asset.assetId, device);
+      return { assetId: asset.assetId, model: method, family: asset.family, weightPath: state.file, sha256: state.identity.sha256,
+        bytes: state.identity.bytes, version: asset.version, publisher: asset.publisher, source: state.identity.source,
         license: asset.license, backend: asset.package, backendVersion: asset.runtimeVersion, head,
-        distribution: asset.distribution, runtimeRoot,
+        distribution: asset.distribution, runtimeRoot, warpArchiveSha256,
         ...(layout ? { pythonPaths: layout.pythonPaths, d3Table: layout.d3Table } : {}),
         ...(solvent ? { solventRoot: solvent.root, solventPaths: solvent.pythonPaths } : {}) };
     }
@@ -322,4 +415,6 @@ function createNetModelRegistry({ root, cacheRoot, python, periodicWorker, manag
   return { readManifest, readModels, validateModelImport, importModel, modelLink, resolveConfigured, resolvePeriodic };
 }
 
-module.exports = { ASSETS, METHODS, PERIODIC_METHODS, createNetModelRegistry, NetError };
+module.exports = { ASSETS, METHODS, PERIODIC_METHODS, activateImportedWeight, createNetModelRegistry,
+  importedWeightPath, mirroredWeightUrl, ordinaryPathSpelling, readImportedWeight, readWeightSelection,
+  weightBySize, weightIdentityFromSelection, NetError };

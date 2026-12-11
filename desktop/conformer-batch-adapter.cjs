@@ -1,11 +1,10 @@
 'use strict';
 const { randomUUID } = require('node:crypto');
-const { assert } = require('./security.cjs');
+const { assert, isEqualAfterJsonTransfer: same } = require('./security.cjs');
 const { conformerPesRequest, acceptConformerPesResult, validateAdvancedXtbResult } = require('./conformer-batch-science-runtime.cjs');
 const { NATIVE_RF_PRESETS } = require('./xtb-security.cjs');
 const { XTB_METHOD_LABELS } = require('./xtb-capabilities.cjs');
 const message = error => String(error?.message ?? error).slice(0,8192);
-const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
 function deferred() { let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});void promise.catch(()=>{});return{promise,resolve,reject}; }
 
 function sharedConformerDiagnosticCode(...diagnostics) {

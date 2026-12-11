@@ -16,6 +16,7 @@ import os
 import sys
 from pathlib import Path
 import re
+import stat
 import threading
 import time
 
@@ -32,6 +33,7 @@ TBLITE_FORK_LIBRARY_SHA256S = frozenset({
 })
 WBO_THRESHOLD = .1
 _resident_api = None
+_resident_tblite = None
 
 
 def prepare_resident_api(runtime):
@@ -47,10 +49,11 @@ def prepare_resident_api(runtime):
 
 
 def close_resident_api():
-    global _resident_api
+    global _resident_api, _resident_tblite
     if _resident_api is not None:
         _resident_api.close()
         _resident_api = None
+    _resident_tblite = None
 
 
 def _digest(file):
@@ -58,12 +61,20 @@ def _digest(file):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def _member(root, relative):
-    from conformer_gfnff import ordinary_file
+def _member(root, relative, *, allow_shared=False):
     require(isinstance(relative, str) and not Path(relative).is_absolute(), 'Invalid libxtb runtime member', 'PES_LIBXTB_RUNTIME')
     file = root / relative
-    require(file.resolve().is_relative_to(root), 'libxtb runtime member escaped its root', 'PES_LIBXTB_RUNTIME')
-    return ordinary_file(file)
+    actual = file.resolve()
+    require(actual.is_relative_to(root), 'libxtb runtime member escaped its root', 'PES_LIBXTB_RUNTIME')
+    info = file.lstat()
+    # Updated slots can hard link immutable runtime files. The caller verifies
+    # the pinned manifest and member hashes before loading the native library.
+    require(actual == file and stat.S_ISREG(info.st_mode) and info.st_size > 0
+            and not getattr(info, 'st_file_attributes', 0) & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0),
+            'libxtb runtime member must be an ordinary file', 'PES_LIBXTB_RUNTIME')
+    require(allow_shared or info.st_nlink == 1,
+            'Shared libxtb runtime files require a trusted manifest digest', 'PES_LIBXTB_RUNTIME')
+    return file
 
 
 class LibXtbApi:
@@ -71,36 +82,42 @@ class LibXtbApi:
         from conformer_gfnff import ordinary_directory
         require(isinstance(root, str) and Path(root).is_absolute(), 'Missing trusted libxtb runtime root', 'PES_LIBXTB_RUNTIME')
         self.root = ordinary_directory(Path(root))
-        manifest_file = _member(self.root, 'runtime.json')
-        self.manifest_sha256 = _digest(manifest_file)
-        require(expected_manifest is None or expected_manifest == self.manifest_sha256,
+        pinned = expected_manifest is not None
+        require(not pinned or isinstance(expected_manifest, str) and re.fullmatch(r'[a-f0-9]{64}', expected_manifest),
+                'Invalid libxtb runtime manifest digest', 'PES_LIBXTB_RUNTIME')
+        manifest_bytes = _member(self.root, 'runtime.json', allow_shared=pinned).read_bytes()
+        self.manifest_sha256 = hashlib.sha256(manifest_bytes).hexdigest()
+        require(not pinned or expected_manifest == self.manifest_sha256,
                 'libxtb runtime manifest identity changed', 'PES_LIBXTB_RUNTIME')
-        manifest = json.loads(manifest_file.read_text(encoding='utf-8'))
+        manifest = json.loads(manifest_bytes.decode('utf-8'))
         require(manifest.get('schema') == 'ester-pes-libxtb-runtime/v1' and manifest.get('version') == '6.8.0'
                 and manifest.get('apiVersion') == 20000 and isinstance(manifest.get('files'), list),
                 'Unsupported libxtb runtime identity', 'PES_LIBXTB_RUNTIME')
         self.members = {}
+        verified_digests = {}
         for entry in manifest['files']:
             relative = entry.get('path')
             require(relative not in self.members, 'Duplicate libxtb runtime member', 'PES_LIBXTB_RUNTIME')
-            file = _member(self.root, relative)
-            require(file.stat().st_size == entry.get('bytes') and _digest(file) == entry.get('sha256'),
+            file = _member(self.root, relative, allow_shared=pinned)
+            digest = _digest(file) if file.stat().st_size == entry.get('bytes') else None
+            require(digest is not None and digest == entry.get('sha256'),
                     'libxtb runtime member identity changed', 'PES_LIBXTB_RUNTIME')
             self.members[relative] = entry
+            verified_digests[relative] = digest
         library_relative = manifest.get('libraryRelativePath', 'bin/libxtb.dll')
         parameter_relative = manifest.get('parameterDirectory', 'data')
         require(library_relative in self.members, 'libxtb library is absent from its manifest', 'PES_LIBXTB_RUNTIME')
-        self.library_file = _member(self.root, library_relative)
+        self.library_file = _member(self.root, library_relative, allow_shared=pinned)
         self.parameter_files = {}
         self.parameter_sha256 = {}
         for method in ('gfn0', 'gfn1', 'gfn2', 'gfnff'):
             filename = '.param_gfnff.xtb' if method == 'gfnff' else f'param_{method}-xtb.txt'
             relative = manifest.get('parameters', {}).get(method, f'{parameter_relative}/{filename}')
             require(relative in self.members, 'libxtb parameter file is absent from its manifest', 'PES_LIBXTB_RUNTIME')
-            self.parameter_files[method] = _member(self.root, relative)
-            self.parameter_sha256[method] = _digest(self.parameter_files[method])
+            self.parameter_files[method] = _member(self.root, relative, allow_shared=pinned)
+            self.parameter_sha256[method] = verified_digests[relative]
         self.identity = dict(manifest.get('identity', {}), version='6.8.0', apiVersion=20000,
-                             manifestSha256=self.manifest_sha256, librarySha256=_digest(self.library_file))
+                             manifestSha256=self.manifest_sha256, librarySha256=verified_digests[library_relative])
         self._directories = []
         self._closed = False
         try:
@@ -219,6 +236,34 @@ class LibXtbApi:
         self._directories.clear()
 
 
+class _ForceFieldChart:
+    """Keep the initial GFN-FF topology's lattice representatives fixed."""
+
+    def __init__(self, reference, lattice, periodic):
+        self.lattice = lattice
+        self.periodic = periodic
+        try:
+            self.inverse = np.linalg.inv(lattice)
+        except np.linalg.LinAlgError:
+            raise PesError('GFN-FF 固定拓扑所用的周期晶胞无效。', 'XTB_PERIODIC_FORCE_FIELD_IMAGE_CHANGED') from None
+        fraction = (reference / BOHR_ANGSTROM) @ self.inverse
+        self.images = np.zeros_like(fraction)
+        self.images[:, periodic] = -np.floor(fraction[:, periodic])
+        self.offsets = self.images @ lattice
+
+    def coordinates_bohr(self, positions):
+        lifted = positions / BOHR_ANGSTROM + self.offsets
+        fraction = (lifted @ self.inverse)[:, self.periodic]
+        low, high = fraction.min(axis=0), fraction.max(axis=0)
+        require(np.isfinite(fraction).all() and np.all(high - low < 1 - 2e-8),
+                'GFN-FF 固定拓扑的原子像已超出同一连续晶胞表示，未更改原子像或接受该步。',
+                'XTB_PERIODIC_FORCE_FIELD_IMAGE_CHANGED')
+        # A common translation keeps the periodic Hamiltonian unchanged and
+        # leaves the source chart, Cartesian forces and atom indices untouched.
+        translation = ((1 - low - high) / 2) @ self.lattice[self.periodic]
+        return lifted + translation
+
+
 class _Node:
     def __init__(self, owner, key, positions, *, diagnostic=False, seed=None, previous_copy=None):
         self.owner, self.key, self.lib = owner, key, owner.api.lib
@@ -235,7 +280,7 @@ class _Node:
         # Each calculator parameterizes the same task reference, then updates
         # only its own molecule. Current node coordinates never define a new FF.
         reference = owner.reference_positions if owner.ff_model is not None else positions
-        self.positions = np.ascontiguousarray(reference / BOHR_ANGSTROM, dtype=np.float64)
+        self.positions = np.ascontiguousarray(owner.backend_coordinates_bohr(reference), dtype=np.float64)
         self.gradient = np.zeros_like(self.positions)
         try:
             self.env = P(self.lib.xtb_newEnvironment())
@@ -313,7 +358,7 @@ class _Node:
         started = time.perf_counter()
         cold = self.calls == 0 and not self.seeded
         try:
-            self.positions[:] = positions / BOHR_ANGSTROM
+            self.positions[:] = self.owner.backend_coordinates_bohr(positions)
             self.lib.xtb_updateMolecule(self.env, self.mol, self.positions.ctypes.data, None)
             self.check()
             self.owner.ctx.check_cancelled()
@@ -424,6 +469,7 @@ class LibXtbEvaluator:
                 'SCC iteration limit must fit the positive libxtb C-int argument')
         self.ff_model = copy.deepcopy(request.get('ffModel')) if request['method'] == 'gfnff' else None
         self.reference_positions = None
+        self.force_field_chart = None
         if request['method'] == 'gfnff':
             model = self.ff_model
             require(isinstance(model, dict) and model.get('schemaVersion') == 1 and model.get('method') == 'gfnff'
@@ -441,6 +487,8 @@ class LibXtbEvaluator:
             self.reference_positions = np.asarray([[a.get(key) for key in ('x', 'y', 'z')] for a in atoms], dtype=float)
             require(self.reference_positions.shape == (len(source), 3) and np.isfinite(self.reference_positions).all(),
                     'Invalid GFN-FF reference geometry', 'PES_FF_MODEL')
+            if self.periodic is not None:
+                self.force_field_chart = _ForceFieldChart(self.reference_positions, self.lattice, self.periodic)
         self.shared_api = _resident_api is not None
         self.api = (prepare_resident_api(runtime) if self.shared_api else
                     LibXtbApi(runtime.get('libxtbRoot'), request['threads'], runtime.get('libxtbManifestSha256')))
@@ -505,6 +553,11 @@ class LibXtbEvaluator:
         if self.invocations == 1:
             self.ctx.emit('evaluation-started', dict(physicalEvaluationStartedAtMs=time.time_ns() / 1e6,
                           backend='libxtb', clockSource='native-boundary'))
+
+    def backend_coordinates_bohr(self, positions):
+        if self.force_field_chart is not None:
+            return self.force_field_chart.coordinates_bohr(positions)
+        return positions / BOHR_ANGSTROM
 
     def __call__(self, positions, *, need_bond_orders=False):
         return self.evaluate_node(positions, node_id=None, need_bond_orders=need_bond_orders)
@@ -734,22 +787,66 @@ class LibXtbEvaluator:
                 raise PesError('; '.join(errors), 'PES_RESOURCE_CLEANUP')
 
 
+def _library_stamp(stream):
+    info = os.fstat(stream.fileno())
+    if not info.st_ino or not info.st_dev:
+        return None
+    if os.name != 'nt':
+        change_time = info.st_ctime_ns
+    else:
+        import msvcrt
+
+        # Python's Windows st_ctime is creation time. Use the NTFS change
+        # time as well so same-size writes that restore mtime still rehash.
+        class BasicInfo(C.Structure):
+            _fields_ = [(name, C.c_int64) for name in ('creation', 'access', 'write', 'change')] \
+                + [('attributes', C.c_uint32)]
+
+        query = C.WinDLL('kernel32', use_last_error=True).GetFileInformationByHandleEx
+        query.argtypes = (P, C.c_int, P, C.c_uint32)
+        query.restype = C.c_int
+        basic = BasicInfo()
+        if not query(msvcrt.get_osfhandle(stream.fileno()), 0, C.byref(basic), C.sizeof(basic)) or not basic.change:
+            return None
+        change_time = basic.change
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, change_time
+
+
+def _load_tblite(library, expected_hash):
+    global _resident_tblite
+    with library.open('rb') as stream:
+        stamp = _library_stamp(stream)
+        if _resident_tblite is not None and _resident_tblite[0] == library:
+            _, verified_hash, verified_stamp, dll = _resident_tblite
+            if stamp is not None and stamp == verified_stamp and expected_hash == verified_hash:
+                return dll
+        actual_hash = hashlib.file_digest(stream, 'sha256').hexdigest()
+        if actual_hash != expected_hash or stamp != _library_stamp(stream):
+            raise RuntimeError('tblite library identity changed')
+        if _resident_tblite is not None and _resident_tblite[0] == library and _resident_tblite[1] != actual_hash:
+            raise RuntimeError('tblite library identity changed while loaded')
+        dll = C.CDLL(str(library))
+        if stamp is not None:
+            with library.open('rb') as current:
+                if _library_stamp(current) != stamp:
+                    raise RuntimeError('tblite library identity changed during load')
+            _resident_tblite = library, actual_hash, stamp, dll
+        return dll
+
+
 class TbliteEvaluator:
     """Fixed-cell GFN1/2 through the bundled tblite C API, with one SCC state."""
     def __init__(self, request, descriptor):
         library = Path(descriptor['library'])
         if not library.is_absolute():
             raise RuntimeError('An absolute tblite library path is required')
-        actual_hash = _digest(library)
-        if actual_hash != descriptor['sha256']:
-            raise RuntimeError('tblite library identity changed')
         self.dll_directory = os.add_dll_directory(str(library.parent)) if os.name == 'nt' else None
         self.handles = {}
         self.node_results = {}
         self.converged_nodes = set()
-        self.identity = {'librarySha256': actual_hash}
+        self.identity = {'librarySha256': descriptor['sha256']}
         try:
-            self.dll = C.CDLL(str(library))
+            self.dll = _load_tblite(library, descriptor['sha256'])
             self._bind()
             encoded_version = self.get_version()
             self.version = f'{encoded_version // 10000}.{encoded_version // 100 % 100}.{encoded_version % 100}'

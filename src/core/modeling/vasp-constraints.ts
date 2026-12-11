@@ -1,7 +1,7 @@
 import type { Atom, Structure } from "../types";
 import { cartesianToFractional, cross3, dot3, norm3 } from "../periodic";
 
-export type MovableAxes = NonNullable<Atom["vaspSelectiveDynamics"]>;
+export type MovableAxes = NonNullable<Atom["selectiveDynamics"]>;
 
 /** Open a periodic slab at its largest empty interval along a reciprocal-lattice normal. */
 export function periodicSlabLayers(structure: Structure, axis: 0 | 1 | 2 = 2) {

@@ -1,5 +1,11 @@
 """Owned molecular MD and native RMSD-metadynamics sampling."""
 from __future__ import annotations
+import sys
+
+# CPython 3.12 platform queries can wait indefinitely on Windows WMI.
+if sys.platform == 'win32':
+    sys.modules.setdefault('_wmi', None)
+
 from contextlib import ExitStack
 import copy
 import json
@@ -7,7 +13,6 @@ import math
 import os
 from pathlib import Path
 import re
-import sys
 import threading
 import time
 
@@ -475,8 +480,16 @@ def main():
                 observations['nativeSolvation'] = copy.deepcopy(session.native_solvation)
             if isinstance(exc, Cancelled) or getattr(exc,'code',None)=='SAMPLING_CANCELLED': emit(dict(kind='stopped', workerSettled=True, reason='cancelled', lastFrame=session.last_frame if session else None, nativeClosed=session.native_closed() if session else True, **observations))
             else:
+                from pes_net_cuda_failure import classify_net_gpu_error
+
                 details = getattr(exc, 'details', None)
-                error = dict(code=getattr(exc, 'code', 'SAMPLING_FAILED'), message=str(exc)[:8192])
+                gpu_error = classify_net_gpu_error(exc, payload['request'].get('device'))
+                if gpu_error is not None:
+                    code, message = gpu_error
+                    details = None
+                else:
+                    code, message = getattr(exc, 'code', 'SAMPLING_FAILED'), str(exc)[:8192]
+                error = dict(code=code, message=message)
                 if details is not None:
                     error['details'] = copy.deepcopy(details)
                 emit(dict(kind='error', workerSettled=True, error=error, lastFrame=session.last_frame if session else None, nativeClosed=session.native_closed() if session else True, **observations))

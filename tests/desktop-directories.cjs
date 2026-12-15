@@ -61,6 +61,8 @@ module.exports = async function directoryChecks({
     );
     await shot("12-crystals");
     await nav("folders");
+    await expectText("root-name", "RuO₂-教学算例");
+    await expectText("monitor-data", "-49.04793");
     await click("create-folder");
     await expectText("root-name", "RuO2-表面计算");
     await expectText("folder-files", "INCAR");

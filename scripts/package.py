@@ -48,19 +48,31 @@ def package(source, output):
             for key in list(entries):
                 if key.startswith(APP + "dist/"):
                     del entries[key]
-                elif key.startswith(APP + "desktop/"):
-                    candidate = ROOT / key[len(APP) :]
-                    if candidate.is_file():
-                        replaces[key] = candidate
+            # The pinned portable runtime predates several required desktop
+            # modules. Use the current release manifest even for new paths.
+            files = json.loads(
+                (ROOT / "scripts/release/application-files.json").read_text(encoding="utf-8")
+            )
+            for member in files:
+                if member == "dist":
+                    continue
+                if member.startswith("node_modules/"):
+                    if APP + member not in entries:
+                        raise SystemExit(f"Missing upstream runtime dependency: {member}")
+                    continue
+                if not (ROOT / member).is_file():
+                    raise SystemExit(f"Missing application file: {member}")
+                replaces[APP + member] = ROOT / member
             for p in (ROOT / "dist").rglob("*"):
                 if p.is_file():
                     replaces[APP + p.relative_to(ROOT).as_posix()] = p
-            for p in (ROOT / "desktop").glob("macos-*.cjs"):
-                replaces[APP + "desktop/" + p.name] = p
-            for name in ("vasp-directories.cjs", "vasp-crystals.json"):
-                replaces[APP + "desktop/" + name] = ROOT / "desktop" / name
             for name in ("README.md", "NOTICE.md", "TESTING.md", "CLUSTER.md"):
                 replaces[name] = ROOT / name
+            # The first-run dialog reads the root license. Keep the original
+            # runtime license alongside the one for the integrated application.
+            replaces["LICENSE-upstream-2.2.1.txt"] = official.read(entries["LICENSE.txt"])
+            for key in ("LICENSE.txt", APP + "LICENSE.txt"):
+                replaces[key] = ROOT / "LICENSE.txt"
             replaces[APP + "CLUSTER.md"] = ROOT / "CLUSTER.md"
             metadata = json.loads(official.read(entries[APP + "package.json"]))
             metadata.update(

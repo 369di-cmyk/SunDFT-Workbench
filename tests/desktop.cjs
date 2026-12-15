@@ -4,6 +4,22 @@ const fs = require("node:fs/promises"),
   path = require("node:path"),
   os = require("node:os");
 const root = path.resolve(__dirname, "..");
+async function checkWindowsPackage(executable) {
+  const runtime = path.dirname(path.resolve(executable));
+  const app = path.join(runtime, "resources", "app");
+  const files = require("../scripts/release/application-files.json");
+  for (const member of files) {
+    if (member === "dist" || member.startsWith("node_modules/")) continue;
+    const expected = await fs.readFile(path.join(root, member));
+    const actual = await fs.readFile(path.join(app, member));
+    assert.ok(actual.equals(expected), `Stale packaged file: ${member}`);
+  }
+  const license = await fs.readFile(path.join(root, "LICENSE.txt"));
+  for (const dir of [app, path.dirname(runtime)]) {
+    assert.ok((await fs.readFile(path.join(dir, "LICENSE.txt"))).equals(license));
+  }
+}
+
 async function main() {
   const dir = await fs.realpath(
       await fs.mkdtemp(path.join(os.tmpdir(), "Electrochem-中文验收-")),
@@ -70,6 +86,10 @@ async function main() {
     ]);
   }
   try {
+    if (process.platform === "win32" && executable) {
+      await checkWindowsPackage(executable);
+      report("Windows package matches the current application manifest and license");
+    }
     app = await launch();
     const connect = async (appWindow) => {
       shellPage = appWindow;
@@ -555,11 +575,18 @@ async function main() {
     await check("#plot", "能量 / eV");
     await shot("05-results");
     for (const name of ["CSV", "TSV", "XLSX", "SVG", "PNG", "复现包"]) {
+      const filename =
+        "Electrochem-OSZICAR." + (name === "复现包" ? "zip" : name.toLowerCase());
       await w.locator('[data-export="' + name + '"]').click();
-      await file(
-        "Electrochem-OSZICAR." +
-          (name === "复现包" ? "zip" : name.toLowerCase()),
-      );
+      // Wait for the asynchronous encoder and desktop save to complete.
+      await w.locator("#toast").filter({ hasText: "已保存 " + filename })
+        .waitFor({ timeout: 20000 });
+      const exported = await file(filename);
+      if (name === "PNG") {
+        const png = await fs.readFile(exported);
+        assert.equal(png.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+        assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [2400, 885]);
+      }
     }
     await w.locator("#files").setInputFiles(input("OSZICAR", sampleLog));
     await check(".note", "OSZICAR");

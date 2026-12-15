@@ -1,3 +1,4 @@
+import {fingertipDefaults} from '../../../modeling/fingertip/presets';
 import { useEffect, useState } from 'react';
 import { Hand, Plus } from 'lucide-react';
 import { builderCoordinateValue } from '../../../core/builder-geometry';
@@ -39,7 +40,7 @@ const coordinateLabels = { B: 'B 键长', A: 'A 键角', D: 'D 二面角' } as c
 const coordinateCounts = { B: 2, A: 3, D: 4 } as const;
 
 const fingerObjects = { plane: '静态平面软边界', sphere: '静态球形软边界' } as const;
-const fingerOptimizers = { lbfgs: 'L-BFGS', fire2: 'FIRE2' } as const;
+const fingerOptimizers = { 'tric-rfo':'TRIC-RFO',tric:'TRIC',sqnm:'SQNM',bfgs:'Exp-BFGS',lbfgs: 'L-BFGS', fire2: 'FIRE2' } as const;
 const defaultCustomForce = Number(SELLA_CONVERGENCE_PRESETS.loose.fmaxHartreePerBohr);
 
 export default function FingerModePanel(p: Props) {
@@ -53,7 +54,8 @@ export default function FingerModePanel(p: Props) {
   const periodic = Boolean(structure.cell?.pbc.some(Boolean));
   const busy = Boolean(run && fingertipRunLive(run));
   const sealed = busy ? run?.segments?.at(-1)?.request ?? run?.request : undefined;
-  const optimization = sealed?.finger ?? settings;
+  const defaults = fingertipDefaults(structure,sharedConstraints?.frozenAtomIds ?? finger.frozen);
+  const optimization = sealed?.finger ?? (settings.automaticOptimizer ? {...settings,optimizer:defaults.optimizer,relax:defaults.relax} : settings);
   const convergence = optimization.convergencePreset ?? 'loose';
   const force = convergence === 'custom' ? optimization.fmaxHartreePerBohr ?? defaultCustomForce
     : Number(SELLA_CONVERGENCE_PRESETS[convergence].fmaxHartreePerBohr);
@@ -146,10 +148,13 @@ export default function FingerModePanel(p: Props) {
       actions={hardBoundaries && <OpusInfoBadge label="硬边界优化器说明" items={['静态硬边界使用 SLSQP，共用收敛标准、最大单步位移和步数上限。']} align="right"/>}>
       <InputSettingsRow>
         <ChoiceField label={hardBoundaries ? '无硬边界时的优化器' : '优化器'} value={optimization.optimizer ?? 'lbfgs'}
-          options={fingerOptimizers} disabled={busy} onChange={optimizer => edit({ optimizer })}/>
+          options={periodic?{lbfgs:'L-BFGS',fire2:'FIRE2',sqnm:'SQNM',bfgs:'Exp-BFGS','precon-exp':'Exp L-BFGS'}:fingerOptimizers} disabled={busy} onChange={optimizer => edit({ optimizer, relax:optimization.relax, automaticOptimizer:false })}/>
         <ChoiceField label="收敛标准" value={convergence} options={PES_CONVERGENCE_OPTIONS} disabled={busy}
           onChange={convergencePreset => edit({ convergencePreset,
             ...(convergencePreset === 'custom' && settings.fmaxHartreePerBohr === undefined && { fmaxHartreePerBohr: force }) })}/>
+        <ChoiceField label="松手精修优化器" value={optimization.releaseOptimizer ?? 'auto'}
+          options={{auto:'按体系',...(periodic?{lbfgs:'L-BFGS',fire2:'FIRE2',sqnm:'SQNM',bfgs:'Exp-BFGS','precon-exp':'Exp L-BFGS'}:fingerOptimizers)}}
+          disabled={busy} onChange={value=>edit({releaseOptimizer:value==='auto'?undefined:value})}/>
       </InputSettingsRow>
       <InputSettingsRow>
         {convergence === 'custom' ? <NumberField {...fields} label="最大原子力" value={force} unit="Eh/Bohr" min={0} exclusive
@@ -159,8 +164,8 @@ export default function FingerModePanel(p: Props) {
           unit="Å" step={0.01} min={0} exclusive formatDisplay={String} onChange={maxOptimizerStep => edit({ maxOptimizerStep })}/>
       </InputSettingsRow>
       <InputSettingsRow>
-        <NumberField {...fields} label="每步最大优化步数" value={optimization.relax} unit="步" step={1} min={0}
-          integer onChange={relax => edit({ relax })}/>
+        <NumberField {...fields} label="每步最大优化步数" value={optimization.relax} unit="步" step={1} min={0} max={optimization.optimizer==='lbfgs'?15:undefined}
+          integer onChange={relax => edit({ relax,optimizer:optimization.optimizer,automaticOptimizer:false })}/>
         <NumberField {...fields} label="收尾最大优化步数" value={optimization.finalRelax ?? FINGERTIP_DEFAULT_FINAL_RELAX_STEPS}
           unit="步" step={1} min={1} integer onChange={finalRelax => edit({ finalRelax })}/>
       </InputSettingsRow>

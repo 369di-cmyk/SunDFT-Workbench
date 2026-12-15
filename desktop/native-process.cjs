@@ -8,6 +8,13 @@ const jobChildren = new WeakMap();
 const isWindowsJobChild = child => jobChildren.has(child);
 const nativeWorkerPid = child => isWindowsJobChild(child) ? jobChildren.get(child).workerPid : child?.pid;
 
+function forceTerminateNativeChild(child) {
+  if (child.exitCode != null || child.signalCode != null) return;
+  const job = jobChildren.get(child);
+  if (job) job.forceKill();
+  else child.kill('SIGKILL');
+}
+
 function spawnWindowsJob(spawn, launcher, executable, args, options) {
   const stdio = Array.isArray(options.stdio) ? options.stdio : Array(3).fill(options.stdio ?? 'pipe');
   if (!path.isAbsolute(launcher) || !path.isAbsolute(executable) || options.shell ||
@@ -32,6 +39,10 @@ function spawnWindowsJob(spawn, launcher, executable, args, options) {
     if (received === pidBytes.length) identity.workerPid = pidBytes.readUInt32LE();
   });
   const nativeKill = child.kill.bind(child);
+  // The supervisor owns the kill-on-close Job handle. Terminating the
+  // supervisor through its process handle also closes that Job, without
+  // looking up a possibly reused PID or relying on the owner pipe reader.
+  identity.forceKill = () => nativeKill('SIGKILL');
   child.kill = (signal = 'SIGTERM') => {
     if (signal === 0) return nativeKill(signal);
     if (lifeline.destroyed || child.exitCode !== null || child.signalCode !== null) return false;
@@ -95,6 +106,7 @@ function runEmpiricalThread({ launcher, executable, options }) {
   parentPort.on('message', event => {
     if (event.kind === 'resume') { child[event.stream].resume(); return; }
     if (event.kind === 'kill') { child.kill(event.signal); return; }
+    if (event.kind === 'force-kill') { forceTerminateNativeChild(child); return; }
     const done = error => parentPort.postMessage({ kind: 'stdin-result', error: error && reportableError(error) });
     if (event.kind === 'end') child.stdin.end(done);
     if (event.kind === 'write') child.stdin.write(event.bytes, done);
@@ -110,7 +122,7 @@ function spawnEmpiricalOffThread(launcher, executable, args, options) {
   }
   const thread = new Worker(__filename, { workerData: { esEmpiricalSpawn: true, launcher, executable, options } });
   const child = Object.assign(new EventEmitter(), { pid: undefined, exitCode: null, signalCode: null, killed: false });
-  const identity = { workerPid: undefined };
+  const identity = { workerPid: undefined, forceKill: () => { if (!closed) post({ kind: 'force-kill' }); } };
   jobChildren.set(child, identity);
   let pendingInput, launching = false, closed = false;
   const post = (event, transfers) => thread.postMessage(event, transfers);
@@ -227,6 +239,15 @@ function createNativeProcessTracker({ spawn, environment = () => ({}), windowsJo
     if (!children.size) return Promise.resolve();
     return new Promise(resolve => { const check = () => { if (!children.size) { changes.removeListener('closed', check); resolve(); } }; changes.on('closed', check); check(); });
   }
+  function forceTerminateRemaining(onError) {
+    const owned = [...children];
+    for (const child of owned) {
+      if (!children.has(child)) continue;
+      try { forceTerminateNativeChild(child); }
+      catch (error) { onError(child.pid, error); }
+    }
+    return owned.map(child => child.pid).filter(Number.isSafeInteger);
+  }
   return {
     spawn: (executable, args, options) => ownedSpawn(executable, args, options),
     spawnJob: (executable, args, options) => ownedSpawn(executable, args, options, false, true),
@@ -238,7 +259,7 @@ function createNativeProcessTracker({ spawn, environment = () => ({}), windowsJo
     count: () => children.size,
     unleasedCount: () => children.size - retainedAnalysis.size,
     closeAdmission() { accepting = false; },
-    waitClosed, whenClosed,
+    waitClosed, whenClosed, forceTerminateRemaining,
   };
 }
-module.exports = { createNativeProcessTracker, isWindowsJobChild, nativeWorkerPid };
+module.exports = { createNativeProcessTracker, forceTerminateNativeChild, isWindowsJobChild, nativeWorkerPid };

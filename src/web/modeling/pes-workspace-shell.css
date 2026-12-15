@@ -109,3 +109,14 @@
   overflow: auto;
   scrollbar-gutter: stable;
 }
+.pes-path-stationary {
+  list-style: none;
+  padding: 0;
+}
+.pes-path-stationary li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .45rem .75rem;
+  padding-block: .35rem;
+}

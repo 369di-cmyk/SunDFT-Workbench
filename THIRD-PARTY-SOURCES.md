@@ -1,8 +1,8 @@
-# Ester Studio 2.2.6 third-party corresponding source
+# Ester Studio 2.2.7 third-party corresponding source
 
-This application source snapshot corresponds to product commit `0d0d93abf1ff53ffdd5b9ffd8d0d8c028bfdbbf8`.
+This application source snapshot corresponds to product commit `53280a52653db7f6c906b86c4d15496ea2ae6d33`.
 It retains the application source, build scripts, component notices, licenses and
-source indexes from the full 2.2.6 source export. For the unchanged runtime
+source indexes from the full 2.2.7 source export. For the unchanged runtime
 components, the referenced archive supplies the complete
 `third-party/corresponding-sources/` directory, including its build material.
 

@@ -1,6 +1,6 @@
 {
   "schema": "ester-original-material-identity/v2",
-  "version": "2.2.6",
+  "version": "2.2.7",
   "scope": "Only byte-identical copied originals; generated notices and attribution corrections are not asserted unchanged",
   "files": [
     {

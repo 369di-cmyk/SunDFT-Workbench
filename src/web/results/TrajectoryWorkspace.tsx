@@ -2,7 +2,7 @@ import NumericInput from '../NumericInput';
 import { useCallback, useEffect, useLayoutEffect,useMemo, useRef, useState, useSyncExternalStore, type SetStateAction } from 'react';
 import {createPortal} from 'react-dom';
 import type { Structure } from '../../core/types';
-import { isPeriodic } from '../../core/periodic';
+import { periodicPlayback } from '../../modeling/view-multiframe';
 import type { PeriodicWrapMode } from '../../core/modeling/periodic-wrap';
 import { periodicDisplaySettings } from '../modeling/render/periodic-display';
 import { DEFAULT_DISPLAY, type DisplaySettings, type InteractionState, type MeasurementState, type ModelDocument } from '../../modeling/contracts';
@@ -90,10 +90,6 @@ export interface TrajectoryWorkspaceProps {
 }
 const interaction: InteractionState = { element: null, box: false, alt: false, gesture: 'none' };
 const noEdit = () => undefined;
-export function fixedCellConformerPlayback(result:TrajectoryResult):boolean {
-  const conformer=result as Partial<ConformerTrajectoryResult>;
-  return !!conformer.identity&&!!conformer.frameIds&&isPeriodic(result.initialStructure);
-}
 const DISPLAY_IDENTITY:import('../../modeling/view-superposition').ViewRigidTransform={rotation:[[1,0,0],[0,1,0],[0,0,1]],translation:[0,0,0],anchorIds:[]};
 const statusLabel = { completed: '已完成', incomplete: '未完成', failed: '异常结束', unknown: '状态未知' };
 interface TrajectoryUiSnapshot {
@@ -189,7 +185,7 @@ function TrajectorySession(props: TrajectoryWorkspaceProps & {prepared:PreparedT
   const onError = useRef(props.onError); onError.current = props.onError; activeRef.current = active;
   const playbackDisplay=useMemo(()=>conformerPlaybackDisplay(result,frame.index,frame.structure),[result,frame.index,frame.structure]);
   const finalDisplayFrame=useCallback((index:number,structure:Structure)=>conformerPlaybackDisplay(result,index,structure).structure,[result]);
-  const fixedCellView=fixedCellConformerPlayback(result);
+  const fixedCellView=periodicPlayback(result.initialStructure,frame.structure);
   const fixedCoreDisplay=!fixedCellView&&conformerDisplayRestorationRequiresFormat5(result);
   const projectedVibration = vibrationProjection?.sourceId === result.source.id && vibrationProjection.jobIndex === result.jobIndex && vibrationProjection.frameIndex === frame.index ? vibrationProjection : null;
   const projectionVectors = projectedVibration?.vectors, projectionArrows = projectedVibration?.arrows;
@@ -418,8 +414,7 @@ function TrajectorySession(props: TrajectoryWorkspaceProps & {prepared:PreparedT
     };
   }, [vibrationManualDisplaced, projectedVibration, frame.structure, displacement.structure.atoms]);
   const exportStructure=scientificFrameReady?(manualDisplacedExportStructure??frame.structure):undefined;
-  const effectiveFixedCellView = fixedCellView || Boolean(frame.structure.cell?.pbc.some(Boolean));
-  const canvas=useMemo<AnalysisCanvas>(()=>({document:viewDocument,staticDocument,scientificDocument,exportStructure,prepareModelEdit,readSubmittedScientificFrame,sourceRevision,scientificFrameReady,modelEditingBlocked,vibrationPlaying:Boolean(vibration?.playing||vibrationProjection?.playing),vibrationManualDisplaced,frameBondIdentity,bondEditingBlocked:modelEditingBlocked,result,frameIndex:frame.index,controls:playbackControls,...(props.canvasOnly||props.onPlaybackCanvas?{trajectoryPlayback}:{}),measurementOwnerKey:`${result.id}:${frame.index}`,viewport:{...(playbackDisplay.aligned?{viewTransform:DISPLAY_IDENTITY}:{}),displayAtoms:vibrationActive?displacement.structure.atoms:undefined,cipStructure,vibrationVectors:displacement.vectors,atomScalarValues,multiframeDisplay:multiframe.plan,fixedCellView:effectiveFixedCellView,dynamicPeriodicBonds:Boolean(frame.structure.cell),renderIdentity,onSceneSubmitted,onRenderComplete},onViewReady,onExport:exportCanvas,useWorkspaceImageExport:true,exportAvailable:active&&scientificFrameReady,exporting}),[viewDocument,staticDocument,scientificDocument,exportStructure,prepareModelEdit,readSubmittedScientificFrame,sourceRevision,scientificFrameReady,modelEditingBlocked,vibration?.playing,vibrationProjection?.playing,vibrationManualDisplaced,frameBondIdentity,result,frame.index,frame.structure.cell,playbackControls,props.canvasOnly,props.onPlaybackCanvas,trajectoryPlayback,vibrationActive,displacement.structure.atoms,cipStructure,displacement.vectors,atomScalarValues,multiframe.plan,effectiveFixedCellView,renderIdentity,onSceneSubmitted,onRenderComplete,playbackDisplay.aligned,onViewReady,exportCanvas,active,exporting]);
+  const canvas=useMemo<AnalysisCanvas>(()=>({document:viewDocument,staticDocument,scientificDocument,exportStructure,prepareModelEdit,readSubmittedScientificFrame,sourceRevision,scientificFrameReady,modelEditingBlocked,vibrationPlaying:Boolean(vibration?.playing||vibrationProjection?.playing),vibrationManualDisplaced,frameBondIdentity,bondEditingBlocked:modelEditingBlocked,result,frameIndex:frame.index,controls:playbackControls,...(props.canvasOnly||props.onPlaybackCanvas?{trajectoryPlayback}:{}),measurementOwnerKey:`${result.id}:${frame.index}`,viewport:{...(playbackDisplay.aligned?{viewTransform:DISPLAY_IDENTITY}:{}),displayAtoms:vibrationActive?displacement.structure.atoms:undefined,cipStructure,vibrationVectors:displacement.vectors,atomScalarValues,multiframeDisplay:multiframe.plan,fixedCellView,dynamicPeriodicBonds:Boolean(frame.structure.cell),renderIdentity,onSceneSubmitted,onRenderComplete},onViewReady,onExport:exportCanvas,useWorkspaceImageExport:true,exportAvailable:active&&scientificFrameReady,exporting}),[viewDocument,staticDocument,scientificDocument,exportStructure,prepareModelEdit,readSubmittedScientificFrame,sourceRevision,scientificFrameReady,modelEditingBlocked,vibration?.playing,vibrationProjection?.playing,vibrationManualDisplaced,frameBondIdentity,result,frame.index,frame.structure.cell,playbackControls,props.canvasOnly,props.onPlaybackCanvas,trajectoryPlayback,vibrationActive,displacement.structure.atoms,cipStructure,displacement.vectors,atomScalarValues,multiframe.plan,fixedCellView,renderIdentity,onSceneSubmitted,onRenderComplete,playbackDisplay.aligned,onViewReady,exportCanvas,active,exporting]);
   useLayoutEffect(()=>{props.onCanvas?.(active&&initialFrameResolved?canvas:null);},[props.onCanvas,active,initialFrameResolved,canvas]);
   useLayoutEffect(()=>{props.onPlaybackCanvas?.(active?canvas:null);},[props.onPlaybackCanvas,active,canvas]);
   const canvasOwner=useRef({canvas:props.onCanvas,player:props.onPlaybackCanvas});
@@ -453,7 +448,7 @@ function TrajectorySession(props: TrajectoryWorkspaceProps & {prepared:PreparedT
     <div className="trajectory-main">{!props.onCanvas&&<div className="trajectory-viewport-column" data-testid="trajectory-viewport-column" style={{display:'flex',flexDirection:'column',flex:'1 1 auto',minWidth:0,minHeight:0}}>
       {playbackControls}
       <div className="trajectory-viewport" ref={viewport}><ModelViewport onCipLabelsUsed={onCipLabelsUsed} document={viewDocument} display={display} interaction={interaction}
-      readOnly structureLocked active={active&&initialFrameResolved} observationFixedFrame fixedCellView={effectiveFixedCellView} dynamicPeriodicBonds={Boolean(frame.structure.cell)} observationTool="rotate" showAxes={showAxes} resetViewRequest={resetView}
+      readOnly structureLocked active={active&&initialFrameResolved} observationFixedFrame fixedCellView={fixedCellView} dynamicPeriodicBonds={Boolean(frame.structure.cell)} observationTool="rotate" showAxes={showAxes} resetViewRequest={resetView}
       viewTransform={playbackDisplay.aligned?DISPLAY_IDENTITY:undefined} displayAtoms={vibrationActive?displacement.structure.atoms:undefined} cipStructure={cipStructure} vibrationVectors={displacement.vectors} atomScalarValues={atomScalarValues} multiframeDisplay={multiframe.plan}
        renderIdentity={renderIdentity} onSceneSubmitted={onSceneSubmitted}
       measurement={measurement} onMeasurementPick={id => setMeasurement(value => id ? pickMeasurement(value, id) : emptyMeasurement(value.mode))}

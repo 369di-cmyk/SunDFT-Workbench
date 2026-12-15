@@ -8,6 +8,7 @@ also supply the same sparse atom-pair inventory as the CLI WBO writer.
 from __future__ import annotations
 
 import ctypes as C
+from contextlib import contextmanager
 import copy
 import hashlib
 import json
@@ -221,7 +222,10 @@ class LibXtbApi:
         require(type(threads) is int and threads > 0, 'Missing PES thread grant')
         self.thread_settings['grantThreads'] = threads
         for configure, observe, label in self._thread_controls:
-            configure(threads)
+            # The libgomp reduction order varies even for identical geometries.
+            # Keep OpenBLAS on its full grant during the ordered retry.
+            ordered = label == 'ompThreads' and getattr(self, '_ordered_omp', False)
+            configure(1 if ordered else threads)
             actual = observe()
             require(0 < actual <= threads,
                     'libxtb threading exceeds its actual resource grant', 'PES_LIBXTB_RUNTIME')
@@ -303,7 +307,7 @@ class _Node:
             else:
                 pointer = self.lib.xtb_copyResults(seed)
                 require(pointer and pointer != seed.value and pointer != previous_copy,
-                        'libxtb did not allocate an independent Hessian result', 'PES_LIBXTB_FAILED')
+                        'libxtb did not allocate an independent electronic result', 'PES_LIBXTB_FAILED')
                 self.res = P(pointer)
             require(bool(self.mol) and bool(self.calc) and bool(self.res), 'libxtb native allocation failed', 'PES_LIBXTB_FAILED')
             loader = 'xtb_loadGFNFF' if method == 'gfnff' else 'xtb_loadGFN' + method[-1] + 'xTB'
@@ -707,26 +711,83 @@ class LibXtbEvaluator:
             seed = self.nodes.get(('node', seed_id))
             keys = (('node', plus_id), ('node', minus_id))
             require(not self.closed and seed is not None and seed.calls > 0
-                    and plus_id != minus_id and all(key not in self.nodes for key in keys),
+                    and len({seed_id, plus_id, minus_id}) == 3,
                     'Invalid libxtb Hessian seed or displacement node identity', 'PES_LIBXTB_FAILED')
             self.api.bind_current_thread()
             reference = seed.positions * BOHR_ANGSTROM
-            plus = _Node(self, keys[0], reference, seed=seed.res)
-            minus = None
+            resident = tuple(self.nodes.get(key) for key in keys)
+            occupied = {seed.res.value, *(node.res.value for node in resident if node is not None)}
+            created, copies = {}, {}
             try:
-                self.ctx.check_cancelled()
-                minus = _Node(self, keys[1], reference, seed=seed.res, previous_copy=plus.res.value)
+                for key, node in zip(keys, resident):
+                    self.ctx.check_cancelled()
+                    if node is None:
+                        created[key] = _Node(self, key, reference)
+                        occupied.add(created[key].res.value)
+                    pointer = self.api.lib.xtb_copyResults(seed.res)
+                    require(pointer and pointer not in occupied,
+                            'libxtb did not allocate an independent Hessian result', 'PES_LIBXTB_FAILED')
+                    copies[key] = P(pointer)
+                    occupied.add(pointer)
                 self.ctx.check_cancelled()
             except BaseException:
-                try:
-                    plus.close()
-                finally:
-                    if minus is not None:
-                        minus.close()
+                for result in copies.values():
+                    self.api.lib.xtb_delResults(C.byref(result))
+                for node in created.values():
+                    node.close()
                 raise
-            self.nodes[keys[0]], self.nodes[keys[1]] = plus, minus
-            self.created_nodes += 2
+            for key, node in zip(keys, resident):
+                node = created[key] if node is None else node
+                self.api.lib.xtb_delResults(C.byref(node.res))
+                node.res, node.seeded = copies[key], True
+                node.last_geometry = node.last_result = None
+                self.nodes[key] = node
+            self.created_nodes += len(created)
             return True
+
+    def seed_optimization_trial(self, accepted_id, trial_id):
+        with self.lock:
+            self.ctx.check_cancelled()
+            if not self.can_fork_displacement_seed:
+                self.release_node(trial_id)
+                return False
+            accepted_key, trial_key = ('node', accepted_id), ('node', trial_id)
+            accepted, trial = self.nodes[accepted_key], self.nodes.get(trial_key)
+            self.api.bind_current_thread()
+            if trial is None:
+                reference = accepted.positions * BOHR_ANGSTROM
+                self.nodes[trial_key] = _Node(self, trial_key, reference, seed=accepted.res)
+                self.created_nodes += 1
+            else:
+                pointer = self.api.lib.xtb_copyResults(accepted.res)
+                require(pointer and pointer not in (accepted.res.value, trial.res.value),
+                        'libxtb could not copy the accepted OPT electronic state', 'PES_LIBXTB_FAILED')
+                self.api.lib.xtb_delResults(C.byref(trial.res))
+                trial.res, trial.seeded = P(pointer), True
+                trial.last_geometry = trial.last_result = None
+            return True
+
+    def promote_optimization_trial(self, accepted_id, trial_id):
+        with self.lock:
+            accepted_key, trial_key = ('node', accepted_id), ('node', trial_id)
+            accepted, trial = self.nodes[accepted_key], self.nodes[trial_key]
+            require(trial.calls > 0, 'libxtb OPT trial did not converge', 'PES_LIBXTB_FAILED')
+            self.nodes[accepted_key], self.nodes[trial_key] = trial, accepted
+            trial.key, accepted.key = accepted_key, trial_key
+
+    @contextmanager
+    def ordered_ts_retry(self):
+        """Isolate the second-leg reduction policy, including native CalcFC."""
+        with self.lock:
+            api, native = self.api, self.native
+            previous = getattr(api, '_ordered_omp', False), getattr(native, '_ordered_omp', False)
+            try:
+                api._ordered_omp = native._ordered_omp = True
+                api.bind_current_thread()
+                yield dict(api.thread_settings)
+            finally:
+                api._ordered_omp, native._ordered_omp = previous
+                api.bind_current_thread()
 
     def physical_hessian(self, positions, step):
         if self.native is None or self.request['method'] in ('gfn0', 'gfnff'):
@@ -936,7 +997,7 @@ class TbliteEvaluator:
         self.result = self._own('result', self.new_result())
         self.gradient = np.empty_like(coordinates)
 
-    def evaluate_node(self, positions, *, node_id=None, on_start=None):
+    def evaluate_node(self, positions, *, node_id=None, on_start=None, cell=None):
         result = self.result
         if node_id is not None:
             self.converged_nodes.discard(node_id)
@@ -947,7 +1008,9 @@ class TbliteEvaluator:
                     raise RuntimeError('tblite returned an empty result handle')
                 result = self.node_results[node_id] = C.c_void_p(pointer)
         coordinates = np.ascontiguousarray(positions / self.bohr_angstrom, dtype=np.float64)
-        self.update_structure_geometry(self.error, self.structure, coordinates.ctypes.data, None)
+        lattice = None if cell is None else np.ascontiguousarray(cell / self.bohr_angstrom, dtype=np.float64)
+        self.update_structure_geometry(self.error, self.structure, coordinates.ctypes.data,
+                                       None if lattice is None else lattice.ctypes.data)
         self._check('tblite updated geometry')
         if on_start is not None:
             on_start()
@@ -961,7 +1024,16 @@ class TbliteEvaluator:
         self._check('tblite gradient')
         if node_id is not None and math.isfinite(energy.value) and np.isfinite(self.gradient).all():
             self.converged_nodes.add(node_id)
-        return {'energyHartree': energy.value, 'gradientHartreePerBohr': self.gradient}
+        values = {'energyHartree': energy.value, 'gradientHartreePerBohr': self.gradient}
+        if lattice is not None:
+            if not hasattr(self, 'get_result_virial'):
+                self._function('get_result_virial', None, C.c_void_p, C.c_void_p, C.c_void_p)
+            virial = np.full((3, 3), np.nan, dtype=np.float64)
+            self.get_result_virial(self.error, result, virial.ctypes.data)
+            self._check('tblite virial')
+            from ase import units
+            values['stressEvAng3'] = virial * units.Hartree / abs(np.linalg.det(cell))
+        return values
 
     def fork_displacement_seed(self, seed_id, plus_id, minus_id):
         copy_result = getattr(self, 'copy_result', None)
@@ -983,6 +1055,24 @@ class TbliteEvaluator:
             raise
         self.node_results[plus_id], self.node_results[minus_id] = P(plus), P(minus)
         return True
+
+    def seed_optimization_trial(self, accepted_id, trial_id):
+        copy_result = getattr(self, 'copy_result', None)
+        self.release_node(trial_id)
+        if copy_result is None:
+            return False
+        require(accepted_id in self.converged_nodes, 'tblite OPT seed did not converge', 'PES_XTB_FAILED')
+        accepted = self.node_results[accepted_id]
+        pointer = copy_result(accepted)
+        require(pointer and pointer != accepted.value,
+                'tblite could not copy the accepted OPT electronic state', 'PES_XTB_FAILED')
+        self.node_results[trial_id] = P(pointer)
+        return True
+
+    def promote_optimization_trial(self, accepted_id, trial_id):
+        require(trial_id in self.converged_nodes, 'tblite OPT trial did not converge', 'PES_XTB_FAILED')
+        self.node_results[accepted_id], self.node_results[trial_id] = (self.node_results[trial_id],
+                                                                       self.node_results[accepted_id])
 
     def release_node(self, node_id):
         self.converged_nodes.discard(node_id)

@@ -109,11 +109,13 @@
 
 /* Harmonized skin-matched disabled palette (eliminates legacy muddy khaki/beige across ALL 8 skins!) */
 :root[data-opus-edition]:not([data-opus-edition=""]):not([data-interface-paradigm="dark-studio"]) {
+  --ui-popover-bg: #ffffff;
   --ui-action-disabled-bg: color-mix(in srgb, var(--ui-page-bg) 70%, var(--ui-surface-bg));
   --ui-action-disabled-border: color-mix(in srgb, var(--ui-surface-border) 86%, transparent);
   --ui-action-disabled-ink: color-mix(in srgb, var(--ui-note-ink) 72%, var(--ui-page-bg));
 }
 :root[data-opus-edition]:not([data-opus-edition=""])[data-interface-paradigm="dark-studio"] {
+  --ui-popover-bg: #1f2633;
   --ui-page-bg: #151a22;
   --ui-sidebar-bg: #1a202a;
   --ui-workspace-rail-bg: #12161e;

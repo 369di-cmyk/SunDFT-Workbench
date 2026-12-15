@@ -409,8 +409,9 @@ def assemble(portable, manifest, runtime, catalog, lanes, records):
             for asset_id, url in WEIGHT_URLS.items()
         },
         "imports": {
-            asset_id: {key: asset[key] for key in ("bytes", "sha256", "license", "licenseUrl",
-                                                  "version", "fileName", "source")}
+            asset_id: {**{key: asset[key] for key in ("bytes", "sha256", "license", "licenseUrl",
+                                                    "version", "fileName", "source", "mirrorUrl") if key in asset},
+                       **({"url": asset["downloadUrl"]} if asset.get("downloadUrl") else {})}
             for asset_id, asset in catalog["assets"].items() if asset["distribution"] == "user"
         },
         "solvent": {"archive": "anysolv-0.1.0", "version": "0.1.0", "path": COMPACT,

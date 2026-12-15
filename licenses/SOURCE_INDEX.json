@@ -1,6 +1,6 @@
 {
   "schema": "ester-public-license-materials/v2",
-  "version": "2.2.6",
+  "version": "2.2.7",
   "publicDistributionApproved": false,
   "indexSelfExcluded": true,
   "files": [
@@ -1671,8 +1671,8 @@
     },
     {
       "path": "COMPONENT_SOURCES.json",
-      "bytes": 11889,
-      "sha256": "0ba0080d1e0bdd32f7ac1224f40f38bc78665a8dc8c2adbd449728ffec05e0bf"
+      "bytes": 12259,
+      "sha256": "85078f300f7513fd29d183da8f701da0defccc2c9033a256bea195a190996746"
     },
     {
       "path": "NET-CORE-ADAPTATIONS.md",
@@ -1705,9 +1705,14 @@
       "sha256": "ec41a14cf9266dce4aeb21f5e81b60570a3e6885f839d75a5d9e8c3cf0dff4b7"
     },
     {
+      "path": "NET-CORE/upet-0.3.1-LICENSE.txt",
+      "bytes": 1534,
+      "sha256": "51b94d5af9fcffe3bdca84a252e2df5652b98dfb3e08f28cd44db66281045908"
+    },
+    {
       "path": "NET-RUNTIME-NOTICE.md",
-      "bytes": 7225,
-      "sha256": "a90d32277b23086b774bdfc4ff7816efe0b9a3ea9d916cf002f4067fff4063e6"
+      "bytes": 7628,
+      "sha256": "3bc867e1fad8a671e804520f503fd73c51f238162c6ebdcac4d6498df6d09a42"
     },
     {
       "path": "PES-LGPL-REPLACEMENT-NOTICE.md",
@@ -1716,18 +1721,18 @@
     },
     {
       "path": "README.md",
-      "bytes": 1182,
-      "sha256": "bf1922e4c1d502131734644d27ad80a9ba742da3e926976bbd597a415f475ff7"
+      "bytes": 1436,
+      "sha256": "c00591515f14997b629c153aea2085d4c48a71f642a57885d34a2f2852171bcc"
     },
     {
       "path": "RELEASE-MATERIALS.json",
       "bytes": 980,
-      "sha256": "75c791b7e406f921338b75dbd4310ee8d4b473d6246bb4fc4c199655db41dcb5"
+      "sha256": "c11ac0f2a0a869a403278c1a6fad770d053296e901b4de3fa9477a06cd91de50"
     },
     {
       "path": "SAME_BODY_INDEX.json",
       "bytes": 189814,
-      "sha256": "88583c6c51adde34550c801f1a55080b2cc535e2f3a888bc26520a5c06ae3774"
+      "sha256": "7468238780943fdf3046179fa2d2af51184937eeb1dd3facd7373fc582dceab4"
     },
     {
       "path": "THIRD_PARTY_RUNTIME_TERMS.md",
@@ -1801,8 +1806,8 @@
     },
     {
       "path": "fonts/freefont/NOTICE.md",
-      "bytes": 1495,
-      "sha256": "52097a1a739891a6d8ecedae63355415da95def4d53b72cfda65aa0824b1e496"
+      "bytes": 1874,
+      "sha256": "58e486ec8170306ea527123f252c33c632a8a876881c3f1a836c57d0736b7812"
     },
     {
       "path": "fonts/freefont/UPSTREAM-README",

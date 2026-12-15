@@ -39,6 +39,7 @@ async function recoverHostLibrary({
 	settings,
 	dependencies,
 	protocol,
+	supportedCapabilities,
 	probe,
 	owners,
 	jobs,
@@ -84,10 +85,7 @@ async function recoverHostLibrary({
 		targetDirectory: target,
 		libraryId: expected.libraryId,
 		protocol,
-		supportedCapabilities: require("./library/markers.cjs").CAPABILITIES.concat(
-			"es:task-postprocess-cache-v1",
-			"es:task-environment-sites-v1"
-		)
+		supportedCapabilities
 	});
 	const transport = createLocalTransport({ environmentId: "es-recovery-local" });
 	let targetStore;
@@ -128,10 +126,7 @@ async function recoverHostLibrary({
 			protocol,
 			processIdentity: context.identity,
 			probeProcessIdentity: probe,
-			supportedCapabilities: require("./library/markers.cjs").CAPABILITIES.concat(
-				"es:task-postprocess-cache-v1",
-				"es:task-environment-sites-v1"
-			)
+			supportedCapabilities
 		});
 		const acquired = await targetStore.acquireManager();
 		if (!acquired.acquired) throw fail("RECOVERY_MANAGER_UNAVAILABLE");

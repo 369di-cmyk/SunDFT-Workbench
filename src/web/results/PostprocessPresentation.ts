@@ -25,10 +25,10 @@ export function postprocessFieldGroups(fields: ScientificField[]) {
   return { energy, dipole, quadrupole, traceless, spin, other };
 }
 
-const energyKeys=new Set(['target-energy','final-energy','excited-total-energy','$act-energy','total-energy','orca-scf-total-energy','scf-energy','scf-energy-reference','mp2-energy','sc-plus-nl-energy','nl-energy-correction','smd-cds-energy-correction','dispersion-energy','gaussian-dispersion-correction','total-energy-after-final-integration','display-potential-energy']);
+const energyKeys=new Set(['target-energy','final-energy','excited-total-energy','$act-energy','total-energy','orca-scf-total-energy','scf-energy','scf-energy-reference','mp2-energy','sc-plus-nl-energy','nl-energy-correction','smd-cds-energy-correction','dispersion-energy','gaussian-dispersion-correction','orca-dispersion-correction','total-energy-after-final-integration','display-potential-energy','extrapolated-zero-temp-energy']);
 const thermoKeys=new Set(['temperature','pressure','electronic-energy','zero-point-energy','zero-point-correction','non-thermal-zpe-correction','thermal-vibrational-correction','thermal-rotational-correction','thermal-translational-correction','total-thermal-energy','total-thermal-correction','total-correction','thermal-enthalpy-correction','total-enthalpy','electronic-entropy','vibrational-entropy','rotational-entropy','translational-entropy','final-entropy-term','total-entropy-correction','final-gibbs-free-energy','final-gibbs-free-enthalpy','g-e-el-','thermal-correction-to-energy','thermal-correction-to-enthalpy','thermal-correction-to-gibbs-free-energy','sum-of-electronic-and-zero-point-energies','sum-of-electronic-and-thermal-energies','sum-of-electronic-and-thermal-enthalpies','sum-of-electronic-and-thermal-free-energies']);
 const fieldKey=(field:ScientificField)=>field.key.toLowerCase().replace(/[\s_]+/g,'-');
-const dispersionField=(field:ScientificField)=>['dispersion-energy','gaussian-dispersion-correction'].includes(fieldKey(field));
+const dispersionField=(field:ScientificField)=>['dispersion-energy','gaussian-dispersion-correction','orca-dispersion-correction'].includes(fieldKey(field));
 function dispersionObservation(result:TrajectoryResult,field:ScientificField):string|null {
   const sourceId=field.sourceId??result.source.id,sourceName=field.sourceName??result.source.name;
   const scope=field as ScientificField&{jobIndex?:unknown;stageId?:unknown;sourceFrameIndex?:unknown};
@@ -50,7 +50,7 @@ export function postprocessFieldLabel(field:ScientificField):string {
   if(field.key==='final-energy'&&['irc-initial-single-point','irc-preparation-single-point','irc-forward','irc-reverse'].includes(field.stageId??''))return field.label;
   const key=fieldKey(field),names:Record<string,string>={
     'display-electronic-energy':'总电子能 E','target-energy':'目标电子能 E','final-energy':'最终单点能 E(FINAL SINGLE POINT)','excited-total-energy':'目标激发态总能量 E*',
-    'total-energy':'已打印总能量 E','orca-scf-total-energy':'SCF总能量 E(SCF)','scf-energy':'SCF能量 E(SCF)','scf-energy-reference':'SCF参考能 E(SCF)','mp2-energy':'MP2总能量 E(MP2)',
+    'total-energy':'已打印总能量 E','extrapolated-zero-temp-energy':'零温外推能 E(σ→0)','orca-scf-total-energy':'SCF总能量 E(SCF)','scf-energy':'SCF能量 E(SCF)','scf-energy-reference':'SCF参考能 E(SCF)','mp2-energy':'MP2总能量 E(MP2)',
     'nl-energy-correction':'非局域色散修正 E(NL)','sc-plus-nl-energy':'含非局域修正的电子能 E(SCF+NL)',
     'dispersion-energy':'色散修正 E(disp)','smd-cds-energy-correction':'SMD CDS自由能修正','total-energy-after-final-integration':'最终积分后的电子能',
     'zero-point-energy':'零点振动能 ZPE','zero-point-correction':'零点振动能 ZPE','non-thermal-zpe-correction':'零点振动能 ZPE',

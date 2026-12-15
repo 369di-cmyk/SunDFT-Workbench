@@ -168,6 +168,7 @@ async function migrateHostLibrary({
 	settings,
 	dependencies,
 	protocol,
+	supportedCapabilities,
 	probe,
 	jobs,
 	owners,
@@ -334,10 +335,7 @@ async function migrateHostLibrary({
 				processIdentity: context.identity,
 				probeProcessIdentity: probe,
 				migrationContext: { operationId, permit: operationPermit, checkpointIO },
-				supportedCapabilities: require("./library/markers.cjs").CAPABILITIES.concat(
-					"es:task-postprocess-cache-v1",
-					"es:task-environment-sites-v1"
-				)
+				supportedCapabilities
 			});
 			return inactive;
 		});

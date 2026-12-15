@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject, type WheelEvent as ReactWheelEvent } from 'react';
 import type { Vector3 } from '../../core/types';
 import {
   CAMERA_ROTATION_DEGREES_PER_PIXEL,
@@ -41,6 +41,13 @@ export interface SharedTrackball3DOptions {
   damping?: number;
   /** Optional external callback fired whenever the camera view updates. */
   onChange?(view: CameraView): void;
+  /** Optional target element ref when caller keeps its own ref alongside `{...bind}`. */
+  targetRef?: RefObject<HTMLElement | SVGElement | null>;
+  /**
+   * When `false`, skip React `setState` on every camera frame so WebGL2/Canvas2D viewers can drive
+   * 60 FPS rendering directly via `controller.subscribe(...)` with zero React re-renders (default `true`).
+   */
+  syncReactState?: boolean;
 }
 
 export interface SharedTrackball3DController {
@@ -237,6 +244,9 @@ type InternalController = SharedTrackball3DController & {
 export function useSharedTrackball3D(options: SharedTrackball3DOptions = {}) {
   const onChangeRef = useRef(options.onChange);
   onChangeRef.current = options.onChange;
+  const syncReactState = options.syncReactState !== false;
+  const syncReactStateRef = useRef(syncReactState);
+  syncReactStateRef.current = syncReactState;
 
   const controllerRef = useRef<InternalController | null>(null);
   if (!controllerRef.current) {
@@ -253,12 +263,50 @@ export function useSharedTrackball3D(options: SharedTrackball3DOptions = {}) {
     lastX: number;
     lastY: number;
   } | null>(null);
+  const wheelAttachedRef = useRef(false);
+  const wheelCleanupRef = useRef<(() => void) | null>(null);
+  const attachedNodeRef = useRef<HTMLElement | SVGElement | null>(null);
+
+  const attachTarget = useCallback((node: HTMLElement | SVGElement | null) => {
+    if (attachedNodeRef.current === node) return;
+    wheelCleanupRef.current?.();
+    wheelCleanupRef.current = null;
+    attachedNodeRef.current = node;
+    wheelAttachedRef.current = false;
+    if (!node) return;
+    const style = (node as HTMLElement).style;
+    if (style) {
+      if (!style.overscrollBehavior) style.overscrollBehavior = 'contain';
+      if (!style.touchAction) style.touchAction = 'none';
+    }
+    const handleNativeWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      controllerRef.current?.zoomByWheel(event.deltaY);
+    };
+    node.addEventListener('wheel', handleNativeWheel as EventListener, { passive: false });
+    wheelAttachedRef.current = true;
+    wheelCleanupRef.current = () => {
+      node.removeEventListener('wheel', handleNativeWheel as EventListener);
+      wheelAttachedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const externalNode = options.targetRef?.current ?? null;
+    if (externalNode) attachTarget(externalNode);
+  }, [options.targetRef, attachTarget]);
 
   useEffect(() => {
     const ctrl = controllerRef.current!;
-    const unsub = ctrl.subscribe((next) => setState(next));
+    const unsub = ctrl.subscribe((next) => {
+      if (syncReactStateRef.current) setState(next);
+    });
     return () => {
       unsub();
+      wheelCleanupRef.current?.();
+      wheelCleanupRef.current = null;
+      attachedNodeRef.current = null;
       ctrl.dispose();
     };
   }, []);
@@ -300,7 +348,7 @@ export function useSharedTrackball3D(options: SharedTrackball3DOptions = {}) {
   }, []);
 
   const onWheel = useCallback((event: ReactWheelEvent<HTMLElement | SVGElement>) => {
-    event.preventDefault();
+    if (wheelAttachedRef.current) return;
     controllerRef.current?.zoomByWheel(event.deltaY);
   }, []);
 
@@ -314,11 +362,13 @@ export function useSharedTrackball3D(options: SharedTrackball3DOptions = {}) {
     dragging: state.dragging,
     gesture: state.gesture,
     controller: ctrl as SharedTrackball3DController,
+    attachTarget,
     reset: () => ctrl.reset(),
     orient: (frame: ViewFrame) => ctrl.orient(frame),
     step: (direction: ScreenViewDirection) => ctrl.step(direction),
     projectAxes: () => ctrl.projectAxes(),
     bind: {
+      ref: attachTarget,
       onPointerDown,
       onPointerMove,
       onPointerUp: finishPointer,

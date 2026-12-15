@@ -110,6 +110,7 @@ const userSource = async file => {
 };
 
 function weightUrl(asset, artifact, mirror = 'official') {
+  if (artifact?.mirrorUrl && mirror !== 'official') return artifact.mirrorUrl;
   let address = artifact?.url;
   if (!address && asset.distribution === 'user') {
     if (mirror === 'hf-mirror') {
@@ -952,9 +953,12 @@ function createNetInstaller({ root, cacheRoot, python, spawn, safeStorage, downl
       cuda: view && view === legacy?.view ? legacy.cuda : plan.config.cuda,
       deviceVerified, ...(upgradeReason ? { upgradeRequired: true, upgradeReason } : {}) };
     const weightReady = plan.requiresImport ? Boolean(imported) : !weightArtifact || present.has(weightArtifact.key);
-    const url = asset.assetId === anysolvAssetId ? undefined : weightUrl(asset, weightArtifact, mirror);
-    const official = asset.assetId === anysolvAssetId ? undefined : weightUrl(asset, weightArtifact);
-    const alternate = official && weightUrl(asset, weightArtifact, 'hf-mirror');
+    const downloadable = cacheRoot && plan.userWeightDownload;
+    const download = downloadable ?? weightArtifact;
+    const requiresImport = plan.requiresImport && !downloadable;
+    const url = asset.assetId === anysolvAssetId ? undefined : weightUrl(asset, download, mirror);
+    const official = asset.assetId === anysolvAssetId ? undefined : weightUrl(asset, download);
+    const alternate = official && weightUrl(asset, download, 'hf-mirror');
     const linkedVariant = plan.requiresImport && mirror === 'hf-mirror' && asset.weightVariants?.find(variant => variant.downloadUrl);
     const shownIdentity = imported?.identity ?? (linkedVariant || asset);
     const stored = weightArtifact && paths.cachedWeight(plan.assetId, device);
@@ -962,12 +966,14 @@ function createNetInstaller({ root, cacheRoot, python, spawn, safeStorage, downl
     if (stored) {
       try { origin = JSON.parse(await readFile(path.join(stored.root,'.weight-source.json'),'utf8')).origin; } catch { /* Older verified weights have no acquisition receipt. */ }
     }
-    const weight = { ready: weightReady, requiresImport: plan.requiresImport, fileName:asset.fileName, bytes:shownIdentity.bytes,
+    const weightCached = download && (downloadable ? weightOnly || await pool.has(download) : cached.has(download.key));
+    const weight = { ready: weightReady, requiresImport, fileName:asset.fileName, bytes:shownIdentity.bytes,
       ...(imported ? { sha256: shownIdentity.sha256, source: shownIdentity.source } : {}),
       downloadUrl:url, host:url && new URL(url).hostname, mirrorAvailable:Boolean(alternate && alternate !== official),
-      installedPath: imported?.file ?? stored?.file, origin: imported ? 'local' : origin,
-      downloadBytes: weightReady || !weightArtifact || cached.has(weightArtifact.key) ? 0 : weightArtifact.bytes };
-    return { downloadBytes: environment.downloadBytes + weight.downloadBytes, requiresImport: plan.requiresImport,
+      ...(downloadable ? { officialDownloadUrl: official, mirrorDownloadUrl: alternate } : {}),
+      installedPath: imported?.file ?? stored?.file, origin: imported && !downloadable ? 'local' : origin,
+      downloadBytes: weightReady || !download || weightCached ? 0 : download.bytes };
+    return { downloadBytes: environment.downloadBytes + weight.downloadBytes, requiresImport,
       environment, weight };
   }
 
@@ -999,12 +1005,34 @@ function createNetInstaller({ root, cacheRoot, python, spawn, safeStorage, downl
     } finally { await unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error; }); }
   }
 
+  function fetchWeight(asset, artifact, signal, job, transaction) {
+    const { mirror } = job;
+    const url = weightUrl(asset, artifact, mirror);
+    let sampleTime = performance.now(), sampleBytes = 0;
+    return pool.acquire(artifact, { signal, policy: mirror, transaction,
+      onProgress: ({ receivedBytes, resumedBytes, networkBytes, host, mirrorHost, reused }) => {
+        if (reused) return;
+        const now = performance.now(), elapsed = now - sampleTime;
+        const reset = mirrorHost !== job.state.activeMirrorHost || networkBytes < sampleBytes;
+        if (job.state.stage === 'downloading' && receivedBytes !== artifact.bytes && elapsed < 250
+            && !reset) return;
+        const speedBytesPerSec = reset ? undefined : elapsed >= 250
+          ? (networkBytes - sampleBytes) * 1000 / elapsed : job.state.speedBytesPerSec;
+        if (reset || elapsed >= 250) { sampleTime = now; sampleBytes = networkBytes; }
+        publish(job, { phase: 'downloading', stage: networkBytes > 0 ? 'downloading' : 'connecting',
+          host: host ?? new URL(url).hostname, fileName: asset.fileName, downloadBytes: artifact.bytes,
+          activeMirrorHost: mirrorHost, resumedBytes, speedBytesPerSec,
+          progress: { receivedBytes, totalBytes: artifact.bytes } });
+      },
+    });
+  }
+
   async function acquireWeight(plan, device, artifact, signal, job, { legacyFile, beforePublish } = {}) {
     const asset = paths.assetFor(plan.assetId);
     const member = artifact.members[0];
     const report = details => publish(job, details);
     return locked('artifact:' + artifact.key, signal, async () => {
-      const { sourcePath, mirror } = job;
+      const { sourcePath } = job;
       if (!sourcePath) {
         const installed = await existing(artifact, signal) ?? await recoverComponent(artifact, signal);
         if (installed) {
@@ -1044,23 +1072,7 @@ function createNetInstaller({ root, cacheRoot, python, spawn, safeStorage, downl
         } else origin = 'download';
 
         if (origin === 'download') {
-          downloadBytes = artifact.bytes;
-          const url = weightUrl(asset, artifact, mirror);
-          let sampleTime = performance.now(), sampleBytes = 0;
-          const fetched = await pool.acquire(artifact, { signal, policy: mirror, transaction,
-            onProgress: ({ receivedBytes, resumedBytes, networkBytes, host, mirrorHost, reused }) => {
-              if (reused) return;
-              const now = performance.now(), elapsed = now - sampleTime;
-              if (job.state.stage === 'downloading' && receivedBytes !== downloadBytes && elapsed < 250
-                  && mirrorHost === job.state.activeMirrorHost) return;
-              const speedBytesPerSec = elapsed >= 250 ? (networkBytes - sampleBytes) * 1000 / elapsed : job.state.speedBytesPerSec;
-              if (elapsed >= 250) { sampleTime = now; sampleBytes = networkBytes; }
-              report({ phase: 'downloading', stage: networkBytes > 0 ? 'downloading' : 'connecting',
-                host: host ?? new URL(url).hostname, fileName: asset.fileName, downloadBytes,
-                activeMirrorHost: mirrorHost, resumedBytes, speedBytesPerSec,
-                progress: { receivedBytes, totalBytes: downloadBytes } });
-            },
-          });
+          const fetched = await fetchWeight(asset, artifact, signal, job, transaction);
           if (fetched.reused) { origin = 'verified'; downloadBytes = 0; }
           else downloadBytes = fetched.networkBytes;
           await stageWeight(createReadStream(fetched.file, { signal }), file, member, { signal, mismatch });
@@ -1161,51 +1173,85 @@ function createNetInstaller({ root, cacheRoot, python, spawn, safeStorage, downl
     }
   }
 
-  async function installWeight(plan, device, signal, job) {
-    const report = details => publish(job, details);
-    report(localStage('verifying', 'verifying', { requiresImport: plan.requiresImport }));
-    let environment;
-    const beforePublish = async () => {
-      await job.beforeCommit?.();
-      environment = await probeWeightEnvironment(plan, device, signal);
-    };
-    let downloadBytes = 0;
-    let weightRoot;
-    if (plan.requiresImport) {
-      const asset = paths.assetFor(plan.assetId);
-      const selected = job.sourcePath;
-      const mismatch = () => weightMismatch(asset);
-      const stat = await userSource(selected);
-      const identity = stat.isFile() && weightBySize(asset, stat.size);
-      if (!identity) throw mismatch();
-      await locked('user-weight:' + asset.assetId, signal, async () => {
-        await ownDirectory(cacheRoot);
-        const target = importedWeightPath(cacheRoot, asset, identity);
-        const temporary = path.join(cacheRoot, '.import-' + process.pid + '-' + randomUUID() + '.tmp');
-        const marker = temporary + '.owner.json';
+  async function installUserWeight(plan, device, signal, job) {
+    const asset = paths.assetFor(plan.assetId);
+    const { sourcePath } = job;
+    const download = sourcePath ? undefined : plan.userWeightDownload;
+    const mismatch = () => weightMismatch(asset);
+    const identity = sourcePath ? weightBySize(asset, (await userSource(sourcePath)).size) : asset;
+    if (!identity) throw mismatch();
+    return locked('user-weight:' + asset.assetId, signal, async () => {
+      let environment;
+      async function preparePublication() {
+        publish(job, localStage('verifying', 'verifying'));
+        await job.beforeCommit?.();
+        environment = await probeWeightEnvironment(plan, device, signal);
+        signal.throwIfAborted();
+      }
+      if (download && (await readImportedWeight(cacheRoot, asset, () => true)).status === 'imported') {
+        await preparePublication();
+        if (environment && !environment.readyModel) await activateWeightModel(plan, device);
+        return 0;
+      }
+
+      await ownDirectory(cacheRoot);
+      const target = importedWeightPath(cacheRoot, asset, identity);
+      const temporary = path.join(cacheRoot, '.import-' + process.pid + '-' + randomUUID() + '.tmp');
+      const marker = temporary + '.owner.json';
+      let transaction;
+      try {
+        let fetched;
+        if (download) {
+          await ownDirectory(root);
+          transaction = await createNetTransaction(root, [download.sha256 + '.src']);
+          activeTransactions.add(path.basename(transaction));
+          fetched = await fetchWeight(asset, download, signal, job, transaction);
+        }
+        await writeFile(marker, JSON.stringify({ schema: 1, pid: process.pid,
+          ownerIdentity: await storageOwnerIdentity.current() }), { flag: 'wx', mode: 0o600 });
+        await stageWeight(createReadStream(sourcePath ?? fetched.file, { signal }), temporary, identity, { signal, mismatch });
+        await preparePublication();
+        try { requireOrdinary(target, false); }
+        catch (error) { if (error.code !== 'ENOENT') throw error; }
+        await rename(temporary, target);
+        if (environment && !environment.readyModel) await activateWeightModel(plan, device);
+        await activateImportedWeight(cacheRoot, asset, identity, signal);
+        verified.set(fileIdentity(requireOrdinary(target, false)) + ':' + identity.sha256, true);
+        if (download) await pool.consume(download).catch(() => {});
+        return fetched?.networkBytes ?? 0;
+      } finally {
         try {
-          await writeFile(marker, JSON.stringify({ schema: 1, pid: process.pid,
-            ownerIdentity: await storageOwnerIdentity.current() }), { flag: 'wx', mode: 0o600 });
-          await stageWeight(createReadStream(selected, { signal }), temporary, identity, { signal, mismatch });
-          await beforePublish();
-          signal.throwIfAborted();
-          try { requireOrdinary(target, false); }
-          catch (error) { if (error.code !== 'ENOENT') throw error; }
-          await rename(temporary, target);
-          if (environment && !environment.readyModel) await activateWeightModel(plan, device);
-          await activateImportedWeight(cacheRoot, asset, identity, signal);
-          verified.set(fileIdentity(requireOrdinary(target, false)) + ':' + identity.sha256, true);
-        } finally {
           await unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error; });
           await unlink(marker).catch(error => { if (error.code !== 'ENOENT') throw error; });
+        } finally {
+          if (transaction) {
+            await finishNetTransaction(transaction);
+            activeTransactions.delete(path.basename(transaction));
+            await netTemporaryStorage(root, true, path.basename(transaction));
+          }
         }
-      });
+      }
+    });
+  }
+
+  async function installWeight(plan, device, signal, job) {
+    const report = details => publish(job, details);
+    report(localStage('verifying', 'verifying', { requiresImport: plan.requiresImport && !plan.userWeightDownload }));
+    let downloadBytes;
+    if (plan.requiresImport) {
+      downloadBytes = await installUserWeight(plan, device, signal, job);
     } else {
+      let environment;
+      const beforePublish = async () => {
+        await job.beforeCommit?.();
+        environment = await probeWeightEnvironment(plan, device, signal);
+      };
       const artifact = plan.artifacts.find(row => row.kind === 'weight');
-      ({ downloadBytes, location: weightRoot } = await acquireWeight(plan, device, artifact, signal, job, { beforePublish }));
+      const acquired = await acquireWeight(plan, device, artifact, signal, job, { beforePublish });
+      downloadBytes = acquired.downloadBytes;
       if (environment && !environment.readyModel) await activateWeightModel(plan, device);
+      if (!job.sourcePath) await recordStorage(plan, acquired.location);
     }
-    if (weightRoot && !job.sourcePath) await recordStorage(plan, weightRoot);
     // Completion is scoped to the verified weight. Any explicit follow-up
     // plan, including a weight plan, inspects the installed environment.
     return report(localStage('ready', undefined, { ...await describe(plan, device, job.mirror, true), downloadBytes }));
@@ -1345,7 +1391,9 @@ function createNetInstaller({ root, cacheRoot, python, spawn, safeStorage, downl
     const report = details => publish(job, details);
     const { mirror } = job;
     const environmentOnly = part === 'environment';
-    report(localStage('verifying', 'verifying', { requiresImport: plan.requiresImport }));
+    const userWeightBytes = !environmentOnly && cacheRoot && plan.userWeightDownload
+      ? await installUserWeight(plan, device, signal, job) : 0;
+    report(localStage('verifying', 'verifying', { requiresImport: plan.requiresImport && !plan.userWeightDownload }));
     const installed = paths.installedSharedRoot(plan.assetId, device);
     const view = environmentOnly ? paths.installedEnvironment(plan, device) : null;
     const requested = environmentOnly ? plan.environmentArtifacts : plan.artifacts;
@@ -1373,7 +1421,7 @@ function createNetInstaller({ root, cacheRoot, python, spawn, safeStorage, downl
       await recordProbe(recheck, device, plan.torchOnly);
       damagedViews.delete(recheck);
       await recordStorage(plan);
-      return report(localStage('ready', undefined, { ...(await describe(plan, device, mirror)), downloadBytes: 0 }));
+      return report(localStage('ready', undefined, { ...(await describe(plan, device, mirror)), downloadBytes: userWeightBytes }));
     }
     if (installed) damagedViews.add(installed);
     if (view) damagedViews.add(view);
@@ -1426,7 +1474,8 @@ function createNetInstaller({ root, cacheRoot, python, spawn, safeStorage, downl
       }
     }
     await recordStorage(plan, weightRoot);
-    return report(localStage('ready', undefined, { ...(await describe(plan,device,mirror)), downloadBytes: transfers.transferredBytes }));
+    return report(localStage('ready', undefined, { ...(await describe(plan,device,mirror)),
+      downloadBytes: transfers.transferredBytes + userWeightBytes }));
   }
 
   async function dispatch(input, sourcePath, beforeCommit) {
@@ -1483,7 +1532,7 @@ function createNetInstaller({ root, cacheRoot, python, spawn, safeStorage, downl
     if (part === 'weight' && assetId === anysolvAssetId) {
       return { phase: 'unavailable', assetId, device, part, error: 'AnySolv Compact 随官方组件一并安装。' };
     }
-    if (part === 'weight' && plan.requiresImport && (!sourcePath || !cacheRoot)) {
+    if (part === 'weight' && plan.requiresImport && (!cacheRoot || !sourcePath && !plan.userWeightDownload)) {
       return { phase: 'unavailable', assetId, device, part, requiresImport: true,
         error: '请按官方许可取得模型权重后导入。' };
     }

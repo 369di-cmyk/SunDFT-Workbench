@@ -1,6 +1,7 @@
 import {DismissibleNotice} from '../DismissibleNotice';
 import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,type ReactNode,type SetStateAction} from 'react';
 import {formatResultValue} from '../../results/numeric-format';
+import {vibrationSetsForFrame} from '../../results/spectroscopy';
 import {createPortal} from 'react-dom';
 import type {DisplaySettings,InteractionState,ModelDocument} from '../../modeling/contracts';
 import type {Structure,Vector3} from '../../core/types';
@@ -54,6 +55,7 @@ import TrajectoryAnalysisControls,{type TrajectoryAnalysisControlsProps} from '.
 import {sourceChargeViewport} from './source-charge-viewport';
 import {empiricalFramePreparationState,prepareTrajectoryView,usePreparedTrajectory,type TrajectoryGeometryPreparation} from './usePreparedTrajectory';
 import {usePostprocessMultiframe} from './usePostprocessMultiframe';
+import {periodicPlayback} from '../../modeling/view-multiframe';
 import {useSubmittedScientificFrame} from './useSubmittedScientificFrame';
 import {observePreparedTrajectory,emitTrajectoryRenderCompletion,useTrajectoryObservationEnabled} from './trajectory-observation';
 import SurfaceAnalysisInstance from './SurfaceAnalysisInstance';
@@ -189,6 +191,8 @@ export interface PostprocessResultViewProps {
  playbackContinuity?:Omit<PlaybackContinuationIdentity,'stageId'>;
  allowedPages?:readonly AnalysisPage[];
  observationOnly?:boolean;
+ fixedPesAnalysisPages?:boolean;
+ pathVibrationAvailable?:boolean;
  initialPage?:AnalysisPage;
  /** Explicit owner navigation, cancelled by its caller when activation changes. */
  requestedAnalysisPage?:{id:string;kind:AnalysisPage};
@@ -475,6 +479,7 @@ function PostprocessFrameView(p:PostprocessResultViewProps&StageViewProps&{prepa
  const userPause=useCallback(()=>{browseIntent.current?.();liveControls.current.onPause();},[]);
  const userPlay=useCallback(()=>{browseIntent.current?.();liveControls.current.onPlay();},[]);
  const frame=playback.frame,currentIndex=frame.index;
+ const effectiveFixedCellView=p.fixedCellView||periodicPlayback(result.initialStructure,frame.structure);
  const preparedFrame=prepared.get(currentIndex);
  const displayedSourceStructure=preparedFrame?.structure===frame.structure?preparedFrame.raw:undefined;
  const membersByIndex=useMemo(()=>new Map(collection.frames.map(member=>[member.sourceFrameIndex,member])),[collection]);
@@ -513,7 +518,7 @@ function PostprocessFrameView(p:PostprocessResultViewProps&StageViewProps&{prepa
  const coordinateAnnotations=useMemo(()=>p.active&&scientificFrameReady&&page==='trajectory'&&activeId&&annotationOwners[activeId]?.scope===annotationScope?annotationOwners[activeId].records:[],[p.active,scientificFrameReady,page,activeId,annotationOwners,annotationScope]);
  const displayedMeasurement=useMemo(()=>({...measurement,records:mergeCoordinateAnnotations(measurement.records??[],coordinateAnnotations)}),[measurement,coordinateAnnotations]);
  const multiframe=usePostprocessMultiframe({result,prepared,documentId:p.document.id,sourceRevision:metadata?.sourceRevision??result.source.id,
-  stageId:p.stageKey,currentIndex,active:p.active&&p.available!==false&&page!=='vibrations',fixedCellView:p.fixedCellView,collection,centerResources:p.centerResources});
+  stageId:p.stageKey,currentIndex,active:p.active&&p.available!==false&&page!=='vibrations',fixedCellView:effectiveFixedCellView,collection,centerResources:p.centerResources});
  // Each port closes over its own stage/session cell. A new render must not
  // replace the values an old port will capture during layout-effect cleanup.
  const browseState=useMemo(()=>({index:currentIndex,pause:playback.controls.onPause,capture:playback.captureViewState}),[p.stageKey,playback.captureViewState]);browseState.index=currentIndex;
@@ -671,7 +676,7 @@ function PostprocessFrameView(p:PostprocessResultViewProps&StageViewProps&{prepa
   const ownerDocument=viewport.current?.ownerDocument??fileInput.current?.ownerDocument;
   const snapshot:OffscreenCaptureSnapshot={document,cameraView:[...getView.current()],display,showAxes,width:640,height:480,
    viewportWidth:bounds?.width??800,viewportHeight:bounds?.height??600,measurement:displayedMeasurement,resultKind:result.kind,
-   scalarSourceFrameIndex:document.revision,vibrationVectors,fixedCellView:p.fixedCellView,cipStructure:scientificStructure??null};
+   scalarSourceFrameIndex:document.revision,vibrationVectors,fixedCellView:effectiveFixedCellView,cipStructure:scientificStructure??null};
   const baseStructure={...request.baseStructure,bonds:document.draft.structure.bonds,bondSource:document.draft.structure.bondSource};
   try{
    sink=await openBinaryExportSink('Ester-Studio-mode-'+request.displayIndex,'gif',controller.signal);
@@ -692,7 +697,7 @@ function PostprocessFrameView(p:PostprocessResultViewProps&StageViewProps&{prepa
       (!host&&!p.onCanvas)||bounds&&(bounds.width<=0||bounds.height<=0))
    throw new Error('当前分析视口尚未准备好。');
   const snapshot:OffscreenCaptureSnapshot={
-   document,displayAtoms:vibration?presentedVibrationStructure(shownStructure).atoms:undefined,cipStructure:scientificStructure??null,cameraView:[...getCamera()],display:host?viewportImageDisplay(display,host):display,showAxes,multiframeDisplay:multiframe.plan,fixedCellView:p.fixedCellView,
+   document,displayAtoms:vibration?presentedVibrationStructure(shownStructure).atoms:undefined,cipStructure:scientificStructure??null,cameraView:[...getCamera()],display:host?viewportImageDisplay(display,host):display,showAxes,multiframeDisplay:multiframe.plan,fixedCellView:effectiveFixedCellView,
    hiddenAtomIds:surfaceViewport.hiddenAtomIds,calculationRanges:surfaceViewport.calculationRanges,
    width:1600,height:1200,viewportWidth:bounds?.width??800,viewportHeight:bounds?.height??600,measurement:displayedMeasurement,
    legend:host?captureViewportLegend(host,document.id):undefined,
@@ -737,7 +742,6 @@ function PostprocessFrameView(p:PostprocessResultViewProps&StageViewProps&{prepa
   return map;
  },[collection]);
  const trajectoryPlayback=useMemo<TrajectoryPlaybackBridge>(()=>({state:{...trajectoryPlaybackState(playback.controls),resultId:result.id,projectionKey:collection.identity.revision,collectionIdentity:collection.identity,frameId:frameIdBySourceIndex.get(currentIndex),sourceOrder,targets:collection.targets,overlay:playbackOverlayPresentation({...multiframe,disabled:!p.active||p.available===false||!viewReady})},dispatch:dispatchBridge,readScene,readNavigation:playback.readNavigation,routeFrame:p.routeFrame}),[playbackControls,collection,frameIdBySourceIndex,currentIndex,sourceOrder,dispatchBridge,readScene,playback.readNavigation,p.routeFrame]);
- const effectiveFixedCellView=p.fixedCellView??Boolean(view.structure.cell?.pbc.some(Boolean));
  const canvas=useMemo<AnalysisCanvas>(()=>({document,staticDocument,scientificDocument,coordinateAnnotations,exportStructure:scientificFrameReady?activeExportStructure:undefined,prepareModelEdit,readSubmittedScientificFrame,result,frameIndex:currentIndex,sourceRevision,scientificFrameReady,modelEditingBlocked,vibrationPlaying:vibration?.playing===true,vibrationManualDisplaced,frameBondIdentity,bondEditingBlocked:!scientificFrameReady||modelEditingBlocked,controls:playbackControls,trajectoryPlayback,viewport:{displayAtoms:vibration?shownStructure.atoms:undefined,...surfaceViewport,cameraView,fixedCellView:effectiveFixedCellView,dynamicPeriodicBonds:Boolean(view.structure.cell),multiframeDisplay:multiframe.plan,vibrationVectors,atomScalarValues:scalarValues,atomScalarColor:chargeColor,atomScalarLabels:false,orbitalLayer,ntoLayer,onNtoMeshState,dipoleVector,resultBondValues,resultBondLabels,resultBondColor,resultHighlights,resultColorbar:colorbar,resultColorbarOwnerKey:colorbarOwnerKey,onResultColorbarLayoutChange:changeColorbarLayout,resultAtomLabels:atomLabels},onViewReady,onExport:()=>void exportImage(),onExportImage:exportImage,onCaptureImage:captureImage,exportAvailable:viewReady&&p.available!==false,exporting}),[coordinateAnnotations,displayedMeasurement,shownStructure,activeExportStructure,scientificStructure,view.structure,vibration,vibrationManualDisplaced,surfaceViewport,cameraView,effectiveFixedCellView,multiframe.plan,multiframeControls,scalarValues,chargeColor,page,current?.selectedKey,orbitalLayer,ntoLayer,onNtoMeshState,dipoleVector,resultBondValues,resultBondLabels,resultBondColor,resultHighlights,colorbar,surface?.requestedColorbar,colorbarOwnerKey,changeColorbarLayout,atomLabels,onViewReady,exporting,viewReady,p.active,p.available,p.onCanvas,document,staticDocument,scientificDocument,prepareModelEdit,readSubmittedScientificFrame,display,showAxes,playbackControls,trajectoryPlayback,currentIndex,vibrationVectors,result,sourceRevision,scientificFrameReady,modelEditingBlocked,frameBondIdentity]);
  const mcpPort=<ResultsMcpPortRegistration kind="resultViews" id={mcpPortId} port={{ownerId:p.modelDocument?.id??p.document.id,result,sourceResultId:p.frameBondSource?.resultId??result.id,rootResultId:p.rootResultId,active:p.active,available:p.available!==false,
   frameIndex:currentIndex,frameReady:scientificFrameReady,analysisKey:mcpPortId,
@@ -780,7 +784,10 @@ function PostprocessFrameView(p:PostprocessResultViewProps&StageViewProps&{prepa
  const analysisStructure=displayedSourceStructure??view.structure;
  const hasTrajectoryControls=result.frames.length>1||(result.frames.length===1&&result.stages?.[0]?.kind==='scan-points')||
   p.allowedPages?.includes('trajectory');
- const controls=<AnalysisWorkspace key={sourceIdentity} sourceId={sourceIdentity} mcpKey={mcpPortId} stageFor={p.stageFor} allowedPages={p.allowedPages} initialPage={p.initialPage} requestedPage={p.requestedAnalysisPage} startEmpty={p.startEmpty} active={p.active&&p.available!==false} unavailableReason={kind=>generatedXtbAnalysisReason(p.document.wavefunction?.source.generatedXtb,kind,{analysisRevision:metadata?.sourceRevision,structureAvailable:view.structure.atoms.length>0})??(p.available===false?'当前结构已修改或阶段正在读取。':kind==='trajectory'&&!hasTrajectoryControls&&!p.canReturnToTrajectory&&!p.allowedPages?'当前来源只有一个结构帧。':undefined)} onActive={id=>setActiveSelection({source:sourceIdentity,id})} onActivate={()=>p.onActivate?.()} onRequest={p.onAnalysisRequest} onError={p.onError} render={(instance,active)=><AnalysisPanelInstance id={instance.id} kind={instance.kind} document={p.document} structure={analysisStructure} currentIndex={currentIndex} onColorbarLayoutReady={setter=>{if(setter)colorbarLayoutPorts.current.set(instance.id,setter);else colorbarLayoutPorts.current.delete(instance.id);}}
+ const hasFrameVibration=(p.pathVibrationAvailable??true)&&vibrationSetsForFrame(result.scientific,currentIndex).some(set=>set.modes.length>0);
+ const controls=<AnalysisWorkspace key={sourceIdentity} sourceId={sourceIdentity} mcpKey={mcpPortId} stageFor={p.stageFor} allowedPages={p.allowedPages} fixedPesPages={p.fixedPesAnalysisPages} initialPage={p.initialPage} requestedPage={p.requestedAnalysisPage} startEmpty={p.startEmpty} active={p.active&&p.available!==false} unavailableReason={kind=>
+   p.fixedPesAnalysisPages&&kind==='vibrations'&&!hasFrameVibration?'当前帧无振动数据':
+   generatedXtbAnalysisReason(p.document.wavefunction?.source.generatedXtb,kind,{analysisRevision:metadata?.sourceRevision,structureAvailable:view.structure.atoms.length>0})??(p.available===false?'当前结构已修改或阶段正在读取。':kind==='trajectory'&&!hasTrajectoryControls&&!p.canReturnToTrajectory&&!p.allowedPages?'当前来源只有一个结构帧。':undefined)} onActive={id=>setActiveSelection({source:sourceIdentity,id})} onActivate={()=>p.onActivate?.()} onRequest={p.onAnalysisRequest} onError={p.onError} render={(instance,active)=><AnalysisPanelInstance id={instance.id} kind={instance.kind} document={p.document} structure={analysisStructure} currentIndex={currentIndex} onColorbarLayoutReady={setter=>{if(setter)colorbarLayoutPorts.current.set(instance.id,setter);else colorbarLayoutPorts.current.delete(instance.id);}}
    surfaceControls={instance.kind==='surface'?<SurfaceAnalysisInstance analysisId={instance.id} context={surfaceContext} document={p.document} structure={analysisStructure} modelDocument={document} wavefunctionAvailable={frameProjection.wavefunctionAvailable} electronicSurfaceAllowed={electronicSurfaceAllowed} electronicSurfaceMethods={electronicSurfaceMethods} active={active} computeActive={p.active&&p.available!==false} available={p.available} capturePort={capture.selectionPort} onProjection={value=>receiveSurface(instance.id,value)} onHirshfeldProjection={value=>receiveHirshfeld(instance.id,value)} onSurfaceFamilyChange={family=>setSurfaceFamilies(previous=>previous[instance.id]===family?previous:{...previous,[instance.id]:family})} onOpenHirshfeldFingerprint={openHirshfeldFingerprint}
      onHirshfeldColorbarLayoutReady={setter=>{if(setter)hirshfeldLayouts.current.set(instance.id,setter);else hirshfeldLayouts.current.delete(instance.id);}}
      onElectronicMeshObserverReady={electronicMeshes.current.binding(instance.id)}
@@ -797,7 +804,7 @@ function PostprocessFrameView(p:PostprocessResultViewProps&StageViewProps&{prepa
   {!p.onCanvas&&<>{playbackControls}<div className="postprocess-model-canvas" ref={viewport}><CanvasClearToolbar containerRef={viewport} frozenDisabled onClearFrozen={noEdit} onClearSelection={observation.clearSelection} onClearCoordinates={observation.clearCoordinates}/><ModelViewport onCipLabelsUsed={onCipLabelsUsed} document={document} display={display} interaction={observation.interaction} active={p.active} readOnly structureLocked observationSelection observationFixedFrame observationTool="rotate" showAxes={showAxes} resetViewRequest={resetView} cameraRequest={cameraRequest} cameraView={cameraView} onCameraZoomReady={onCameraControls}
    legendVisible={p.legendVisible} legendExpanded={p.legendExpanded} onLegendExpandedChange={p.onLegendExpandedChange} onLegendSurfaceChange={p.onLegendSurfaceChange?surface=>{if(p.selected)p.onLegendSurfaceChange?.(surface);}:undefined}
    measurement={displayedMeasurement} onMeasurementPick={(id,image)=>setMeasurement(value=>id?pickMeasurement(value,id,image):emptyMeasurement(value.mode))} onMeasurementBondPick={pick=>setMeasurement(value=>pickBondMeasurement(value,pick))}
-   displayAtoms={vibration?shownStructure.atoms:undefined} {...surfaceViewport} fixedCellView={p.fixedCellView} multiframeDisplay={multiframe.plan} vibrationVectors={vibrationVectors} atomScalarValues={scalarValues} atomScalarColor={chargeColor} atomScalarLabels={false} orbitalLayer={orbitalLayer} ntoLayer={ntoLayer} onNtoMeshState={onNtoMeshState} dipoleVector={dipoleVector}
+   displayAtoms={vibration?shownStructure.atoms:undefined} {...surfaceViewport} fixedCellView={effectiveFixedCellView} multiframeDisplay={multiframe.plan} vibrationVectors={vibrationVectors} atomScalarValues={scalarValues} atomScalarColor={chargeColor} atomScalarLabels={false} orbitalLayer={orbitalLayer} ntoLayer={ntoLayer} onNtoMeshState={onNtoMeshState} dipoleVector={dipoleVector}
    resultBondValues={resultBondValues} resultBondLabels={resultBondLabels} resultBondColor={resultBondColor} resultHighlights={resultHighlights} resultColorbar={colorbar} resultColorbarOwnerKey={colorbarOwnerKey} onResultColorbarLayoutChange={changeColorbarLayout} resultAtomLabels={atomLabels}
    onViewReady={onViewReady} onHover={observation.onHover} onGestureStart={noEdit} onGestureEnd={noEdit} onSelection={observation.onSelection} onCommand={noEdit} onError={p.onError}/></div>
   <div className="postprocess-view-caption">{view.structure.atoms.length} 原子 · {view.message}</div></>}

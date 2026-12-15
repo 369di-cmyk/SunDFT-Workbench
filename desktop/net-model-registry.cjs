@@ -159,7 +159,8 @@ async function readImportedWeight(root, asset, verify, expectedSha256) {
   return damaged ?? { file: importedWeightPath(root, asset, selected ?? asset), status: 'missing', identity: selected ?? asset };
 }
 
-function createNetModelRegistry({ root, cacheRoot, python, periodicWorker, managedRuntime, importManagedWeight }) {
+function createNetModelRegistry({ root, cacheRoot, python, periodicWorker, managedRuntime, importManagedWeight,
+  readOnlyRuntime, readOnlyWeightRoot, readOnlyLegacyWeightRoot }) {
   // Immutable identities live side by side; rolling out a new pinned revision
   // does not retarget an already submitted run or delete its weight.
   const cachedPath = asset => importedWeightPath(cacheRoot, asset, asset);
@@ -196,7 +197,7 @@ function createNetModelRegistry({ root, cacheRoot, python, periodicWorker, manag
     const version = manifest?.packages?.[asset.family]?.[asset.package];
     const runtimeAvailable = runner && version === asset.runtimeVersion;
     const record = manifest?.models?.[asset.assetId];
-    const stored = runtime.layout && managedRuntime?.cachedWeight(asset.assetId, runtime.device);
+    const stored = runtime.layout && runtime.runtime?.cachedWeight(asset.assetId, runtime.device);
     const file = asset.distribution === 'user' ? cachedPath(asset)
       : runtime.layout ? stored?.file : path.join(runtime.runtimeRoot, 'weights', asset.file);
     const owner = asset.distribution === 'user' ? cacheRoot : stored?.root ?? runtime.runtimeRoot;
@@ -211,32 +212,53 @@ function createNetModelRegistry({ root, cacheRoot, python, periodicWorker, manag
   }
 
   async function installedSolvent(device) {
-    const selected = managedRuntime?.readySolvent(device);
-    const layout = selected && managedRuntime?.locations?.(selected, 'anysolv-compact', device);
+    const runtime = managedRuntime?.readySolvent(device) ? managedRuntime : readOnlyRuntime;
+    const selected = runtime?.readySolvent(device);
+    const layout = selected && runtime?.locations?.(selected, 'anysolv-compact', device);
     const solventRoot = selected && (layout?.solventRoot ?? path.join(selected, 'solvent'));
     return solventRoot && await auxiliaryMember(solventRoot, ANYSOLV_CHECKPOINT)
       ? { root: solventRoot, pythonPaths: layout?.pythonPaths } : null;
   }
 
+  async function importedCandidate(asset, verify, expectedSha256) {
+    const local = await readImportedWeight(cacheRoot, asset, verify, expectedSha256);
+    if (local.status !== 'missing') return local;
+    if (readOnlyWeightRoot && ['pet-mad-1.6-s','pet-omol-s'].includes(asset.assetId)
+        && (!expectedSha256 || asset.sha256 === expectedSha256)) {
+      const mapped = await weightState(asset, readOnlyWeightRoot, path.join(readOnlyWeightRoot, asset.fileName), verify, true);
+      if (mapped.status !== 'missing') return mapped;
+    }
+    return readOnlyLegacyWeightRoot ? readImportedWeight(readOnlyLegacyWeightRoot, asset, verify, expectedSha256) : local;
+  }
+
   function runtimeCandidates(asset, verify, legacy = availability(root), expectedSha256) {
     const roots = new Map();
-    const imported = asset.distribution === 'user' || !importManagedWeight ? readImportedWeight(cacheRoot, asset, verify, expectedSha256)
+    const imported = asset.distribution === 'user' || !importManagedWeight ? importedCandidate(asset, verify, expectedSha256)
       .then(state => asset.distribution === 'user' || state.status!=='missing' ? {...state,status:state.status==='bundled'?'imported':state.status} : undefined) : null;
     return async device => {
-      const installedRoot = managedRuntime?.readyRoot(asset.assetId, device);
-      const compatibleRoot = managedRuntime?.legacyCompatibleRoot?.(asset.assetId, device);
-      const gasRoot = managedRuntime?.legacyGasRoot?.(asset.assetId, device);
-      const candidates = [...new Set([installedRoot, compatibleRoot, gasRoot, root].filter(Boolean))];
-      return Promise.all(candidates.map(async runtimeRoot => {
+      const runtimeId = ['pet-mad-1.6-s','pet-omol-s'].includes(asset.assetId) ? 'pet-mad-1.6-xs' : asset.assetId;
+      const ordered = new Map();
+      for (const runtime of [managedRuntime, readOnlyRuntime].filter(Boolean)) {
+        for (const id of [...new Set([asset.assetId,runtimeId])]) {
+          const choices = [runtime.readyRoot(id, device),runtime.legacyCompatibleRoot?.(id, device),runtime.legacyGasRoot?.(id, device)];
+          for (const [index, candidate] of choices.entries()) if (candidate&&!ordered.has(candidate))
+            ordered.set(candidate, {runtime,id,gasOnly:index===2});
+        }
+      }
+      if (!ordered.has(root)) ordered.set(root,{});
+      return Promise.all([...ordered].map(async ([runtimeRoot, candidateInfo]) => {
         if (!roots.has(runtimeRoot)) {
           const installedOnDemand = runtimeRoot !== root;
           const candidate = installedOnDemand ? availability(runtimeRoot) : legacy;
-          const layout = installedOnDemand ? managedRuntime?.locations?.(runtimeRoot, asset.assetId, device) : null;
-          roots.set(runtimeRoot, candidate.then(runtime =>
-            inspect(asset, { ...runtime, runtimeRoot, installedOnDemand, layout, device }, verify, imported)));
+          const runtime = candidateInfo.runtime;
+          const layout = runtime?.locations?.(runtimeRoot,candidateInfo.id,device);
+          const warpArchiveSha256 = runtime?.warpArchiveSha256?.(runtimeRoot,candidateInfo.id,device);
+          roots.set(runtimeRoot, candidate.then(availability =>
+            inspect(asset, { ...availability, runtimeRoot, installedOnDemand, layout, device, runtime }, verify, imported)
+              .then(state=>({...state,warpArchiveSha256}))));
         }
         const state = await roots.get(runtimeRoot);
-        return runtimeRoot === gasRoot && runtimeRoot !== installedRoot && runtimeRoot !== compatibleRoot
+        return candidateInfo.gasOnly
           ? { ...state, legacyGasOnly: true } : state;
       }));
     };
@@ -260,7 +282,7 @@ function createNetModelRegistry({ root, cacheRoot, python, periodicWorker, manag
       byDevice[index].some(state => state.runtimeAvailable)]));
     const states = byDevice.flat();
     const seenFiles = new Set(states.map(state => state.file));
-    const separateFiles = DEVICES.map(device => managedRuntime?.cachedWeight(asset.assetId, device))
+    const separateFiles = [managedRuntime,readOnlyRuntime].flatMap(runtime=>DEVICES.map(device => runtime?.cachedWeight(asset.assetId, device)))
       .filter(stored => stored && !seenFiles.has(stored.file));
     const uniqueFiles = new Map(separateFiles.map(stored => [stored.file, stored]));
     const cached = await Promise.all([...uniqueFiles.values()].map(stored => storedWeight(asset, stored, shouldHash)));
@@ -385,7 +407,7 @@ function createNetModelRegistry({ root, cacheRoot, python, periodicWorker, manag
       solventAvailable ||= Boolean(solvent);
       const hasD3 = !needsCudaD3 || (layout ? Boolean(layout.d3Table) : await auxiliaryMember(runtimeRoot, CUDA_D3_TABLE));
       if (anysolv && !solvent || !hasD3) continue;
-      const warpArchiveSha256 = managedRuntime?.warpArchiveSha256?.(runtimeRoot, asset.assetId, device);
+      const { warpArchiveSha256 } = state;
       return { assetId: asset.assetId, model: method, family: asset.family, weightPath: state.file, sha256: state.identity.sha256,
         bytes: state.identity.bytes, version: asset.version, publisher: asset.publisher, source: state.identity.source,
         license: asset.license, backend: asset.package, backendVersion: asset.runtimeVersion, head,
@@ -403,12 +425,13 @@ function createNetModelRegistry({ root, cacheRoot, python, periodicWorker, manag
     const stored = managedRuntime?.cachedWeight(asset.assetId, device);
     const weights = stored ? [...candidates, await storedWeight(asset, stored, skipHash)] : candidates;
     if (weights.some(hasWeight)) throw new NetError('PES_NET_RUNTIME', `${asset.label} 的 NET 运行环境尚未为所选设备启用。`);
+    const acquire = asset.downloadUrl ? '下载或导入' : '导入';
     if (!weights.some(state => state.status === 'damaged')) {
       throw new NetError('PES_NET_ASSET', asset.distribution === 'user'
-        ? `请先在设置的「神经网络势」导入 ${asset.label} 权重。`
+        ? `请先在设置的「神经网络势」${acquire} ${asset.label} 权重。`
         : managedRuntime ? `请在「神经网络势」下载并配置 ${asset.label}。` : `当前安装包缺少 ${asset.label} 权重。`);
     }
-    throw new NetError('PES_NET_ASSET', `${asset.label} 权重校验失败，请重新${asset.distribution === 'user' ? '导入' : managedRuntime ? '下载' : '安装应用'}。`);
+    throw new NetError('PES_NET_ASSET', `${asset.label} 权重校验失败，请重新${asset.distribution === 'user' ? acquire : managedRuntime ? '下载' : '安装应用'}。`);
   }
 
   const resolvePeriodic = method => PERIODIC_METHODS.has(method) ? resolveConfigured(method) : Promise.resolve(null);

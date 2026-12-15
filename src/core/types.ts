@@ -60,7 +60,8 @@ export interface StructureLibraryProvenance {
   entryId: string; category: string; name: string; formula: string; phase: string;
   source: { name: string; recordId: string; url: string; license: string; licenseUrl: string;
     structureKind: 'experimental' | 'computed' | 'curated' | 'derived';
-    citation?: string; doi?: string; version?: string; conditions?: string; retrievedAt?: string };
+    citation?: string; doi?: string; version?: string; conditions?: string; retrievedAt?: string;
+    authors?: string[]; datasets?: string[]; attributionVerifiedAt?: string };
   normalization: { method: string; details?: string[] };
 }
 

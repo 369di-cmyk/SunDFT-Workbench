@@ -42,7 +42,9 @@ function downloadSources(artifact, policy) {
   const official = checkedUrl(artifact.url);
   const mirrors = [];
   if (policy !== 'official') {
-    if (official.hostname === 'huggingface.co') {
+    if (artifact.mirrorUrl) {
+      mirrors.push(checkedUrl(artifact.mirrorUrl).href);
+    } else if (official.hostname === 'huggingface.co') {
       mirrors.push('https://hf-mirror.com' + official.pathname + official.search);
     } else if (official.hostname === 'files.pythonhosted.org' && official.pathname.startsWith('/packages/')) {
       mirrors.push(...pypiMirrors.map(mirror => mirror + official.pathname));
@@ -52,7 +54,7 @@ function downloadSources(artifact, policy) {
       mirrors.push(...condaMirrors.map(mirror => mirror + official.pathname));
     }
   }
-  const officialSources = policy === 'hf-mirror' && official.hostname === 'huggingface.co' ? []
+  const officialSources = policy === 'hf-mirror' && (artifact.mirrorUrl || official.hostname === 'huggingface.co') ? []
     : [...new Set([official.href, ...(artifact.fallbackUrls ?? []).map(address => checkedUrl(address).href)])];
   return { mirrors, official: officialSources };
 }

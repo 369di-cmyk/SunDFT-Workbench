@@ -199,7 +199,7 @@ export function NetModelPickerView({ domain, method, allowed, multiplicity, sing
               const targetDevice = device;
               const deviceReady = !!weights && netRuntimeReady(weights, targetDevice);
               const definition = netModelAssets[assetKey];
-              const external = definition?.distribution === 'user';
+              const external = definition?.distribution === 'user' && !definition.downloadUrl;
               const profile = card.profile;
               const recipe = netDispersionMethodLabel(card.id);
               const activeRun = installation.install ? findActiveNetJob(installation, assetKey, effectiveDevice) : undefined;
@@ -451,7 +451,7 @@ export function NetModelPickerView({ domain, method, allowed, multiplicity, sing
                           {(profile?.speedHint || card.timing) && <><dt>实测参考</dt><dd>{profile?.speedHint ?? card.timing}</dd></>}
                           {netModelPublicationFacts[card.id] && <><dt>发表与引次</dt><dd>{netModelPublicationFacts[card.id]} <small>（2026-12-01 快照）</small></dd></>}
                           {(profile?.citation || card.facts?.citation) && <><dt>引用文献</dt><dd>{profile?.citation ?? card.facts?.citation}</dd></>}
-                          {definition && <><dt>权重许可</dt><dd>{(definition.bytes / 1e6).toFixed(2)} MB · {definition.license}{external ? ' · 用户自导' : ' · 官方直连/随包'}{statusLabel ? ` · ${statusLabel}` : ''}</dd></>}
+                          {definition && <><dt>权重许可</dt><dd>{(definition.bytes / 1e6).toFixed(2)} MB · {definition.license}{external ? ' · 用户自导' : definition.downloadUrl ? ' · 按需下载' : ' · 官方直连/随包'}{statusLabel ? ` · ${statusLabel}` : ''}</dd></>}
                         </dl>
                         {available && weights && !settings && ownsInstallControl && (
                           <NetInstallAction

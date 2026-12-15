@@ -78,7 +78,11 @@ export async function importWorkspaceSources(sources: ScientificSourceFile[] | O
       }
       return textCache.get(index)!;
     }
-    const coreFile = (index: number): StructureImportFile => ({ ...files[index], decodedText: true, text: () => read(index), stream: () => files[index].stream() });
+    // Browser File.name and Blob.size are prototype getters, not own enumerable fields.
+    const coreFile = (index: number): StructureImportFile => ({
+      name: files[index].name, size: files[index].size, decodedText: true,
+      text: () => read(index), stream: () => files[index].stream(),
+    });
     // Validate rich SDF through the authoritative decoder before reading potentially
     // GiB-sized quantum streams. Reuse these exact fragments, not a second parse
     // with newly assigned identities or a lossy ordinary-structure fallback.

@@ -1,3 +1,4 @@
+import { NetPeriodicityNote } from '../NetPeriodicityNote';
 import type { Structure } from '../../../core/types';
 import { isPesTrainedStateNetMethod, type PesMethodDraft } from '../../../modeling/pes/contracts';
 import { isXtbMethod, XTB_METHOD_LABELS } from '../../../core/xtb-capabilities';
@@ -31,6 +32,7 @@ export function FingertipBaseSettings({ ownerKey, structure, level, onLevelChang
         {net && <OpusInfoBadge label="模型头电子态说明" items={['模型按所选模型头的电子态能力运行，来源电荷和多重度随任务记录。']} align="right"/>}
         <small className="muted-note">{readOnly ? '本帧来源' : '项目共用'}</small>
       </>}>
+    {net&&!readOnly&&<NetPeriodicityNote structure={structure}/>}
     {readOnly ? <InputSettingsRow>
       <InputSettingsField label="计算级别"><output>{method}</output></InputSettingsField>
       {net && <InputSettingsField label="设备"><output>{(level.device ?? 'gpu').toUpperCase()}</output></InputSettingsField>}

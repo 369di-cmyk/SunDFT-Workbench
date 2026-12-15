@@ -20,7 +20,7 @@ from time import monotonic
 
 import numpy as np
 
-from pes_core import PesCancelled, PesError, make_context
+from pes_core import PesCancelled, PesError, default_path_beads, make_context
 from pes_path_ipc import read_message, write_message
 
 _COUNTS = ('physicalEvaluations', 'attemptedPhysicalEvaluations', 'libxtbEvaluations',
@@ -47,7 +47,7 @@ def path_lane_count(request):
             or request.get('method') not in ('gfn0', 'gfn1', 'gfn2', 'gfnff')):
         return 1
     options = request.get('parameters', {})
-    lanes, beads = options.get('xtbBatchParallelism', 1), options.get('beads', 12)
+    lanes, beads = options.get('xtbBatchParallelism', 1), options.get('beads', default_path_beads(request))
     if type(lanes) is not int or type(beads) is not int:
         return 1  # Domain/native request validation owns bad setting diagnostics.
     return max(1, min(lanes, beads))

@@ -3,6 +3,7 @@
 import json
 import math
 import socket
+import sys
 import time
 
 import numpy as np
@@ -107,9 +108,15 @@ class NetEvaluator:
             active = self._hessian_active = self._active_dofs()
             if len(active) != len(packet['elements']) * 3:
                 packet['hessianActiveDofs'] = active
+        if (self.request.get('cellOpt') or {}).get('enabled') is True:
+            packet['cellStress'] = True
         if d.get('periodic'):
             cell = self.request['structure']['cell']
+            if (cell.get('pbcProvenance') or {}).get('kind') == 'unconfirmed':
+                raise PesError('周期 NET 需要已确认的周期方向。', 'PES_NET_INPUT')
             packet['cell'] = dict(vectors=cell['vectors'], pbc=cell['pbc'])
+            if packet.get('cellStress') and not all(cell['pbc']):
+                packet['slabCellOpt'] = self.request['cellOpt']
         connection = socket.create_connection(('127.0.0.1', d['port']), timeout=5)
         self._socket = connection
         self._connections += 1
@@ -196,7 +203,7 @@ class NetEvaluator:
             primary = 'cuda' if self.descriptor['device'] == 'gpu' else 'cpu'
             correction = dispersion.get('device') if isinstance(dispersion, dict) else None
             permitted = ('cpu', 'cuda') if primary == 'cuda' and method != 'rpbe-d3-zero' else ('cpu',)
-            library = {'cpu': ('simple-dftd3', '1.4.0'), 'cuda': ('nvalchemi-toolkit-ops', '0.5.0')}
+            library = {'cpu': ('simple-dftd3', '1.7.0' if sys.platform == 'darwin' else '1.4.0'), 'cuda': ('nvalchemi-toolkit-ops', '0.5.0')}
             if (not isinstance(dispersion, dict) or dispersion.get('method') != expected.get('method', 'pbe-d3-bj')
                     or data.get('device') != primary or correction not in permitted
                     or (dispersion.get('library'), dispersion.get('libraryVersion')) != library[correction]
@@ -225,6 +232,12 @@ class NetEvaluator:
                     self._dispersion_prime_counts[counter] += 1
             self._last_batch = data.pop('microbatch', None)
             self._gpu_batch_state = data.pop('batchState', None)
+            stress = data.pop('stressEvAng3', None)
+            if stress is not None:
+                stress = np.asarray(stress, dtype=float)
+                if stress.shape != (3, 3) or not np.isfinite(stress).all():
+                    raise ValueError('NET worker returned invalid stress')
+                result['stressEvAng3'] = stress
             self.last = data
         if order == 1 and self._last_batch is not None:
             width = str(self._last_batch['size'])
@@ -246,7 +259,7 @@ class NetEvaluator:
                 self.ctx.emit('net-batch', {**observed, **({'memoryLimited': True} if memory_limited else {})})
         return result, seconds
 
-    def _evaluate(self, positions, order):
+    def _evaluate(self, positions, order, *, cell=None):
         xyz = np.asarray(positions, dtype='<f8', order='C')
         if xyz.shape != (len(self.request['structure']['atoms']), 3):
             raise PesError('无效的 NET 构型。', 'PES_NET_INPUT')
@@ -271,6 +284,8 @@ class NetEvaluator:
             connection.settimeout(5)
             connection.sendall(REQUEST.pack(order, timing))
             connection.sendall(memoryview(xyz).cast('B'))
+            if cell is not None:
+                connection.sendall(memoryview(np.ascontiguousarray(cell, dtype='<f8')).cast('B'))
             if order == 1:
                 self._gradient_rows_dispatched += 1
             connection.settimeout(.25)
@@ -292,6 +307,12 @@ class NetEvaluator:
         if result.get('error'):
             raise PesError(result['error'], result.get('code', 'PES_NET_EVALUATION'))
         self.calls[['e', 'eg', 'hessian'][order]] += 1
+        return result
+
+    def evaluate_cell(self, positions, cell):
+        result = self._evaluate(positions, 1, cell=cell)
+        if 'stressEvAng3' not in result:
+            raise PesError('NET 工作进程未返回变晶应力。', 'PES_NET_EVALUATION')
         return result
 
     def evaluate_energy(self, positions):

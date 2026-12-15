@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
 import { Download, Eye, Maximize2, Minimize2, RefreshCw, X } from 'lucide-react';
 import { useTransientLayer } from '../TransientLayer';
 import DialogShell from '../DialogShell';
@@ -72,6 +73,7 @@ export function ScientificPlotExportMenu({
   const root = useRef<HTMLDetailsElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const [menuStyle, setMenuStyle] = useState<CSSProperties | undefined>(undefined);
   const [dialogOpen, setDialogOpen] = useState(false);
   const titleId = `plot-image-export-title-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
 
@@ -172,6 +174,35 @@ export function ScientificPlotExportMenu({
   const mmW = baseSize ? ((baseSize.width / 96) * 25.4).toFixed(1) : undefined;
   const mmH = baseSize ? ((baseSize.height / 96) * 25.4).toFixed(1) : undefined;
 
+  useLayoutEffect(() => {
+    if (!open) return;
+    const anchor = root.current;
+    const win = anchor?.ownerDocument?.defaultView;
+    if (!anchor || !win) return;
+    const updatePosition = () => {
+      const rect = anchor.getBoundingClientRect();
+      const vw = win.innerWidth;
+      const vh = win.innerHeight;
+      const menuWidth = Math.max(panel.current?.offsetWidth || 168, 152);
+      const menuHeight = panel.current?.offsetHeight || Math.max(88, (options.length + (imagePreview ? 1 : 0)) * 34 + 14);
+      const spaceBelow = vh - rect.bottom - 8;
+      const spaceAbove = rect.top - 8;
+      const openAbove = spaceBelow < menuHeight && spaceAbove > spaceBelow;
+      const left = Math.max(8, Math.min(rect.right - menuWidth, vw - menuWidth - 8));
+      const top = openAbove
+        ? Math.max(8, rect.top - menuHeight - 4)
+        : Math.min(vh - 44, rect.bottom + 4);
+      setMenuStyle({ left, top });
+    };
+    updatePosition();
+    win.addEventListener('resize', updatePosition);
+    win.addEventListener('scroll', updatePosition, true);
+    return () => {
+      win.removeEventListener('resize', updatePosition);
+      win.removeEventListener('scroll', updatePosition, true);
+    };
+  }, [open, options.length, imagePreview]);
+
   const runPreviewExport = (format: 'png' | 'svg') => {
     const owner = root.current?.ownerDocument;
     if (!owner || !imagePreview || disabled || imagePreview.disabled) return;
@@ -200,40 +231,52 @@ export function ScientificPlotExportMenu({
         >
           导出
         </summary>
-        <div ref={panel} className="scientific-plot-export-options">
-          {imagePreview && (
-            <button
-              type="button"
-              disabled={disabled || imagePreview.disabled}
-              onClick={() => {
-                if (root.current) root.current.open = false;
-                setOpen(false);
-                const latest = readPlotImageExportPrefs();
-                setDpi(latest.dpi);
-                setTransparent(latest.transparent);
-                setKeepDarkBackground(false);
-                setPreviewError('');
-                setDialogOpen(true);
-                setPreviewNonce(n => n + 1);
-              }}
+        {(() => {
+          const portalHost = open ? (root.current?.ownerDocument?.body ?? (typeof document !== 'undefined' ? document.body : null)) : null;
+          const menuNode = (
+            <div
+              ref={open ? panel : undefined}
+              className={`scientific-plot-export-options${open && menuStyle ? ' is-portal' : ''}`}
+              style={open ? menuStyle : undefined}
+              hidden={!open || undefined}
             >
-              导出图片与预览…
-            </button>
-          )}
-          {options.map(option => (
-            <button
-              type="button"
-              key={option.key}
-              disabled={disabled || option.disabled}
-              onClick={() => {
-                if (root.current) root.current.open = false;
-                option.run();
-              }}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
+              {imagePreview && (
+                <button
+                  type="button"
+                  disabled={disabled || imagePreview.disabled}
+                  onClick={() => {
+                    if (root.current) root.current.open = false;
+                    setOpen(false);
+                    const latest = readPlotImageExportPrefs();
+                    setDpi(latest.dpi);
+                    setTransparent(latest.transparent);
+                    setKeepDarkBackground(false);
+                    setPreviewError('');
+                    setDialogOpen(true);
+                    setPreviewNonce(n => n + 1);
+                  }}
+                >
+                  导出图片与预览…
+                </button>
+              )}
+              {options.map(option => (
+                <button
+                  type="button"
+                  key={option.key}
+                  disabled={disabled || option.disabled}
+                  onClick={() => {
+                    if (root.current) root.current.open = false;
+                    setOpen(false);
+                    option.run();
+                  }}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          );
+          return open && portalHost ? createPortal(menuNode, portalHost) : menuNode;
+        })()}
       </details>
 
       {dialogOpen && imagePreview && (

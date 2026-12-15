@@ -1,6 +1,7 @@
 import type { PortableUpdateBridge, PortableUpdateRequest, PortableUpdateSnapshot, TransferProgress } from '../../modeling/portable-update';
 import type { NetInstallAssetId, NetInstallBridge, NetInstallDevice, NetInstallPart, NetInstallRequest, NetInstallSnapshot } from '../../modeling/pes/net-install';
 import type { NetModelAssetId, NetModelSnapshot, NetModelStatus } from '../../modeling/pes/net-model-settings';
+import netCatalog from '../../../desktop/net-catalog.json';
 
 export type UpdateChannel = 'stable' | 'beta';
 export type NetMirrorPolicy = 'auto-cn' | 'official';
@@ -339,7 +340,18 @@ const previewModelDownloadHosts: Partial<Record<NetModelAssetId, string>> = {
   'mace-polar-1-m': 'https://github.com/ACEsuit/mace-foundations/releases/download/mace_polar_1/MACE-POLAR-1-M.model',
 };
 
+const userDownloadModels = ['pet-omol-s', 'pet-mad-1.6-s'] as const;
+const previewUserDownload = (id?: NetModelAssetId) =>
+  id === 'pet-omol-s' || id === 'pet-mad-1.6-s' ? netCatalog.assets[id] : undefined;
 const previewCatalogModels: NetModelStatus[] = [
+  ...userDownloadModels.flatMap((id): NetModelStatus[] => {
+    const asset = previewUserDownload(id);
+    if (!asset) return [];
+    const { label, fileName, version, publisher, bytes, sha256, license, package: backend, runtimeVersion } = asset;
+    return [{ assetId: id, label, distribution: 'user', fileName, version, publisher,
+      bytes, sha256, license, backend, runtimeVersion, methods: [{ id, label }], status: 'missing',
+      runtimeAvailable: false, runtimeDevices: { gpu: false, cpu: false } }];
+  }),
   {
     assetId: 'pet-mad-1.6-xs',
     label: 'PET-MAD-1.6 XS',
@@ -1367,6 +1379,7 @@ function buildWaveAPreviewBridges(options?: { importedUnverifiedNet?: boolean })
         }
         const isAnysolv = request.assetId === 'anysolv-compact';
         const model = netModels.find(m => m.assetId === request.assetId);
+        const userDownload = previewUserDownload(model?.assetId);
         const envReady = sharedReady && (isAnysolv ? anysolvReady[device] : Boolean(model?.runtimeDevices?.[device]));
         const weightReady = isAnysolv ? true : Boolean(model && (model.status === 'bundled' || model.status === 'imported'));
         return {
@@ -1388,11 +1401,14 @@ function buildWaveAPreviewBridges(options?: { importedUnverifiedNet?: boolean })
           weight: isAnysolv ? undefined : {
             fileName: model?.fileName,
             bytes: model?.bytes,
-            downloadUrl: model ? previewModelDownloadHosts[model.assetId] : undefined,
-            mirrorAvailable: model?.assetId === 'pet-mad-1.6-xs' || model?.assetId === 'orbmol-v2',
+            downloadUrl: userDownload ? request.mirror === 'hf-mirror' ? userDownload.mirrorUrl : userDownload.downloadUrl
+              : model ? previewModelDownloadHosts[model.assetId] : undefined,
+            officialDownloadUrl: userDownload?.downloadUrl,
+            mirrorDownloadUrl: userDownload?.mirrorUrl,
+            mirrorAvailable: Boolean(userDownload) || model?.assetId === 'pet-mad-1.6-xs' || model?.assetId === 'orbmol-v2',
             ready: weightReady,
             downloadBytes: weightReady ? 0 : model?.bytes,
-            requiresImport: model?.distribution === 'user',
+            requiresImport: model?.distribution === 'user' && !userDownload,
           },
         };
       }

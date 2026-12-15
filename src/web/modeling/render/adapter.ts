@@ -818,8 +818,8 @@ export function buildRenderAdapter(container: HTMLDivElement, mol: any, options:
     const retainPlacement = !switched && positions.length === 0 && emptyPlacement?.documentId === document.id && currentDocument?.revision === emptyPlacement.baseRevision && document.revision === emptyPlacement.nextRevision;
     const placementView = retainPlacement ? emptyPlacement!.view : null;
     emptyPlacement = null;
-    currentId = document.id; currentDocument = document;
     const sourceCell=document.draft.structure.cell;
+    currentId = document.id; currentDocument = document;
     fixedViewCell=feedback.fixedCellView&&sourceCell?.pbc.some(Boolean)?sourceCell:undefined;
     if(fixedViewCell)transform=identityTransform();
     let activeTransform = identityTransform();
@@ -861,6 +861,8 @@ export function buildRenderAdapter(container: HTMLDivElement, mol: any, options:
     const periodicInstances=periodicLayout?yield* periodicDisplayInstancesWork(structure,rawPositions,settings,hiddenAtoms):[];
     const periodicConnections=periodicLayout?yield* preparePeriodicDisplayConnectionsWork(structure,rawPositions,periodicInstances,settings):undefined;
     mirrorInstances = periodicInstances.filter(instance=>!instance.base);
+    // The native model contains only primary atoms and non-image bonds.
+    // Deformation updates the box, mirrors and boundary glyphs separately.
     const layout=molecularLayout(modelMaterial?.layout,document.id,rawPositions,structure);
     const atomIndices=layout.indices, captureActive=feedback.displayCaptureAtomIds!==undefined;
     const sourceImage = (index: number, image?: Vector3): Vector3 | undefined => {

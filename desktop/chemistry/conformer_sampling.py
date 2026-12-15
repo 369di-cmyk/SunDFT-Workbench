@@ -20,7 +20,7 @@ import numpy as np
 from ase.data import atomic_numbers
 from native_stdin import control_blocks, route_native_output
 from conformer_solvation import CAPABILITY, native_alpb_supported
-from pes_core import MOLECULAR_NET_METHODS, NET_METHODS, PERIODIC_NET_METHODS, PET_METHOD, validate_net_solvation
+from pes_core import MOLECULAR_NET_METHODS, NET_METHODS, PERIODIC_NET_METHODS, PET_MAD_METHODS, validate_net_solvation
 
 METHODS = tuple(CAPABILITY['methodDefinitions'])
 TRAINED_STATE_METHODS = ('orb-v3-omat', 'mace-mh1-omat-pbe', 'mace-mh1-oc20')
@@ -179,8 +179,12 @@ def validate_request(raw):
     periodic = any(cell.get('pbc', []))
     require(not structure.get('periodicSource') or periodic, 'Sampling requires a full source XYZ cell for periodic structures.')
     if periodic:
-        require(not native and cell.get('pbc') == [True, True, True] and not request.get('sphere') and not request.get('solvation'),
-                'Periodic sampling requires ordinary ASE MD on a full fixed XYZ cell without sphere or solvation.')
+        axes = cell['pbc']
+        require(not native and len(axes) == 3 and all(type(axis) is bool for axis in axes)
+                and (cell.get('pbcProvenance') or {}).get('kind') != 'unconfirmed'
+                and (request['method'] in PERIODIC_NET_METHODS or all(axes))
+                and not request.get('sphere') and not request.get('solvation'),
+                'Periodic sampling requires ASE MD on a confirmed fixed cell without sphere or solvation.')
         vectors = cell.get('vectors')
         require(isinstance(vectors, list) and len(vectors) == 3 and all(isinstance(row, list) and len(row) == 3
                 and all(finite(value, -1e6, 1e6) for value in row) for row in vectors)
@@ -223,10 +227,10 @@ def validate_request(raw):
                 and (electrons - (multiplicity-1)) % 2 == 0), 'Source multiplicity/electron parity mismatch')
     else:
         require(integer(request.get('uhf'), 0, 2**53-2), 'Explicit nonnegative integer sampling UHF required')
-        trained = request['method'] in TRAINED_STATE_METHODS or periodic and request['method'] == PET_METHOD
+        trained = request['method'] in TRAINED_STATE_METHODS or periodic and request['method'] in PET_MAD_METHODS
         require(trained or electrons > 0 and request['uhf'] <= electrons
                 and (electrons-request['uhf']) % 2 == 0, 'Charge/UHF parity mismatch')
-        if request['method'] == PET_METHOD and not periodic:
+        if request['method'] in PET_MAD_METHODS and not periodic:
             require(request['charge'] == 0 and request['uhf'] == 0,
                     'PET-MAD-1.6 的孤立分子入口要求中性闭壳层。')
         multiplicity = request['uhf'] + 1

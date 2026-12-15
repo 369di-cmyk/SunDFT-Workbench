@@ -309,7 +309,7 @@ function appendPrintedSettings(result: TrajectoryResult, line: ScientificLine, g
       if ((match = text.match(new RegExp(String.raw`^Eps\s*=\s*(${SCIENTIFIC_NUMBER})\s*$`, 'i')))) put('solvent-epsilon', '溶剂介电常数', scientificNumber(match[1])!, 'dimensionless');
       if ((match = text.match(new RegExp(String.raw`^Eps(?:Inf|\(infinity\))\s*=\s*(${SCIENTIFIC_NUMBER})\s*$`, 'i')))) put('solvent-epsilon-infinity', '光学介电常数', scientificNumber(match[1])!, 'dimensionless');
     }
-    if ((match = text.match(new RegExp(String.raw`^R6Disp:\s*(Grimme-D3(?:\([^)]*\))?)\s+Dispersion energy\s*=\s*(${SCIENTIFIC_NUMBER})\s+Hartrees?\.?$`, 'i')))) {
+    if ((match = text.match(new RegExp(String.raw`^R6Disp:\s*(Grimme-D[23](?:\([^)]*\))?)\s+Dispersion energy\s*=\s*(${SCIENTIFIC_NUMBER})\s+Hartrees?\.?$`, 'i')))) {
       put('dispersion', '色散', match[1]);
       const data = result.scientific!, frameIndex = result.frames.filter(frame => frame.sourceLine <= line.number).at(-1)?.index ?? (result.frames.length === 1 ? 0 : null);
       data.properties.push({ key: 'dispersion-energy', label: `${match[1]} 色散修正`, value: scientificNumber(match[2])!, rawValue:match[2],unit: 'hartree', sourceLine: line.number, frameIndex });

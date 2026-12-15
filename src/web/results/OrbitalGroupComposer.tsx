@@ -1,4 +1,5 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown, ChevronUp, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { Structure } from '../../core/types';
 import type { TaskSelectionHandle, TaskSelectionIntent } from '../../modeling/contracts';
@@ -95,6 +96,61 @@ export interface OrbitalFormulaValidation {
 }
 
 const GROUP_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/**
+ * Parses an atom range / element specification (e.g. `1-4,3-6,8` or `Cu,1-2`) against an optional
+ * `Structure`, returning sorted, deduplicated 1-based atom indices so overlapping ranges or mixed
+ * element+index inputs never double-count atoms.
+ */
+export function parseOrbitalAtomRangeIndices(raw: string, structure?: Structure | null): number[] {
+  const trimmed = raw.trim();
+  if (!trimmed) return [];
+  const maxAtoms = structure?.atoms.length ?? Number.POSITIVE_INFINITY;
+  const indices = new Set<number>();
+  for (const token of trimmed.split(/[\s,;，；]+/)) {
+    if (!token) continue;
+    const rangeMatch = /^(\d+)\s*[-–—~]\s*(\d+)$/.exec(token);
+    if (rangeMatch) {
+      const start = Math.max(1, Math.min(Number(rangeMatch[1]), Number(rangeMatch[2])));
+      const end = Math.min(maxAtoms, Math.max(Number(rangeMatch[1]), Number(rangeMatch[2])));
+      for (let i = start; i <= end; i++) indices.add(i);
+      continue;
+    }
+    if (/^\d+$/.test(token)) {
+      const n = Number(token);
+      if (n >= 1 && n <= maxAtoms) indices.add(n);
+      continue;
+    }
+    if (structure && /^[A-Za-z]{1,2}$/.test(token)) {
+      const targetEl = token.toLowerCase();
+      structure.atoms.forEach((atom, idx) => {
+        if (atom.element.toLowerCase() === targetEl) indices.add(idx + 1);
+      });
+    }
+  }
+  return [...indices].sort((a, b) => a - b);
+}
+
+/** Formats sorted 1-based atom indices into compact deduplicated range notation (`1-4,8`). */
+export function formatOrbitalAtomRangeIndices(indices: readonly number[]): string {
+  const unique = [...new Set(indices.filter((n) => Number.isInteger(n) && n > 0))].sort((a, b) => a - b);
+  if (!unique.length) return '';
+  const parts: string[] = [];
+  let start = unique[0];
+  let prev = unique[0];
+  for (let i = 1; i < unique.length; i++) {
+    const cur = unique[i];
+    if (cur === prev + 1) {
+      prev = cur;
+    } else {
+      parts.push(start === prev ? String(start) : `${start}-${prev}`);
+      start = cur;
+      prev = cur;
+    }
+  }
+  parts.push(start === prev ? String(start) : `${start}-${prev}`);
+  return parts.join(',');
+}
 
 type FormulaToken =
   | { kind: 'num'; value: number }
@@ -291,6 +347,7 @@ function OrbitalMultiSelectDropdown({
 }) {
   const [open, setOpen] = useState(false);
   const [showSubshells, setShowSubshells] = useState(false);
+  const [popoverStyle, setPopoverStyle] = useState<CSSProperties | undefined>(undefined);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -306,6 +363,39 @@ function OrbitalMultiSelectDropdown({
       if (reason === 'escape') triggerRef.current?.focus();
     },
   });
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const trigger = triggerRef.current;
+    const ownerDoc = trigger?.ownerDocument;
+    const win = ownerDoc?.defaultView;
+    if (!trigger || !win) return;
+
+    const updatePosition = () => {
+      const rect = trigger.getBoundingClientRect();
+      const vw = win.innerWidth;
+      const vh = win.innerHeight;
+      const estimatedHeight = popoverRef.current?.offsetHeight || (showSubshells ? 260 : 148);
+      const estimatedWidth = Math.max(popoverRef.current?.offsetWidth || 260, 248);
+      const spaceBelow = vh - rect.bottom - 8;
+      const spaceAbove = rect.top - 8;
+      const openAbove = spaceBelow < estimatedHeight && spaceAbove > spaceBelow;
+      const left = Math.max(8, Math.min(rect.left, vw - estimatedWidth - 8));
+      const top = openAbove
+        ? Math.max(8, rect.top - estimatedHeight - 4)
+        : Math.min(vh - 48, rect.bottom + 4);
+      const maxHeight = Math.max(120, openAbove ? spaceAbove - 4 : spaceBelow - 4);
+      setPopoverStyle({ left, top, maxHeight, overflowY: 'auto' });
+    };
+
+    updatePosition();
+    win.addEventListener('resize', updatePosition);
+    win.addEventListener('scroll', updatePosition, true);
+    return () => {
+      win.removeEventListener('resize', updatePosition);
+      win.removeEventListener('scroll', updatePosition, true);
+    };
+  }, [open, showSubshells]);
 
   const toggleToken = (token: OrbitalSelectorToken) => {
     if (token === 'total') {
@@ -336,64 +426,69 @@ function OrbitalMultiSelectDropdown({
         <span className="es-orbital-multiselect-value">{summary}</span>
         <ChevronDown size={13} aria-hidden="true" />
       </button>
-      {open && (
-        <div
-          ref={popoverRef}
-          id={popoverId}
-          className="es-orbital-multiselect-popover"
-          role="listbox"
-          aria-multiselectable="true"
-          aria-label={`${label}轨道与子壳层`}
-        >
-          <div className="es-orbital-multiselect-section">
-            <span className="es-orbital-multiselect-heading">主壳层</span>
-            <div className="es-orbital-multiselect-grid">
-              {ORBITAL_SHELL_OPTIONS.map((opt) => {
-                const checked = value.includes(opt.id);
-                return (
-                  <label key={opt.id} className="es-orbital-multiselect-option">
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleToken(opt.id)}
-                    />
-                    <span>{opt.label}</span>
-                  </label>
-                );
-              })}
-            </div>
-          </div>
-          {allowSubshells && (
+      {open && (() => {
+        const content = (
+          <div
+            ref={popoverRef}
+            id={popoverId}
+            className={`es-orbital-multiselect-popover${popoverStyle ? ' is-portal' : ''}`}
+            style={popoverStyle}
+            role="listbox"
+            aria-multiselectable="true"
+            aria-label={`${label}轨道与子壳层`}
+          >
             <div className="es-orbital-multiselect-section">
-              <button
-                type="button"
-                className="es-orbital-subshell-toggle"
-                aria-expanded={showSubshells}
-                onClick={() => setShowSubshells((prev) => !prev)}
-              >
-                {showSubshells ? '收起子壳层（px..dx²-y²）' : '展开子壳层（px..dx²-y² / f）'}
-              </button>
-              {showSubshells && (
-                <div className="es-orbital-multiselect-grid is-subshell">
-                  {ORBITAL_SUBSHELL_OPTIONS.map((opt) => {
-                    const checked = value.includes(opt.id);
-                    return (
-                      <label key={opt.id} className="es-orbital-multiselect-option">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleToken(opt.id)}
-                        />
-                        <span>{opt.label}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              )}
+              <span className="es-orbital-multiselect-heading">主壳层</span>
+              <div className="es-orbital-multiselect-grid">
+                {ORBITAL_SHELL_OPTIONS.map((opt) => {
+                  const checked = value.includes(opt.id);
+                  return (
+                    <label key={opt.id} className="es-orbital-multiselect-option" data-token={opt.id}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleToken(opt.id)}
+                      />
+                      <span>{opt.label}</span>
+                    </label>
+                  );
+                })}
+              </div>
             </div>
-          )}
-        </div>
-      )}
+            {allowSubshells && (
+              <div className="es-orbital-multiselect-section">
+                <button
+                  type="button"
+                  className="es-orbital-subshell-toggle"
+                  aria-expanded={showSubshells}
+                  onClick={() => setShowSubshells((prev) => !prev)}
+                >
+                  {showSubshells ? '收起子壳层（px..dx²-y²）' : '展开子壳层（px..dx²-y² / f）'}
+                </button>
+                {showSubshells && (
+                  <div className="es-orbital-multiselect-grid is-subshell">
+                    {ORBITAL_SUBSHELL_OPTIONS.map((opt) => {
+                      const checked = value.includes(opt.id);
+                      return (
+                        <label key={opt.id} className="es-orbital-multiselect-option" data-token={opt.id}>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleToken(opt.id)}
+                          />
+                          <span>{opt.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        );
+        const portalHost = triggerRef.current?.ownerDocument?.body ?? (typeof document !== 'undefined' ? document.body : null);
+        return portalHost ? createPortal(content, portalHost) : content;
+      })()}
     </div>
   );
 }
@@ -572,6 +667,27 @@ export function OrbitalGroupComposer({
           {groups.map((group, index) => {
             const nameInvalid = !GROUP_NAME_RE.test(group.name.trim());
             const rowLabel = `分组 ${group.name || index + 1}`;
+            const syncRangeTextToAtoms = (atomRangeText: string) => {
+              if (!structure) {
+                updateGroup(group.id, { atomRangeText });
+                return;
+              }
+              const parsed = parseOrbitalAtomRangeIndices(atomRangeText, structure);
+              const nextAtomIds = parsed
+                .map((oneBased) => structure.atoms[oneBased - 1]?.id)
+                .filter((atomId): atomId is string => Boolean(atomId));
+              updateGroup(group.id, { atomRangeText, atomIds: nextAtomIds });
+            };
+            const confirmAtomIds = (atomIds: string[]) => {
+              const uniqueIds = [...new Set(atomIds)];
+              const indices = uniqueIds
+                .map((atomId) => structure!.atoms.findIndex((a) => a.id === atomId) + 1)
+                .filter((n) => n > 0);
+              updateGroup(group.id, {
+                atomIds: uniqueIds,
+                atomRangeText: formatOrbitalAtomRangeIndices(indices),
+              });
+            };
             const atomPicker =
               structure && selectionPort ? (
                 <AtomSelectionInput
@@ -582,17 +698,10 @@ export function OrbitalGroupComposer({
                   atomIds={group.atomIds}
                   numberText={group.atomRangeText}
                   disabled={disabled}
-                  placeholder="如 1-5,8"
-                  onNumberTextChange={(atomRangeText) => updateGroup(group.id, { atomRangeText })}
-                  onConfirm={(atomIds) => {
-                    const indices = atomIds
-                      .map((atomId) => structure.atoms.findIndex((a) => a.id === atomId) + 1)
-                      .filter((n) => n > 0);
-                    updateGroup(group.id, {
-                      atomIds,
-                      atomRangeText: indices.join(','),
-                    });
-                  }}
+                  placeholder="如 1-5,8 或 Cu"
+                  onNumberTextChange={syncRangeTextToAtoms}
+                  onClear={() => updateGroup(group.id, { atomIds: [], atomRangeText: '' })}
+                  onConfirm={confirmAtomIds}
                 />
               ) : structure && onRequestSelection ? (
                 <AtomSelectionInput
@@ -605,17 +714,10 @@ export function OrbitalGroupComposer({
                   atomIds={group.atomIds}
                   numberText={group.atomRangeText}
                   disabled={disabled}
-                  placeholder="如 1-5,8"
-                  onNumberTextChange={(atomRangeText) => updateGroup(group.id, { atomRangeText })}
-                  onConfirm={(atomIds) => {
-                    const indices = atomIds
-                      .map((atomId) => structure.atoms.findIndex((a) => a.id === atomId) + 1)
-                      .filter((n) => n > 0);
-                    updateGroup(group.id, {
-                      atomIds,
-                      atomRangeText: indices.join(','),
-                    });
-                  }}
+                  placeholder="如 1-5,8 或 Cu"
+                  onNumberTextChange={syncRangeTextToAtoms}
+                  onClear={() => updateGroup(group.id, { atomIds: [], atomRangeText: '' })}
+                  onConfirm={confirmAtomIds}
                 />
               ) : (
                 <InputSettingsField label="原子编号" controlWidth="text" className="es-orbital-group-atoms-fallback">
@@ -625,17 +727,25 @@ export function OrbitalGroupComposer({
                     placeholder="如 1-5,8 或 Cu"
                     disabled={disabled}
                     value={group.atomRangeText}
-                    onChange={(event) => updateGroup(group.id, { atomRangeText: event.target.value })}
+                    onChange={(event) => syncRangeTextToAtoms(event.target.value)}
                   />
                 </InputSettingsField>
               );
 
             const isExpanded = !isCompact || expandedGroupId === group.id;
-            const atomSummary = group.atomRangeText.trim()
-              ? group.atomRangeText.trim()
-              : group.atomIds.length > 0
+            const displayName = group.name.trim() || `G${index + 1}`;
+            const rawAtomSummary = group.atomRangeText.trim();
+            const isDuplicateOfName =
+              Boolean(rawAtomSummary) && rawAtomSummary.toLowerCase() === displayName.toLowerCase();
+            const atomSummary = isDuplicateOfName
+              ? group.atomIds.length > 0
                 ? `${group.atomIds.length} 原子`
-                : '全部原子';
+                : ''
+              : rawAtomSummary
+                ? rawAtomSummary
+                : group.atomIds.length > 0
+                  ? `${group.atomIds.length} 原子`
+                  : '全部原子';
             const orbitalSummary = formatOrbitalSelectionSummary(group.orbitals);
 
             return (
@@ -671,8 +781,8 @@ export function OrbitalGroupComposer({
                         disabled={disabled}
                         onClick={() => setExpandedGroupId(isExpanded ? null : group.id)}
                       >
-                        <strong className="es-orbital-group-summary-name">{group.name || `G${index + 1}`}</strong>
-                        <span className="es-orbital-group-summary-meta">{atomSummary}</span>
+                        <strong className="es-orbital-group-summary-name">{displayName}</strong>
+                        {atomSummary && <span className="es-orbital-group-summary-meta">{atomSummary}</span>}
                         <span className="es-orbital-group-summary-orb">{orbitalSummary}</span>
                       </button>
                       <button

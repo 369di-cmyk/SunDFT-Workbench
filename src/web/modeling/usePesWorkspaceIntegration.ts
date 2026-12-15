@@ -87,13 +87,13 @@ export function confirmPesLiveElectronicState(registry:WorkspaceRegistry,group:P
   entry.store.execute({type:'set-electronic-state',...values,confirmed:true});
 }
 /** A settled local OPT returns the last usable geometry to its original editable Store. */
-export function adoptPesOptimizationGeometry(registry:WorkspaceRegistry,context:{groupId:string;nodeId:string;source:PesGeometry;geometry:PesGeometry;bondOrderObservation?:BondOrderObservation}):Pick<PesGeometry,'revision'|'structure'>{
+export function adoptPesOptimizationGeometry(registry:WorkspaceRegistry,context:{groupId:string;nodeId:string;source:PesGeometry;geometry:PesGeometry;bondOrderObservation?:BondOrderObservation;variableCell?:true}):Pick<PesGeometry,'revision'|'structure'>{
   const {groupId,nodeId,source,geometry}=context;
   const entry=registry.getSnapshot().documents.find(row=>row.pesGroup?.groupId===groupId&&row.pesGroup.nodeId===nodeId);
   if(!entry||protectedPesDocument(entry))throw Error('优化所属编辑页面已关闭，结果未覆盖原结构。');
   const document=entry.store.getSnapshot();
   if(document.id!==source.documentId||document.revision!==source.revision)throw Error('优化期间原结构已变化，结果未覆盖当前结构。');
-  const adopted=entry.store.execute({type:'apply-optimization-geometry',structure:geometry.structure,documentId:source.documentId,expectedRevision:source.revision,bondOrderObservation:context.bondOrderObservation});
+  const adopted=entry.store.execute({type:'apply-optimization-geometry',structure:geometry.structure,documentId:source.documentId,expectedRevision:source.revision,bondOrderObservation:context.bondOrderObservation,variableCell:context.variableCell});
   return {revision:adopted.revision,structure:adopted.draft.structure};
 }
 /** Old OPT views become editable without discarding the last displayed geometry. */

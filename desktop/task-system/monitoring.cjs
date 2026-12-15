@@ -98,6 +98,7 @@ function createMonitoring({
 	settings,
 	beforeRefresh = () => {},
 	collectAuxiliaries,
+	isPreparingInput = () => false,
 	taskOwned = () => false,
 	finalPreparation = () => null,
 	trackDisplayPreparation = () => {},
@@ -964,6 +965,7 @@ function createMonitoring({
 				const task = store.read("task", taskId);
 				if (task?.deleted) return;
 				let run = task && store.read("run", task.latestRunId);
+				if (run && isPreparingInput(run.runId)) return;
 				if (!run) {
 					if (!scientific || !provider || !task?.sourceSetId) return;
 					const sourceSet = store.read("sourceSet", task.sourceSetId);

@@ -39,7 +39,7 @@ const PREWARM_BACKEND_FILES = {
   'mace-torch': ['mace/__init__.py', 'mace/calculators/mace.py', 'mace/tools/__init__.py', 'mace/tools/train.py'],
   'orb-models': ['orb_models/__init__.py', 'orb_models/forcefield/pretrained.py',
     'orb_models/forcefield/inference/calculator.py', 'orb_models/forcefield/inference/d3_model.py'],
-  upet: ['upet/__init__.py', 'upet/_models.py', 'upet/ase.py', 'metatomic_ase/_neighbors.py'],
+  upet: ['upet/__init__.py', 'upet/_models.py', 'upet/ase/__init__.py', 'upet/ase/calculator.py', 'metatomic_ase/_neighbors.py'],
 };
 function isNetMethod(method) { return METHODS.has(method); }
 function usesNetCpuCorrection(request) {
@@ -165,9 +165,11 @@ function createNetRuntime({ root, managedRoot, cacheRoot, python, spawn, importM
   managedRuntime = managedRoot && installationPaths(managedRoot),
   periodicWorker = join(__dirname, 'chemistry/pes_net_periodic.py'), availableMemory = freemem,
   prewarmTimeoutMs = PREWARM_TIMEOUT_MS, startupTimeoutMs = BROKER_STARTUP_TIMEOUT_MS,
-  sharedDataRoot, acquireStorageMutation = () => () => {},
+  sharedDataRoot, readOnlyManagedRoot, readOnlyWeightRoot, readOnlyLegacyWeightRoot, acquireStorageMutation = () => () => {},
   readHostCpu = readCpuResources }) {
-  const registry = createNetModelRegistry({ root, cacheRoot, python, periodicWorker, managedRuntime, importManagedWeight });
+  const readOnlyRuntime = readOnlyManagedRoot && installationPaths(readOnlyManagedRoot);
+  const registry = createNetModelRegistry({ root, cacheRoot, python, periodicWorker, managedRuntime, importManagedWeight,
+    readOnlyRuntime, readOnlyWeightRoot, readOnlyLegacyWeightRoot });
   const brokers = new Map();
   const lifetime = new AbortController();
   const ownedSignal = signal => signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
@@ -210,10 +212,12 @@ function createNetRuntime({ root, managedRoot, cacheRoot, python, spawn, importM
   function spawnBroker(key, weight, model, device, releaseStorage, emulatedX64OnArm64) {
     const { family, sha256: weightSha256, runtimeRoot, weightPath, pythonPaths, d3Table } = weight;
     const token = randomBytes(32).toString('hex');
-    const periodic = Object.fromEntries(Array.from(PERIODIC_METHODS, ([method, { asset, head }]) => {
+    const available = new Map(PERIODIC_METHODS);
+    if (model === 'pet-omol-s') available.set(model, METHODS.get(model));
+    const periodic = Object.fromEntries(Array.from(available, ([method, { asset, head }]) => {
       const selected = asset.assetId === weight.assetId;
       return [method, {
-        assetId: asset.assetId, label: asset.label, family: asset.family, sha256: selected ? weightSha256 : asset.sha256,
+        assetId: asset.assetId, label: asset.label, scope: asset.scope ?? METHODS.get(method).scope, family: asset.family, sha256: selected ? weightSha256 : asset.sha256,
         bytes: selected ? weight.bytes : asset.bytes, head, distribution: asset.distribution,
         backend: asset.package, backendVersion: asset.runtimeVersion,
         weightPath: selected ? weightPath : asset.distribution === 'user'
@@ -376,7 +380,7 @@ function createNetRuntime({ root, managedRoot, cacheRoot, python, spawn, importM
     await waitForBroker(entry.solvent.done, signal);
   }
 
-  async function resolveBroker(request, signal) {
+  async function resolveBroker(request, signal, preparation) {
     if (closed) throw new NetError('PES_NET_RUNTIME', 'NET 组件正在关闭。');
     signal.throwIfAborted();
     if (!isNetMethod(request.method)) throw new NetError('PES_NET_INPUT', 'NET 计算级别无效。');
@@ -396,8 +400,10 @@ function createNetRuntime({ root, managedRoot, cacheRoot, python, spawn, importM
       const device = requestedDevice ?? await defaultNetDevice(readHostCpu);
       signal.throwIfAborted();
       const source = request.expectedNetModel;
+      const lookupStart = performance.now();
       const weight = await registry.resolveConfigured(request.method, isPeriodicStructure ? undefined : model,
         { device, solvation: request.solvation, dispersion: request.dispersion, expectedSha256: source?.weightSha256 });
+      if (preparation) preparation.lookupMs = performance.now() - lookupStart;
       if (source && (source.engine !== model || source.weightSha256 !== weight.sha256 || source.head !== (weight.head ?? null))) {
         throw new NetError('PES_NET_ASSET', '当前 NET 权重或模型头与原运行不同。可从保留帧开始新计算。');
       }
@@ -406,6 +412,7 @@ function createNetRuntime({ root, managedRoot, cacheRoot, python, spawn, importM
       // Exact asset identity and device own residency. A model head belongs to
       // the evaluation request, so both MH-1 heads use the same loaded weights.
       const key = brokerKey(weight, device);
+      const brokerStart = performance.now();
       let entry, endpoint;
       do {
         signal.throwIfAborted();
@@ -428,6 +435,10 @@ function createNetRuntime({ root, managedRoot, cacheRoot, python, spawn, importM
         }
         if (entry.retiring) await waitForBroker(entry.closed, signal);
       } while (brokers.get(key) !== entry);
+      if (preparation) {
+        preparation.brokerWaitMs = performance.now() - brokerStart;
+        preparation.entry = entry;
+      }
       if (weight.solventRoot) await configureSolvent(entry, endpoint, weight.solventRoot, weight.solventPaths, signal);
       signal.throwIfAborted();
       if (closed) throw new NetError('PES_NET_RUNTIME', 'NET 组件正在关闭。');
@@ -447,11 +458,27 @@ function createNetRuntime({ root, managedRoot, cacheRoot, python, spawn, importM
 
   async function prepare(request, signal) {
     signal = ownedSignal(signal);
-    const descriptor = await resolveBroker(request, signal);
+    const started = performance.now();
+    const preparation = {};
+    const descriptor = await resolveBroker(request, signal, preparation);
     const { model, weightSha256, device } = descriptor;
+    const { entry, lookupMs, brokerWaitMs } = preparation;
+    const timing = { lookupMs, brokerWaitMs };
+    signal.throwIfAborted();
+    // Recheck configuration and owner lifetime on every call. A head is reusable
+    // only after that exact broker acknowledged loading it.
+    if (entry.preparedModels?.has(model) && !entry.retiring && !entry.stopped &&
+        entry.child.exitCode == null && entry.child.signalCode == null && !entry.child.killed) {
+      return { model, weightSha256, device, weightCached: true, reusedPreparation: true,
+        timing: { ...timing, totalMs: performance.now() - started } };
+    }
+    const controlStart = performance.now();
     const reply = await control(descriptor, { model, weightSha256, action: 'prepare' }, signal);
     if (reply?.ready !== true) throw new NetError(reply?.code ?? 'PES_NET_EVALUATION', reply?.error || 'NET 模型准备失败。');
-    return { model, weightSha256, device, weightCached: reply.weightCached };
+    (entry.preparedModels ??= new Set()).add(model);
+    return { model, weightSha256, device, weightCached: reply.weightCached, reusedPreparation: false,
+      timing: { ...timing, controlMs: performance.now() - controlStart,
+        totalMs: performance.now() - started, worker: reply.timing } };
   }
 
   async function warmWeights(method, model, weight, device, signal) {

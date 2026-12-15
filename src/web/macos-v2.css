@@ -61,3 +61,24 @@
 :root[data-opus-edition] .model-workspace-toolbar[data-testid=model-shared-toolbar] :is(button,select) {min-height:28px;font-size:12.5px;box-shadow:none}
 :root[data-opus-edition] :is(.sy-settings-panel,.first-run-license) {border-radius:14px}
 @media (prefers-reduced-motion:reduce){:root[data-opus-edition] :is(.canvas-clear-toolbar,.mac-agent-rail button){animation:none!important;transition:none!important}}
+
+/* Keep the three new cell choices readable when the modeling dock is narrow. */
+:root[data-opus-edition] .xtb-optimization-panel .cell-opt-controls {
+  container: mac-cell-options / inline-size;
+  margin-inline-start: 0;
+}
+:root[data-opus-edition] .cell-opt-controls > .cell-opt-toggle:has(> button:nth-child(3):last-child) {
+  grid-template-columns: 4fr 5fr 5fr;
+}
+:root[data-opus-edition] .xtb-optimization-panel .cell-opt-controls > .cell-opt-toggle button {
+  font-size: var(--mac-font-control);
+  min-width: 0;
+  padding-inline: 1px;
+  text-wrap: balance;
+}
+@container mac-cell-options (width < 194px) {
+  :root[data-opus-edition] .cell-opt-controls > .cell-opt-toggle:has(> button:nth-child(3):last-child) {
+    grid-auto-flow: row;
+    grid-template-columns: 1fr;
+  }
+}

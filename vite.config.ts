@@ -23,7 +23,7 @@ export default defineConfig(({ mode }) => ({
   // Ketcher 3.18 uses `global` for its UI state and browser FileReader/Blob.
   // assert@2 -> util@0.12.5 also reads three Node diagnostic fields. Map the
   // browser's existing global and absent diagnostics, without a process shim.
-  define: { global: 'globalThis', 'process.env.NODE_DEBUG': '""', 'process.stderr': 'undefined', 'process.emitWarning': 'undefined' },
+  define: { global: 'globalThis', 'process.env.NODE_DEBUG': '""', 'process.stderr': 'undefined', ...(mode === 'test' ? {} : {'process.emitWarning': 'undefined'}) },
   resolve: { alias: {
     'events': resolve(import.meta.dirname, 'node_modules/events/events.js'),
     'element-closest-polyfill': resolve(import.meta.dirname, 'src/web/modeling/two-d-native-dom.ts'),

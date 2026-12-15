@@ -2640,7 +2640,7 @@ html[data-opus-scrubbing="true"] * {
   border: 1px solid var(--ui-surface-border);
   border-radius: var(--ui-subcard-radius, 8px);
   background: var(--ui-surface-bg);
-  overflow: hidden;
+  overflow: clip;
 }
 .es-analysis-drawer-header {
   display: flex;
@@ -2737,6 +2737,96 @@ html[data-opus-scrubbing="true"] * {
   flex-direction: column;
   gap: 8px;
   min-width: 0;
+}
+.es-orbital-group-composer .interactive-selection-header {
+  flex-wrap: nowrap;
+  min-width: 0;
+  gap: 6px;
+}
+.es-orbital-group-composer .interactive-selection-header > strong.shared-input-card-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.es-orbital-group-composer .interactive-selection-header-actions {
+  flex: none;
+  margin-left: auto;
+}
+.es-surface-complex-phase-note {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--ui-table-header-bg, var(--ui-page-bg));
+  border: 1px solid var(--ui-surface-border);
+  color: var(--ui-note-ink);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.plot-edit-batch-peak-btn {
+  margin-top: 6px;
+  width: 100%;
+  justify-content: center;
+}
+/* Unified primary compute action button (G8 UX contract) */
+.es-compute-primary-btn {
+  background: var(--ui-action-primary-bg, var(--opus-accent, #2563eb));
+  border-color: var(--ui-action-primary-bg, var(--opus-accent, #2563eb));
+  color: var(--ui-action-primary-ink, #ffffff);
+  font-weight: 600;
+}
+.es-compute-primary-btn:hover:not(:disabled) {
+  background: var(--ui-action-primary-hover, var(--opus-accent-hover, #1d4ed8));
+  border-color: var(--ui-action-primary-hover, var(--opus-accent-hover, #1d4ed8));
+  color: var(--ui-action-primary-ink, #ffffff);
+}
+/* SUP-20: Periodic axes 1-click confirmation banner */
+.periodic-cell-controls.is-unconfirmed {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  margin: 4px 0 6px;
+  border-radius: var(--ui-subcard-radius, 8px);
+  border: 1px solid color-mix(in srgb, var(--opus-accent, #2563eb) 42%, var(--ui-surface-border));
+  background: color-mix(in srgb, var(--opus-accent, #2563eb) 8%, var(--ui-surface-bg));
+  color: var(--ui-field-ink);
+  font-size: 12.5px;
+}
+.periodic-cell-confirm-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+.periodic-cell-confirm-title {
+  color: var(--opus-title-ink, var(--ui-section-ink));
+  font-weight: 600;
+}
+.periodic-cell-confirm-hint {
+  color: var(--ui-note-ink);
+  font-size: 12px;
+}
+.periodic-cell-confirm-actions,
+.periodic-cell-confirm-custom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.periodic-cell-confirm-actions .button,
+.periodic-cell-confirm-custom .button {
+  min-height: 26px;
+  padding: 2px 9px;
+  font-size: 12px;
+}
+.periodic-cell-axis-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  cursor: pointer;
 }
 .es-orbital-group-composer :is(input[type="text"], input:not([type])) {
   min-height: var(--ui-control-height, 28px);
@@ -2946,17 +3036,22 @@ html[data-opus-scrubbing="true"] * {
   top: calc(100% + 4px);
   left: 0;
   z-index: 40;
-  min-width: 224px;
-  max-width: min(320px, 80vw);
-  padding: 8px 10px;
+  min-width: 248px;
+  max-width: min(340px, calc(100vw - 16px));
+  padding: 10px 12px;
   border: 1px solid var(--ui-control-border);
   border-radius: var(--ui-subcard-radius, 8px);
-  background: var(--ui-popover-bg, var(--ui-surface-bg));
+  background: var(--ui-popover-bg, #ffffff);
   color: var(--ui-field-ink);
-  box-shadow: var(--ui-popover-shadow, 0 8px 20px rgba(15, 23, 42, 0.16));
+  box-shadow: var(--ui-popover-shadow, 0 12px 28px rgba(15, 23, 42, 0.22));
   display: flex;
   flex-direction: column;
   gap: 8px;
+  box-sizing: border-box;
+}
+.es-orbital-multiselect-popover.is-portal {
+  position: fixed;
+  z-index: 1200;
 }
 .es-orbital-multiselect-section {
   display: flex;
@@ -2970,11 +3065,12 @@ html[data-opus-scrubbing="true"] * {
 }
 .es-orbital-multiselect-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px 8px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px 8px;
 }
 .es-orbital-multiselect-grid.is-subshell {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(74px, 1fr));
+  gap: 5px 8px;
 }
 .es-orbital-multiselect-option {
   display: inline-flex;
@@ -2983,6 +3079,12 @@ html[data-opus-scrubbing="true"] * {
   font-size: 12px;
   white-space: nowrap;
   cursor: pointer;
+  min-width: 0;
+}
+.es-orbital-multiselect-option[data-token="total"] {
+  grid-column: 1 / -1;
+  padding-bottom: 2px;
+  border-bottom: 1px solid var(--ui-divider-line, var(--ui-surface-border));
 }
 .es-orbital-subshell-toggle {
   align-self: flex-start;

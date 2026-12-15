@@ -2461,11 +2461,34 @@
 }
 :root[data-opus-edition]:not([data-opus-edition=""]) .optimization-plot-options select,
 :root[data-opus-edition]:not([data-opus-edition=""]) .optimization-plot-options button,
-:root[data-opus-edition]:not([data-opus-edition=""]) .scientific-plot-export > summary,
-:root[data-opus-edition]:not([data-opus-edition=""]) .scientific-plot-export-options {
+:root[data-opus-edition]:not([data-opus-edition=""]) .scientific-plot-export > summary {
   background: var(--ui-control-bg);
   color: var(--ui-control-ink);
   border-color: var(--ui-control-border);
+}
+:root[data-opus-edition]:not([data-opus-edition=""]) .scientific-plot-export-options {
+  background: var(--ui-popover-bg, #ffffff);
+  color: var(--ui-control-ink);
+  border-color: var(--ui-control-border);
+  box-shadow: var(--ui-popover-shadow, 0 12px 28px rgba(15, 23, 42, 0.22));
+}
+.scientific-plot-export-options.is-portal {
+  position: fixed;
+  right: auto;
+  z-index: 1200;
+  background: var(--ui-popover-bg, #ffffff);
+  color: var(--ui-control-ink, #1b2532);
+  border: 1px solid var(--ui-control-border, rgba(22, 46, 74, 0.18));
+  border-radius: var(--ui-control-radius, 8px);
+  padding: 5px;
+  display: grid;
+  gap: 3px;
+  min-width: 152px;
+  box-shadow: var(--ui-popover-shadow, 0 12px 28px rgba(15, 23, 42, 0.22));
+}
+.scientific-plot-export-options.is-portal button {
+  text-align: left;
+  white-space: nowrap;
 }
 :root[data-opus-edition]:not([data-opus-edition=""]) .plot-preset-dialog-body > :first-child {
   padding: 12px;

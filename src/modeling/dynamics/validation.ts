@@ -5,6 +5,7 @@ import { acceptTransportedFixedAtom } from '../../core/modeling/transported-cart
 import { isPeriodic, requireConfirmedPeriodicity } from '../../core/periodic';
 import type { DynamicsOperation, DynamicsError, DynamicsRequest } from './contracts';
 import { supportsMDIntegrator } from './md-methods';
+import { isPesNetMethod } from '../pes/contracts';
 
 const exactBonds = (structure: Structure) => JSON.stringify((structure.bonds ?? []).map(bond => [bond.a, bond.b, bond.order, bond.aromatic ?? false, bond.stereo ?? 0, bond.kind ?? 'covalent', bond.fractional ?? false, bond.image ?? null, bond.orderKnown ?? null, bond.perception ?? null]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))));
 
@@ -37,7 +38,7 @@ export function validateDynamicsAdmission(structure: Structure, mode: DynamicsOp
   const periodic=isPeriodic(structure);
   if (periodic) {
     const cell=requireConfirmedPeriodicity(structure);
-    if(options.integrator==='ase'&&!cell.pbc.every(Boolean))throw new Error('固定晶胞 ASE MD需要工作模型启用 XYZ 三个周期轴。');
+    if(options.integrator==='ase'&&!cell.pbc.every(Boolean)&&!isPesNetMethod(options.method??''))throw new Error('固定晶胞 xTB MD 需要 XYZ 周期，请改用周期 NET。');
     if (options.attachmentPorts?.length) throw new Error('周期MD需要完成连接端口。');
   }
   if ((options.method || periodic) && !supportsMDIntegrator(options.method ?? '', periodic, options.integrator)) throw new Error('所选方法与积分器不支持当前模型。');

@@ -10,12 +10,12 @@ import type { DynamicsCommand, DynamicsEvent, DynamicsFrame, DynamicsRequest } f
 import type { XtbRequest, XtbEvent, XtbCoordinateResult, XtbStoppedCoordinateResult, XtbElectronicArtifactBundle } from './xtb/contracts';
 import type { AdvancedPathBridge } from './advanced/path-contracts';
 import type { PesBridge } from './pes/contracts';
-import type { FingertipNativeBridge } from './fingertip/native-port';
+import type { FingertipNativeBridge } from './fingertip/native-contracts';
 import type { ConformerSamplingBridge } from './advanced/sampling-contracts';
 import type { AissBridge } from './advanced/docking-contracts';
 import type { OcrBridge } from './ocr/contracts';
 import type { AdvancedOutputBridge } from './advanced/output-contracts';
-import type { SurfaceDisplayPreferencesBridge } from '../results/platform/surface-display-preferences';
+import type { SurfaceDisplayPreferencesBridge } from '../results/platform/surface-display-contracts';
 import type { ComputeResourceEvidence, ComputeResourcePreferencesBridge } from './resource-preferences';
 import type { FirstRunLicenseBridge } from './first-run-license';
 import type { WorkbenchPreferences, WorkbenchPreferenceSnapshot, WorkbenchPreferenceUpdate } from './workbench-layout';
@@ -79,7 +79,7 @@ export type ModelCommand =
   | { type: 'break-bond'; atomIds: [AtomId, AtomId]; image?: Vector3 }
   | { type: 'transform-fragment'; atomIds: AtomId[]; delta?: Vector3; rotation?: { axis: Vector3; degrees: number; pivot: Vector3 }; unwrapPeriodic?: boolean }
   | { type: 'manual-coordinates'; atoms: { id: AtomId; position: Vector3 }[]; documentId: string; expectedRevision: number }
-  | { type: 'apply-optimization-geometry'; structure: Structure; documentId: string; expectedRevision: number; bondOrderObservation?: BondOrderObservation }
+  | { type: 'apply-optimization-geometry'; structure: Structure; documentId: string; expectedRevision: number; bondOrderObservation?: BondOrderObservation; variableCell?: true }
   | { type: 'infer-bonds'; mode: BondPerceptionMode; aggression: BondAggression; perceivedBonds?: Bond[]; perceivedIssues?: Structure['bondPerceptionIssues']; stamp?: DocumentStamp }
   | { type: 'replace-structure'; structure: Structure; assignments?: Partial<BuilderAssignments> }
   | { type: 'replace-document'; fragment: FragmentSnapshot; electronicState?: 'new-source' }
@@ -528,4 +528,4 @@ declare module '../task-system/application-contracts' {
 }
 
 declare global { interface Window { sciyueDesktop?: DesktopBridge } }
-import type { ProjectCompanionBridge } from '../projects/companion-sources';
+import type { ProjectCompanionBridge } from '../projects/companion-contracts';

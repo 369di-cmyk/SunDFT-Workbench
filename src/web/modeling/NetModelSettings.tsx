@@ -90,7 +90,8 @@ function NetModelAccordionRow({
   const running = Boolean(activeRun);
   const activeJobText = formatNetJobStatus(activeRun?.job);
   const jobIssue = managed && !running ? findNetJobIssue(installation.jobs, model.assetId, device) : undefined;
-  const manual = model.distribution === 'user' || plan?.weight?.requiresImport === true;
+  const catalogAsset = netModelAssets[model.assetId];
+  const manual = plan?.weight?.requiresImport ?? (model.distribution === 'user' && !catalogAsset?.downloadUrl);
 
   const statusText = running
     ? activeJobText ?? '正在处理…'
@@ -107,11 +108,10 @@ function NetModelAccordionRow({
 
   const heads = model.methods.flatMap(method => method.head ? [method.head] : []);
   const importLabel = model.status === 'imported' || model.status === 'damaged' ? '重新导入' : '导入';
-  const catalogAsset = netModelAssets[model.assetId];
   const mirrorSource = netModelMirrorSources[model.assetId];
   const profile = netAssetToPrimaryProfile[model.assetId];
-  const distDesc = model.distribution === 'user'
-    ? '外置用户权重 (ASL)'
+  const distDesc = manual
+    ? `外置用户权重 (${model.license})`
     : model.status === 'bundled' && !model.installedOnDemand
       ? '随包内置权重'
       : '官方直连权重（按需下载）';

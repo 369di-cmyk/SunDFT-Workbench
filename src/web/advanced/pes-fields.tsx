@@ -1,4 +1,5 @@
 import { defaultNetDevice, macNetCpu } from '../../modeling/pes/default-net-device';
+import { netBoundaryLabel } from '../../modeling/pes/net-boundaries';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Structure,Vector3 } from '../../core/types';
 import { XTB_METHOD_LABELS } from '../../core/xtb-capabilities';
@@ -67,9 +68,9 @@ export function PesSelectionField({scope,rowId,label,kind='atoms',ids,images,aut
     }:undefined}/>;
 }
 
-export function PesSelect({ label, value, options, onChange }: { label: string; value: string; options: Readonly<Record<string, string>>; onChange(value: string): void }) {
+export function PesSelect({ label, value, options, disabledOption, onChange }: { label: string; value: string; options: Readonly<Record<string, string>>; disabledOption?:string; onChange(value: string): void }) {
   return <InputSettingsField label={label} controlWidth="select"><select aria-label={label} title={options[value]} value={value} onChange={event => onChange(event.target.value)}>
-    {Object.entries(options).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+    {Object.entries(options).map(([key, name]) => <option key={key} value={key} disabled={key===disabledOption}>{name}</option>)}
   </select></InputSettingsField>;
 }
 
@@ -102,7 +103,7 @@ export function PesMethodFields({ value, onChange, periodic=false, ownerKey='pes
     ...Object.fromEntries(Object.entries(available).filter(([id])=>!isPesNetMethod(id))),
     ...(net||!selected?{[method]:directOptions[method]}:{}),[NET_PICKER_OPTION]:NET_PICKER_LABEL,
   }:directOptions;
-  const gasOnly=periodic||method==='gfn0'||method==='gxtb';
+  const gasOnly=method==='gfn0'||method==='gxtb';
   return <><InputSettingsRow>
     <PesSelect label="计算级别" value={method} options={options} onChange={method => {
       if(method===NET_PICKER_OPTION){if(onOpenNetPicker)onOpenNetPicker();else void picker.open();}
@@ -111,13 +112,14 @@ export function PesMethodFields({ value, onChange, periodic=false, ownerKey='pes
     {periodic&&<span className="pes-method-fact">晶胞 固定</span>}
     {selected&&net ? <>{!periodic&&!netMethodSupportsSolvation(method,periodic)&&<span className="pes-method-fact">气相</span>}<PesSelect label="设备" value={value.device ?? defaultNetDevice} options={macNetCpu ? { cpu: 'CPU' } : { gpu: 'GPU', cpu: 'CPU' }}
       onChange={device => onChange({ device: device === 'cpu' ? 'cpu' : 'gpu' })}/>
+      <NetDispersionFields variant="toggle" method={method} value={value.dispersion} onChange={dispersion => onChange({ dispersion })}/>
       {!periodic&&netMethodScopeNotes[method]&&<small className="pes-method-fact">{netMethodScopeNotes[method]}</small>}</>
-      : gasOnly?<span className="pes-method-fact">气相</span>:<ConformerSolventField ariaLabel="溶剂" method={method} value={value} onChange={onChange}/>}
+      : periodic?null:gasOnly?<span className="pes-method-fact">气相</span>:<ConformerSolventField ariaLabel="溶剂" method={method} value={value} onChange={onChange}/>}
     {!selected&&<small className="pes-method-fact">本工程计算级别暂不可用于当前势能面入口。</small>}
     {picker.issue&&<DismissibleNotice identity={picker.issue}>{picker.issue}</DismissibleNotice>}
   </InputSettingsRow>
     {selected && <NetSolvationFields method={method} periodic={periodic} value={value.netSolvation} onChange={netSolvation => onChange({ netSolvation })}/>}
-    {selected && <NetDispersionFields method={method} value={value.dispersion} onChange={dispersion => onChange({ dispersion })}/>}
+    {selected && <NetDispersionFields variant="settings" method={method} value={value.dispersion} onChange={dispersion => onChange({ dispersion })}/>}
   </>;
 }
 
@@ -144,7 +146,9 @@ export function PesParameterSections({ sections, values, onChange, method }: { s
         long={field.unit === '原生单位' || String(field.initial).length > 8} onChange={next => onChange(field.key, next)}/>;
       return field.key==='recordInterval'?<div key={field.key} className="pes-record-interval">{control}</div>:control;
     })}</InputSettingsRow>;
-    return title ? <PesDetails key={title} title={title}>{row}</PesDetails> : <div key={index}>{row}</div>;
+    return title ? <PesDetails key={title} title={title}>{row}
+      {visibleFields.some(field=>field.key==='asneb')&&<small className="postprocess-note">怀疑多步反应时勾选。已知关键构型可用于引导初始路径。单峰无需额外物理求值。</small>}
+    </PesDetails> : <div key={index}>{row}</div>;
   })}</>;
 }
 
@@ -327,6 +331,7 @@ export function PesRunControls({ run, stop }: { run: PesRun; stop(): void }) {
   useOpusComputeBusy(live);
   const gpuFailure = isNetGpuFailure(run.request.method,run.request.parameters.device,run.error&&`${run.error.message} ${run.error.detail??''}`,run.error?.code);
   const warnings=Array.isArray(run.result?.provenance.warnings)?run.result.provenance.warnings.filter((value):value is string=>typeof value==='string'&&!!value):[];
+  const observedAxes = netBoundaryLabel(run.result?.provenance);
   const dispersion = netDispersionLabel(run.result?.provenance);
   const medium = netSolvationLabel(run.result?.provenance.netSolvation);
   let stageLabel = stage ? stageNames[stage] ?? stage : '';
@@ -346,6 +351,7 @@ export function PesRunControls({ run, stop }: { run: PesRun; stop(): void }) {
       <p role="status">{run.result?.status === 'partial' && run.result.stationaryPoint === 'geometry-unconverged' ? '几何未收敛，已保留优化帧'
         : run.result?.status === 'partial' && run.result.stationaryPoint === 'frequency-incomplete' ? '几何已收敛，最终频率未完成'
         : scientificStatus[run.result?.status ?? ''] ?? status}</p>}
+    {observedAxes && <small className="muted-note">{observedAxes}</small> }
     {dispersion && <small className="muted-note">{dispersion}</small>}
     {medium && <small className="muted-note">{medium}</small>}
     {run.error && gpuFailure &&

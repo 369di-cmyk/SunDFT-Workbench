@@ -16,7 +16,12 @@ export interface ScientificTableColumn {
   /** Original energies/thermochemistry keep their source token and unit. */
   precision?: 'source' | 'adjustable';
 }
-export interface ScientificTableRow { key: string; cells: readonly string[] }
+export interface ScientificTableRow {
+  key: string;
+  cells: readonly string[];
+  /** Optional numeric-table tooltips in column order. Copy and export use cells. */
+  cellTitles?: readonly (string | undefined)[];
+}
 export interface ScientificTableProjection { columns: readonly ScientificTableColumn[]; rows: readonly ScientificTableRow[] }
 /** Energy columns and mixed-unit value rows share exact decimal screen/copy text. */
 export function decimalEnergyTable(projection: ScientificTableProjection): ScientificTableProjection {

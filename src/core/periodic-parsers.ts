@@ -1,7 +1,7 @@
 import { deepJsonEqual } from './deep-equal';
 import type { Atom, PeriodicCell, Structure, Vector3 } from './types';
 import { elementSymbol } from './elements';
-import { cartesianToFractional, cellFromParameters, cellInverse, cross3, dot3, fractionalToCartesian, minimumImage } from './periodic';
+import { cartesianToFractional, cellFromParameters, cellInverse, cross3, dot3, fractionalToCartesian, minimumImage, norm3 } from './periodic';
 import cifSpaceGroups from '../data/cif-space-groups.json';
 import { readXyzElectronicState } from './xyz-electronic-state';
 
@@ -237,14 +237,14 @@ interface StandardSpaceGroup {number:number;symbol:string;fullSymbol:string;stan
 const standardGroups=cifSpaceGroups.groups as Record<string,StandardSpaceGroup>;
 const normalizedGroup=(name:string)=>name.replace(/[\s_]/g,'').replace(/−/g,'-').toLowerCase();
 const normalizedHall=(name:string)=>name.trim().replace(/\s+/g,' ').toLowerCase();
-function standardCifOperations(tags:Record<string,string>,s:Structure):string[] {
+function standardCifOperations(tags:Record<string,string>,s:Structure):string[]|undefined {
   const present=(value:string|undefined)=>value&&!['.','?'].includes(value)?value:undefined;
   const name=present(tags['_space_group_name_h-m_alt'])??present(tags['_symmetry_space_group_name_h-m'])??present(tags['_space_group_name_h-m_ref']);
   const number=present(tags._space_group_it_number)??present(tags._symmetry_int_tables_number);
   const hall=present(tags._space_group_name_hall)??present(tags._symmetry_space_group_name_hall);
   const settings=Object.entries(tags).filter(([key,value])=>/coordinate_system_code|origin_choice|space_group_setting/.test(key)&&!['.','?'].includes(value));
   if(settings.length)throw new Error('CIF带自定义晶轴/原点设置，但未提供显式对称操作；当前标准设置表不能推测该变换。');
-  if(!name&&!number&&!hall){if(Object.keys(tags).some(key=>/space_group_name|space_group_it_number|symmetry_int_tables_number/.test(key)))throw new Error('CIF声明的空间群未知且没有显式对称操作；不能假定P1。');return ['x,y,z'];}
+  if(!name&&!number&&!hall){if(Object.keys(tags).some(key=>/space_group_name|space_group_it_number|symmetry_int_tables_number/.test(key)))throw new Error('CIF声明的空间群未知且没有显式对称操作；不能假定P1。');return undefined;}
   let candidates=Object.values(standardGroups);
   if(number){const n=num(number);if(!Number.isInteger(n)||n<1||n>230)throw new Error('CIF International空间群号须为1–230。');candidates=candidates.filter(g=>g.number===n);}
   if(name)candidates=candidates.filter(g=>g.nameAliases.some(alias=>normalizedGroup(alias)===normalizedGroup(name)));
@@ -261,6 +261,38 @@ function standardCifOperations(tags:Record<string,string>,s:Structure):string[] 
   s.notes.push(`未给出显式对称操作；按指定空间群${group.symbol}（IT ${group.number}）采用pymatgen ${cifSpaceGroups.provenance.pymatgenVersion}默认常规设置${group.number>=143&&group.number<=167?'（菱方群使用六方设置）':''}；非原子自动对称性识别。`);
   return group.operations;
 }
+
+/** A wide empty band makes 3D inference ambiguous even in a P1 CIF with
+ * explicit symops. Measure the circular gap in the expanded cell along each
+ * reciprocal normal so a slab across a cell boundary or in a skew cell is
+ * treated consistently. The gap is a reason to ask, not an axis declaration. */
+function cifEmptyBands(cell: PeriodicCell, images: readonly CifImage[]): string[] {
+  if (!images.length) return [];
+  return cellInverse(cell).flatMap((reciprocal, axis) => {
+    const height = 1 / norm3(reciprocal);
+    if (height < 5) return [];
+    const positions = images.map(({ fraction }) => fraction[axis] - Math.floor(fraction[axis])).sort((a, b) => a - b);
+    let gap = 1 + positions[0] - positions[positions.length - 1];
+    for (let i = 1; i < positions.length; i++) gap = Math.max(gap, positions[i] - positions[i - 1]);
+    const width = gap * height;
+    return width >= 8 || (width >= 5 && gap >= 0.75) ? [`${'abc'[axis]} 轴 ${width.toFixed(1)} Å`] : [];
+  });
+}
+
+function inferCifPeriodicity(cell: PeriodicCell, images: readonly CifImage[], symmetryEvidence: string | undefined): void {
+  if (cell.pbcProvenance) return;
+  if (symmetryEvidence) {
+    const bands = cifEmptyBands(cell, images);
+    if (!bands.length) {
+      cell.pbcProvenance = { kind: 'format-defined', evidence: `按 CIF ${symmetryEvidence}及完整晶胞采用三维晶体周期约定。` };
+      return;
+    }
+    cell.pbcProvenance = { kind: 'unconfirmed', evidence: `CIF 晶胞有较宽的无原子层（${bands.join('、')}），请确认实际周期方向。` };
+    return;
+  }
+  cell.pbcProvenance = { kind: 'unconfirmed', evidence: 'CIF 已给出晶胞，但缺少明确周期轴掩码和晶体对称性声明，请确认实际周期方向。' };
+}
+
 function parseCif(text:string,name:string):Structure[] {
   const tokens=cifTokens(text),starts=tokens.flatMap((t,i)=>!t.quoted&&/^data_/i.test(t.value)?[i]:[]);if(!starts.length)starts.push(0);
   return starts.map((start,index)=>{const {tags,loops}=cifData(tokens.slice(start,starts[index+1]??tokens.length)),s=base(name,'CIF',index);const lengths=['a','b','c'].map(k=>tags[`_cell_length_${k}`]),angles=['alpha','beta','gamma'].map(k=>tags[`_cell_angle_${k}`]);
@@ -275,12 +307,12 @@ function parseCif(text:string,name:string):Structure[] {
         Object.assign(s.cell,exportedAxes);
       }
       else if(mask||tags._builder_cell_pbc){s.cell.pbc=pbc(mask??tags._builder_cell_pbc);s.cell.pbcProvenance={kind:'source-explicit',evidence:mask?`CP2K CIF _audit_creation_method：Periodicity of cell: ${mask}`:'CIF _builder_cell_pbc显式周期轴声明。'};}
-      else s.cell.pbcProvenance={kind:'unconfirmed',evidence:'CIF已给出晶胞，但未保存明确周期轴掩码；当前轴仅作预览，运行前须确认。'};
       if(cp2k)s.notes.push('生成来源：CP2K（CIF _audit_creation_method）；文件角色为结构，不作为CP2K结果OUT解析。');
     }
     restorePeriodicity(s,tags._builder_periodic_metadata);
-    const opTag=['_space_group_symop_operation_xyz','_symmetry_equiv_pos_as_xyz'],opLoop=loops.find(l=>l.headers.some(h=>opTag.includes(h))),ops=opLoop?opLoop.rows.map(row=>row[opLoop.headers.findIndex(h=>opTag.includes(h))]):opTag.flatMap(k=>tags[k]?[tags[k]]:[]);
-    if(!ops.length)ops.push(...standardCifOperations(tags,s));
+    const opTag=['_space_group_symop_operation_xyz','_symmetry_equiv_pos_as_xyz'],opLoop=loops.find(l=>l.headers.some(h=>opTag.includes(h))),explicitOps=opLoop?opLoop.rows.map(row=>row[opLoop.headers.findIndex(h=>opTag.includes(h))]):opTag.flatMap(k=>tags[k]?[tags[k]]:[]);
+    const standardOps = explicitOps.length ? undefined : standardCifOperations(tags, s);
+    const ops = explicitOps.length ? explicitOps : (standardOps ?? ['x,y,z']);
     const loop=loops.find(l=>l.headers.includes('_atom_site_fract_x')||l.headers.includes('_atom_site_cartn_x'));if(!loop)throw new Error('CIF缺少原子坐标loop。');const col=(key:string)=>loop.headers.indexOf(`_atom_site_${key}`),get=(row:string[],key:string)=>row[col(key)];
     const fractional=col('fract_x')>=0;if(fractional&&!s.cell)throw new Error('CIF分数坐标需要真实晶胞。');if(!s.cell&&ops.some(op=>op.replace(/\s/g,'')!=='x,y,z'))throw new Error('无晶胞CIF不能展开对称操作。');const useExact=!!tags._builder_cell_vectors&&col('cartn_x')>=0;
     const coordinateNotices=new Set<string>();
@@ -329,7 +361,9 @@ function parseCif(text:string,name:string):Structure[] {
         const provenance=get(row,'builder_source_index');const sourceNumber=provenance?num(provenance):sourceIndex+1;if(!Number.isSafeInteger(sourceNumber)||sourceNumber<1)throw new Error('CIF来源原子序号无效。');
         add(s,element,p,explicitIds?label:`${s.id}:site:${sourceIndex+1}:${encodeURIComponent(label)}:sym:${sourceOperation+1}`,sourceNumber);positions.add(image,images.length);images.push(image);
       }
-    });if(coordinateNotices.size)s.notes.push(`${name}：CIF坐标来源说明：${[...coordinateNotices].join('；')}。原始坐标声明仍保留在来源文件中。`);if(ops.length>1)s.notes.push(`已按${ops.length}个对称操作展开并去重；sourceIndex保留原始位点，ID区分映像。`);return finish(s);
+    });if(coordinateNotices.size)s.notes.push(`${name}：CIF坐标来源说明：${[...coordinateNotices].join('；')}。原始坐标声明仍保留在来源文件中。`);if(ops.length>1)s.notes.push(`已按${ops.length}个对称操作展开并去重；sourceIndex保留原始位点，ID区分映像。`);
+    if (s.cell && images.length) inferCifPeriodicity(s.cell, images, explicitOps.length ? '显式对称操作' : standardOps && '标准空间群字段');
+    return finish(s);
   });
 }
 

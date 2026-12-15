@@ -1,4 +1,25 @@
-# Ester Studio 2.2.6-workbench.1 · macOS 实测
+# Ester Studio 2.2.7-workbench.2 · macOS 实测
+
+2026 年 12 月 15 日在 Apple Silicon、macOS 27.2.1 上复测。基于 Zixuan Zhang（Ahey1）发布的 [Ester Studio 2.2.7](https://github.com/Ahey1/Ester-Studio/releases/tag/v2.2.7)，由 SUNDI 移植。复测命令见 [构建说明](BUILDING-MACOS.md)。
+
+| 测试 | 本次结果 |
+| --- | --- |
+| 构建与桌面 | TypeScript 和 Vite 构建通过。实际启动应用验证许可、设置、终端、水分子 XYZ、PNG 导出、保存和重开工程。工作站保留 A/B 两种主题和分子图标。53 项单元测试与 17 组桌面流程通过，包括晶体网站、计算文件夹、收敛监控、结构双向传递和工程重开。 |
+| CIF 和变晶控件 | 验证体相和有真空层的 CIF 判定。载入 8 原子 Si，在 1440×900、1280×800 检查周期方向、固定与变晶、三种自由度及 a/b/c 选项。 |
+| 变晶计算 | GFN2 / tblite 的三维 Si 晶胞三种模式均收敛。仅调边长时三角保持 90°，固定 c 时全程 5.55 Å。PET-MAD 1.6 S 加 r²SCAN-D3(BJ) 的二维碳层面内优化收敛，全程 c = 20 Å。 |
+| NET 与色散 | PET-OMol-S、PET-MAD 1.6 S 和六款既有模型均返回有限能量和梯度。另测带外加色散的 PET-MAD S、XS 及 ORB-v3-OMat，核对总能量与两个分量之和。验证 AnySolv、Δ-ALPB。 |
+| 科学工具 | RDKit、GFN0/1/2、GFN-FF、L-BFGS、振动、指尖优化和 Multiwfn 的 512 个格点通过。ORCA 6.1.1 的水分子 B3LYP D3BJ 色散修正值 −0.000573929 Eh 与后处理结果一致。 |
+| 反应路径 | 用已知验频记录验证标签判定，多个虚频或仅有局部 Hessian 时保留候选状态。未对真实反应体系做完整的过渡态、NEB 和 IRC 基准测试。 |
+
+本次修复了 Mac 上 PyTorch 和 D3 重复加载 OpenMP 造成的进程异常退出，按 Mac 锁定的 Simple DFT-D3 1.7.0 验证结果。窄侧栏的变晶选项会改为纵向排列，避免文字断行。
+
+以上为功能回归样例。模型权重单独获取。未运行 VASP、Gaussian 求解器、需授权的 MACE 权重或 GPU，未进行 Apple Developer ID 签名或公证。
+
+## 历史记录
+
+以下为此前版本的测试，覆盖范围以各自的日期与版本为准。
+
+### Ester Studio 2.2.6-workbench.1 · macOS 实测
 
 原作者 Zixuan Zhang（Ahey1）。非官方移植由 SUNDI（369di-cmyk）维护。本轮验证环境为 Apple M6、macOS 27.2.1（26B131）。
 

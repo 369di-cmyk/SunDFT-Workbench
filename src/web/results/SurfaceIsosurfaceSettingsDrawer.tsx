@@ -256,14 +256,19 @@ export function SurfaceIsosurfaceSettingsDrawer({
 
         <SurfaceAppearanceControls
           label="等值面外观"
-          presets={presets}
+          presets={phaseMode === 'complex' ? [] : presets}
           value={layer.appearancePreset ?? 'custom'}
-          namedPresets={namedPresets}
+          namedPresets={phaseMode === 'complex' ? [] : namedPresets}
           selectedNamedPreset={layer.namedVestaPresetId}
           onNamedPreset={applyVestaPreset}
           onChange={applyPreset}
         >
-          {presetFamily === 'orbital' && (
+          {presetFamily === 'orbital' && phaseMode === 'complex' && (
+            <p className="es-surface-complex-phase-note" data-testid="es-surface-complex-phase-note">
+              复相位模式按波函数相位角 arg(ψ) ∈ [−π, π] 连续着色，颜色由下方色条统一控制。
+            </p>
+          )}
+          {presetFamily === 'orbital' && phaseMode !== 'complex' && (
             <div className="orbital-draw-row">
               <label>
                 正相位

@@ -546,7 +546,7 @@ export default function MixedConformerWorkspace(p: AdvancedWorkspaceProps) {
 			const canonical=initial.source;
 			if(canonical.structure.charge!==electronic.charge||canonical.structure.multiplicity!==electronic.multiplicity||baseElectronicStateError(canonical.structure,electronic))throw Error("初始结构的电子态已改变，请确认当前电荷与自旋多重度后再开始。");
 			const submittedDraft=effectiveDraft;
-			const configuration=compileMixedDefinition(submittedDraft,canonical,resources),stages=compileMixedStages(submittedDraft.stages,resources.threads,isPeriodic(canonical.structure));
+			const configuration=compileMixedDefinition(submittedDraft,canonical,resources),stages=compileMixedStages(submittedDraft.stages,resources.threads,isPeriodic(canonical.structure),canonical.structure,effectiveSharedFreezes(canonical.constraints).frozenAtomIds);
 			const submitted=submitConformerSampling({controller:p.controller,task:current,definition:configuration,stages,electronic,mode,confirm});
 			if(submitted){setFallbackSource(submitted.source);setOverlay(null);setPreview(null);setDraft(value=>({...value,cards:value.cards.map(card=>({...card,expanded:false}))}));}
 		} finally {
@@ -566,7 +566,7 @@ export default function MixedConformerWorkspace(p: AdvancedWorkspaceProps) {
 		if(!resources)throw Error(RESOURCES_WAITING);
 		if(!electronicConfirmed||!source||baseElectronicStateError(source.structure,electronic))throw Error("请先确认本次任务的电荷与自旋多重度。");
 		setError("");
-		const configurations=compileMixedStages(draft.stages,resources.threads,periodic),impact=p.controller.previewStageConfiguration(task.id,configurations);
+		const configurations=compileMixedStages(draft.stages,resources.threads,periodic,source?.structure,source ? effectiveSharedFreezes(source.constraints).frozenAtomIds : undefined),impact=p.controller.previewStageConfiguration(task.id,configurations);
 		if(action==='restart'&&!confirm(`${index===undefined?'全部优化':'第'+(index+1)+'级及其后续优化'}将从固定上游输入重新处理全部候选，不复用旧完成标记。继续？`))return;
 		if(action!=='restart'&&impact.requiresConfirmation&&!confirm(`更改优化设置将使本级及更高级的 ${impact.affectedFrameCount} 个已有结果失效，上游采样保留。继续？`))return;
 		p.controller.configureStages(task.id,configurations);
@@ -576,7 +576,7 @@ export default function MixedConformerWorkspace(p: AdvancedWorkspaceProps) {
 	}
 	function changeStages(stages:typeof draft.stages){
 		if(!task||!resources){setDraft(value=>({...value,stages}));return;}
-		let configurations;try{configurations=compileMixedStages(stages,resources.threads,periodic);}catch{setDraft(value=>({...value,stages}));return;}
+		let configurations;try{configurations=compileMixedStages(stages,resources.threads,periodic,source?.structure,source ? effectiveSharedFreezes(source.constraints).frozenAtomIds : undefined);}catch{setDraft(value=>({...value,stages}));return;}
 		const impact=p.controller.previewStageConfiguration(task.id,configurations);
 		if(impact.requiresConfirmation&&!confirm(`更改本级设置将使本级及更高级的 ${impact.affectedFrameCount} 个已有结果失效，上游采样和较低级结果保留。继续？`))return;
 		p.controller.configureStages(task.id,configurations);setDraft(value=>({...value,stages}));
@@ -585,7 +585,7 @@ export default function MixedConformerWorkspace(p: AdvancedWorkspaceProps) {
 		const collection=collections.find(row=>row.id===id),configurationId=collection?.clusterCollection?.configurationId;
 		if(!task||!configurationId)return;
 		if(!resources)throw Error(RESOURCES_WAITING);
-		const configurations=compileMixedStages(draft.stages,resources.threads,periodic),impact=p.controller.previewStageConfiguration(task.id,configurations);
+		const configurations=compileMixedStages(draft.stages,resources.threads,periodic,source?.structure,source ? effectiveSharedFreezes(source.constraints).frozenAtomIds : undefined),impact=p.controller.previewStageConfiguration(task.id,configurations);
 		if(impact.requiresConfirmation&&!confirm(`按当前设置重新整理归簇将更新本级及更高级的 ${impact.affectedFrameCount} 个已有结果。原始优化结构保留，不会重新优化。继续？`))return;
 		p.controller.configureStages(task.id,configurations);
 		p.controller.organizeStage(task.id,configurationId);
@@ -1130,7 +1130,7 @@ export default function MixedConformerWorkspace(p: AdvancedWorkspaceProps) {
 					{samplingConfigurationError&&<DismissibleNotice>{samplingConfigurationError}</DismissibleNotice>}
 					{error&&<DismissibleNotice>{error}</DismissibleNotice>}
 				</InputSettingsCard>
-				<ConformerOptimizationStages
+				<ConformerOptimizationStages frozenAtomIds={source ? effectiveSharedFreezes(source.constraints).frozenAtomIds : undefined} structure={source?.structure}
 					stages={draft.stages}
 					periodic={periodic}
 					hasCoordinates={constraints.length>0}

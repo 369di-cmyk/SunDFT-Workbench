@@ -1,6 +1,6 @@
 {
   "schema": "ester-v201-public-component-sources/v1",
-  "version": "2.2.6",
+  "version": "2.2.7",
   "publicDistributionApproved": false,
   "scope": "Exact component source and notice provision; whole-product native clean rebuild and final release identity are separate",
   "native": {
@@ -263,7 +263,7 @@
     "scope": "PES libraries, static dependencies, exact patches and re-link/build materials",
     "desktopModifiedLibraryAdmission": "pending-actual-candidate-check"
   },
-  "sourceMaterialLocation": "References to ../third-party/ and ../scripts/ resolve in the companion Ester-Studio-v2.2.6-source-code.zip. These are not paths within the installed programme.",
+  "sourceMaterialLocation": "References to ../third-party/ and ../scripts/ resolve in the companion Ester-Studio-v2.2.7-source-code.zip. These are not paths within the installed programme. Public application sources and scripts: Ester-Studio-v2.2.7-app-source.zip. For the corresponding third-party archives see THIRD-PARTY-SOURCES.md in that ZIP. Download the unchanged sources from https://github.com/Ahey1/Ester-Studio/releases/download/v2.2.3/Ester-Studio-v2.2.3-source-code.zip (SHA-256 ead99292c6088af6784839fbd5b784583273b477c16ee64ea7cb34bb87ce48fc).",
   "netCore": {
     "component": "NET product adapter and attributed scientific source",
     "notes": "NET-CORE-ADAPTATIONS.md",

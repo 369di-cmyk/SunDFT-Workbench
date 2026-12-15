@@ -40,6 +40,7 @@ export function generatedXtbAnalysisReason(source:GeneratedXtbProvenance|undefin
 }
 export interface AnalysisCardDeckProps {
   allowedPages?: readonly AnalysisPage[];
+  fixedPesPages?: boolean;
   activeId?: string; disabled?: boolean;
   onSelect(page: AnalysisPage): void;
   onAdd?(page: AnalysisPage): void;
@@ -101,12 +102,12 @@ export function AnalysisCardDeck(p: AnalysisCardDeckProps) {
     const pending = 'pending' in item && item.pending,reason=!pending?p.unavailableReason?.(item.id as AnalysisPage):undefined, enabled = !pending && !p.disabled&&!reason;
     const entryState = pending ? 'pending' : enabled ? 'ready' : 'locked';
     const needRole: 'output' | 'wavefunction' | null =
-      entryState !== 'locked'
+      entryState !== 'locked' || p.fixedPesPages
         ? null
         : reason?.includes('波函数') || ['charges', 'bonds', 'orbitals', 'reactivity'].includes(item.id)
           ? 'wavefunction'
           : 'output';
-    const codeLabel = pending ? '待开发' : entryState === 'locked' ? (needRole === 'wavefunction' ? '需波函数' : '需结果') : '';
+    const codeLabel = pending ? '待开发' : needRole ? (needRole === 'wavefunction' ? '需波函数' : '需结果') : '';
     return <div key={item.id} className="analysis-entry-card" data-entry-id={item.id} data-entry-state={entryState} data-entry-need={needRole ?? undefined}
       onMouseEnter={needRole ? () => setPostprocessSlotCue(needRole) : undefined}
       onMouseLeave={needRole ? () => setPostprocessSlotCue(null) : undefined}

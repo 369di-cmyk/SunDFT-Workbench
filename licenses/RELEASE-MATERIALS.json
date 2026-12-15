@@ -1,10 +1,10 @@
 {
   "schema": "ester-release-material-preparation/v1",
-  "version": "2.2.6",
-  "sourceCommit": "0d0d93abf1ff53ffdd5b9ffd8d0d8c028bfdbbf8",
+  "version": "2.2.7",
+  "sourceCommit": "53280a52653db7f6c906b86c4d15496ea2ae6d33",
   "scope": "Windows Stable installer, update and corresponding source",
   "publicDistributionApproved": true,
-  "sourceArchive": "Ester-Studio-v2.2.6-source-code.zip",
+  "sourceArchive": "Ester-Studio-v2.2.7-source-code.zip",
   "authorLicence": {
     "path": "LICENSE.txt",
     "bytes": 16131,

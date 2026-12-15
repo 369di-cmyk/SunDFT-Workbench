@@ -96,8 +96,9 @@ export function assertAdvancedIsolated(source: AdvancedFrameSource): void {
     || source.structure.bonds?.some(bond => bond.image?.some(Boolean))) throw new Error('此高级计算仅接受已明确为孤立体系的三维结构。');
 }
 export function assertFixedCellConformerSource(source: AdvancedFrameSource): void {
-  if (source.structure.dimension === 2 || !isPeriodic(source.structure) || !requireConfirmedPeriodicity(source.structure).pbc.every(Boolean))
-    throw new Error('固定晶胞构象搜索需要已确认三轴周期性的三维结构。');
+  if (source.structure.dimension === 2 || !isPeriodic(source.structure))
+    throw new Error('固定晶胞计算需要三维坐标和已确认周期方向的完整晶胞。');
+  requireConfirmedPeriodicity(source.structure);
 }
 export function sameAdvancedFrame(a: AdvancedFrameRef, b: AdvancedFrameRef): boolean {
   return a.documentId === b.documentId && a.documentEpoch === b.documentEpoch && a.revision === b.revision

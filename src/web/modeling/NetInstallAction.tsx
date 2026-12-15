@@ -72,7 +72,7 @@ import {
   type NetInstallSnapshotV2,
   type NetMirrorPolicy,
 } from './wave-a-contracts';
-import { netModelMirrorSources, netOverseasDirectAssets } from './net-model-picker-data';
+import { netModelAssets, netModelMirrorSources, netOverseasDirectAssets } from './net-model-picker-data';
 
 export function NetInstallLiveProgress({
   title,
@@ -282,6 +282,8 @@ export function NetInstallParts({ model, assetId = model?.assetId, installation,
     ? (userSource ?? (effectivePolicy==='official' ? 'official' : undefined))
     : undefined;
   const directUrl=(()=>{
+    const explicitUrl = displayMirror === 'hf-mirror' ? plan?.weight?.mirrorDownloadUrl : plan?.weight?.officialDownloadUrl;
+    if (explicitUrl) return new URL(explicitUrl);
     if(manualMirror && displayMirror==='hf-mirror')return new URL(manualMirror.directUrl);
     if(!plan?.weight?.downloadUrl)return undefined;
     const url=new URL(plan.weight.downloadUrl);
@@ -317,7 +319,8 @@ export function NetInstallParts({ model, assetId = model?.assetId, installation,
     : model ? '安装运行环境' : '安装 AnySolv Compact';
   const confirmedWeight = !!model && netWeightReady(model);
   const weightsReady = confirmedWeight || weight?.ready === true;
-  const manual = model?.distribution === 'user' || weight?.requiresImport === true;
+  const downloadableUserWeight = model?.distribution === 'user' && Boolean(netModelAssets[model.assetId]?.downloadUrl);
+  const manual = weight?.requiresImport ?? (model?.distribution === 'user' && !downloadableUserWeight);
   const reportedError = planError || plan?.error;
   const parts: readonly NetInstallPart[] = model ? ['environment', 'weight'] : ['environment'];
   return <div className="settings-tool-list net-install-parts">
@@ -333,9 +336,10 @@ export function NetInstallParts({ model, assetId = model?.assetId, installation,
       const bytes = isEnvironment ? environment?.downloadBytes : weight?.downloadBytes;
       const facts = isEnvironment ? envFacts
         : model?.status === 'damaged' ? '文件不匹配' : weight?.origin==='local' ? '已从本地导入' : confirmedWeight
-          ? model.status === 'imported' ? '已从本地导入' : model.installedOnDemand ? '已下载并校验' : '已随包提供'
+          ? model.status === 'imported' ? downloadableUserWeight ? '权重已校验' : '已从本地导入'
+            : model.installedOnDemand ? '已下载并校验' : '已随包提供'
           : weightsReady ? '已下载并校验'
-          : manual ? 'ASL 学术许可 · 下载后导入本地权重'
+          : manual ? `${model?.license ?? '上游许可'} · 下载后导入本地权重`
           : overseasDirectWeight ? '海外官方源 · 若直连较慢可复制直链下载后点「导入本地权重…」启用'
           : '可单独下载';
       const installLabel = isEnvironment ? environmentAction : '下载权重';

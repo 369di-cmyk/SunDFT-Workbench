@@ -133,6 +133,50 @@ class BatchProfile:
         return None
 
 
+class _PetDifferenceProfile(BatchProfile):
+    """Keep +/- Cartesian probes on a repeatable, memory-checked width ramp."""
+
+    def choose(self, available, free_bytes, limit='auto', *, maximum=MAX_BATCH_EG, future_groups=None):
+        # A two-row tail is faster on the already resident scalar graph
+        # than starting a separate eager two-geometry forward/backward.
+        if available <= 2:
+            return 1
+        allowed = self.available_widths(available, free_bytes, limit, maximum=maximum)
+        for width in allowed:
+            if len(self.ranges[width]) < BATCH_TIMING_SAMPLES:
+                return width
+        return allowed[-1]
+
+
+def _pet_difference_profile(rows, resident):
+    """Use only for one session's explicit, paired single-axis displacements."""
+    import numpy as np
+
+    owner = rows[0].scalar_session
+    if owner is None or len(rows) % 2 or any(row.scalar_session is not owner for row in rows):
+        return resident
+    local = getattr(owner, '_pet_difference_profile', None)
+    if len(rows) == 2 and local is None:
+        return resident
+    xyz = np.asarray([row.session.positions for row in rows])
+    plus, minus = xyz[::2], xyz[1::2]
+    if not np.all(np.count_nonzero(plus != minus, axis=(1, 2)) == 1):
+        return resident
+    # No operation label is sent over this protocol. Require a common
+    # midpoint to avoid applying a Hessian policy to a path image batch.
+    midpoint = .5 * (plus + minus)
+    if not np.allclose(midpoint, midpoint[0], rtol=1e-14, atol=1e-14):
+        return resident
+    if local is None:
+        # Throughput history from the previous molecule/session changes
+        # matmul shapes and hence finite-difference columns. Keep all
+        # broker-level OOM/unsupported-width exclusions, not its timings.
+        local = owner._pet_difference_profile = _PetDifferenceProfile()
+        local.oom_at = resident.oom_at
+        local.unavailable_widths = resident.unavailable_widths
+    return local
+
+
 def predictions(calc, torch, sessions, device, family, accelerator=None, *, owner=None):
     """Perform one existing model forward for an ordered set of independent geometries."""
     import numpy as np
@@ -362,6 +406,9 @@ class GradientBatches:
             return self.scalar_results(rows)
         key = signature(rows[0].session)
         profile = self.profiles.setdefault(key, BatchProfile())
+        if (self.broker.device == 'cuda' and key[0] == PET and key[-1] == 'auto'
+                and explicit_owner is not None and explicit_owner.packet.get('cell') is None):
+            profile = _pet_difference_profile(rows, profile)
         if self.broker.device == 'cuda' and key[0] in AIMNET_GRAPHS:
             self.retain_sessions(key, rows)
         if len(rows) == 1:

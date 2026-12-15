@@ -1,6 +1,6 @@
 'use strict';
 const { isDeepStrictEqual } = require('node:util');
-const { app, net, BrowserWindow, WebContentsView, Menu, MenuItem, ipcMain, protocol, dialog, clipboard, ClipboardItem, nativeImage, session, shell, screen, safeStorage, powerMonitor } = require('electron');
+const { app, net, BrowserWindow, WebContentsView, Menu, MenuItem, ipcMain, protocol, dialog: nativeDialog, clipboard, ClipboardItem, nativeImage, session, shell, screen, safeStorage, powerMonitor } = require('electron');
 const { Blob } = require('node:buffer');
 const { setTimeout: delay } = require('node:timers/promises');
 const fs = require('node:fs/promises');
@@ -31,6 +31,7 @@ const { createPesHost } = require('./pes-host.cjs');
 const { createFingertipHost } = require('./fingertip-host.cjs');
 const { createNetRuntime, isNetMethod, netCandidateResources, netResourceCapability } = require('./net-runtime.cjs');
 const { createNetInstaller } = require('./net-install.cjs');
+const { resolveSharedNetDevEnvironment } = require('./shared-net-dev-env.cjs');
 const { createDesktopComponentFetch } = require('./component-download.cjs');
 const { inspectWaveUpdate } = require('./update-layered-switch.cjs');
 const { createStorageMaintenance, recordNetStoragePlan, tryAcquireStorageMutation } = require('./storage-maintenance.cjs');
@@ -87,7 +88,7 @@ const { classifyStorageError, directoryIdentity, readChecked, currentFile, atomi
 const { createPersonalFragmentStore } = require('./personal-fragments.cjs');
 const {createCitationExport}=require('./citation-export.cjs');
 const { assertExportDestination, assertUnmanagedDestination } = require('./portable-export.cjs');
-const { createNativeProcessTracker, isWindowsJobChild } = require('./native-process.cjs');
+const { createNativeProcessTracker, forceTerminateNativeChild, isWindowsJobChild } = require('./native-process.cjs');
 const { createEmpiricalChemistryHost, FRAME_REPLY_MODE } = require('./empirical-chemistry-host.cjs');
 const { createCrystalModelingHost } = require('./crystal-modeling.cjs');
 const { createSurfaceSourceFiles } = require('./surface-source-files.cjs');
@@ -95,6 +96,7 @@ const { createMultiwfnScheduler } = require('./multiwfn-scheduler.cjs');
 const { checkNativeRuntime } = require('./native-runtime-diagnostics.cjs');
 const { createWorkspaceDocuments } = require('./workspace-documents.cjs');
 const { createAnalysisWindowHost } = require('./analysis-window-host.cjs');
+const { resolveTestWindowMode, applyTestWindowOptions, attachTestWindowGuards, testWindowDialogs } = require('./test-window-mode.cjs');
 const { createMcpHost } = require('./mcp/host.cjs');
 const { errorRecord: mcpErrorRecord } = require('./mcp/wire.cjs');
 const { discoveryDirectory: mcpDiscoveryDirectory, MCP_CONNECT_LAUNCH } = require('./mcp/identity.cjs');
@@ -110,6 +112,9 @@ const appBuildRevision = appMetadata.sciyueBuildRevision ?? '';
 assert(appBuildRevision === '' || /^r(?:[2-9]|[1-9]\d+)$/.test(appBuildRevision), 'Invalid portable package revision');
 const development = !app.isPackaged && process.env.SCIYUE_DESKTOP_DEV === '1';
 const isolatedIO = !app.isPackaged && process.env.SCIYUE_TEST_ISOLATED_IO === '1';
+const testWindowMode = resolveTestWindowMode({ isolatedIO, env: process.env });
+const headless = testWindowMode !== 'normal';
+const dialog = testWindowDialogs(nativeDialog, testWindowMode);
 let isolatedRoot = null;
 let portableProfile = null;
 if (isolatedIO) {
@@ -316,7 +321,6 @@ app.on('second-instance', (_event, argv, cwd) => {
   }
   else pendingModelWindows++;
 });
-const headless = isolatedIO && process.env.SCIYUE_DESKTOP_TEST_HEADLESS === '1';
 const workbenchPreferences = createWorkbenchPreferencesStore(app.getPath('userData'));
 const modelDisplayPreferences = createModelDisplayPreferencesStore(app.getPath('userData'));
 const surfaceDisplayPreferences = createSurfaceDisplayPreferencesStore(app.getPath('userData'));
@@ -452,7 +456,7 @@ function terminateOwnedChild(child) {
   });
 }
 let forcedServicesClosing;
-const forcedShutdown = createForcedShutdown({ terminate: terminateOwnedChild, exit: code => app.exit(code),
+const forcedShutdown = createForcedShutdown({ terminate: forceTerminateNativeChild, exit: code => app.exit(code),
   beforeExit: async () => { await Promise.allSettled([forcedServicesClosing, closeDiagnostics.flush()]); },
   report: (phase, details) => { void closeDiagnostics.record(phase, details); } });
 const trackNativeChild = child => forcedShutdown.track(taskCache.track(child));
@@ -540,7 +544,13 @@ const crystalModeling = createCrystalModelingHost({
   resolveRuntime: resolveNativeRuntime,
 });
 let maintenanceBusy = false, fileOperations = 0;
-const pendingFileOperations = new Set(), runtimeChecks = new Map();
+const pendingFileOperations = new Set(), pendingFileWrites = new Set(), runtimeChecks = new Map();
+function trackFileWrite(work) {
+  pendingFileWrites.add(work);
+  const settled = () => pendingFileWrites.delete(work);
+  void work.then(settled, settled);
+  return work;
+}
 function portableExportPath(name = '') {
   const root = installedLayout?.stateRoot ?? portableProfile?.layout?.distributionRoot ?? portableProfile?.root;
   return root ? path.join(root, 'harness', 'exports', path.basename(name)) : name || undefined;
@@ -668,8 +678,12 @@ const advancedPath = createAdvancedPathHost({
   resolveRuntime() { const runtime = resolveNativeRuntime(); return { ...runtime, args: [...runtime.args, '--advanced-path'] }; },
   sendToWindow(owner, event) { const window = windows.get(owner); if (window && !window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send('sciyue:advanced-path-event', event); },
 });
-const managedNet = path.join(portableProfile?.paths.data ?? app.getPath('userData'), 'net-runtime');
-const netWeightRoot = portableProfile?.paths.netWeights ?? path.join(app.getPath('userData'), 'net-models');
+const { managedNet, netWeightRoot, installerStorage, runtimeStorage } = resolveSharedNetDevEnvironment({
+  isPackaged: app.isPackaged,
+  env: process.env,
+  managedNet: path.join(portableProfile?.paths.data ?? app.getPath('userData'), 'net-runtime'),
+  netWeightRoot: portableProfile?.paths.netWeights ?? path.join(app.getPath('userData'), 'net-models'),
+});
 function publishDesktopStatus(channel, snapshot) {
   for (const window of windows.values()) {
     if (!window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send('sciyue:' + channel, snapshot);
@@ -678,6 +692,7 @@ function publishDesktopStatus(channel, snapshot) {
 
 const releaseFetch = createDesktopComponentFetch(net, () => session.fromPartition('es-public-release', { cache: false }));
 const netInstaller = createNetInstaller({
+  ...installerStorage,
   ...(installedLayout && {
     acquireStorageMutation: () => tryAcquireStorageMutation(installedLayout.sharedDataRoot),
     acquireStorageReclaim: () => tryAcquireStorageReclaim(installedLayout.sharedDataRoot),
@@ -688,6 +703,7 @@ const netInstaller = createNetInstaller({
   onChange: snapshot => publishDesktopStatus('net-install-status', snapshot),
 });
 const netRuntime = createNetRuntime({
+  ...runtimeStorage,
   ...(installedLayout && {
     sharedDataRoot: installedLayout.sharedDataRoot,
     acquireStorageMutation: () => tryAcquireStorageMutation(installedLayout.sharedDataRoot),
@@ -937,7 +953,7 @@ const logEvent = (level, code) => { void portableLog?.append({ level, code }).ca
 const hostBusy = () => hasUnretainedNativeProcesses() || crystalModeling.activeCount() > 0 || orbitals.sessionCount() > 0 || hasActiveAnalysis() || surfaceCloseTasks.size > 0 || xtbSourceCloseTasks.size > 0 || jobs.size > 0 || dynamics.workerCount() > 0 || xtb.activeCount() > 0 || conformerBatch.activeCount() > 0 || advancedPath.activeCount() > 0 || pes.activeCount() > 0 || fingertip.activeCount() > 0 || conformerSampling.activeCount() > 0 || ocr.activeCount() > 0 || aiss.activeCount() > 0 || fileOperations > 0 || fileReader.activeCount() > 0;
 function ownerWindow(owner) { const window = windows.get(owner); assert(window && !retiredRendererOwners.has(owner) && !window.isDestroyed() && !window.webContents.isDestroyed(), 'Owned window closed'); return window; }
 const analysisWindows = createAnalysisWindowHost({
-  headless, icon: windowIconPath,
+  testWindowMode, icon: windowIconPath,
   openInstallerPage(window, url) {
     if (!allowedURL(window.webContents.mainFrame.url, development)) return;
     const offer = portableUpdates.snapshot().release;
@@ -1097,6 +1113,21 @@ function hostOperation(channel, request) {
   return channel.startsWith('export-') || ['write-chosen-file', 'commit-binary-export', 'ocr-install', 'ocr-install-remove', 'ocr-choose-component'].includes(channel);
 }
 const fileChannels = new Set(['vasp-folder-choose','vasp-folder-create','vasp-folder-scan','vasp-folder-inspect','vasp-folder-logs','vasp-folder-archive','export-citations', 'sy-project', 'describe-excitation-project-companions', 'read-excitation-project-companion', 'release-excitation-project-companions', 'begin-project-companion-bundle', 'append-project-companion-bundle', 'commit-project-companion-bundle', 'abort-project-companion-bundle', 'close-project-companion-bundle', 'open-files', 'claim-launch-import', 'read-launch-source', 'register-selected-output-source', 'pick-reference-file', 'read-file-chunk', 'choose-save-path', 'write-chosen-file', 'choose-gxtb-backend', 'set-gxtb-backend-path', 'detect-gxtb-backend', 'choose-orbital-backend', 'choose-multiwfn-work-directory', 'reset-multiwfn-work-directory', 'import-personal-fragments', 'export-personal-fragments', 'open-surface-session', 'import-surface-cube', 'register-surface-cube', 'read-registered-surface-cube', 'release-surface-cube', 'export-surface-cube', 'export-registered-surface-cube', 'open-interaction-session', 'export-interaction-cube', 'open-excitation-session', 'open-reactivity-session', 'export-excitation-cube', 'choose-advanced-output', 'write-advanced-output', 'abandon-advanced-output', 'open-hirshfeld-session', 'export-hirshfeld-cube', 'open-xtb-orbital-session']);
+// Native-backed actions join this write fence at publication, after their
+// producer has handed off the data. Ordinary shutdown also joins file reads
+// and producer work through pendingFileOperations.
+const fileWriteChannels = new Set([
+  'export-citations', 'write-chosen-file', 'write-advanced-output', 'mcp-save-public-skill',
+  'import-personal-fragments', 'export-personal-fragments',
+  'begin-project-companion-bundle', 'append-project-companion-bundle', 'commit-project-companion-bundle',
+  'begin-binary-export', 'append-binary-export', 'commit-binary-export',
+  'append-binary-asset', 'seal-binary-asset',
+  'choose-gxtb-backend', 'set-gxtb-backend-path', 'choose-orbital-backend',
+  'choose-multiwfn-work-directory', 'reset-multiwfn-work-directory',
+]);
+const projectWriteActions = new Set(['create', 'begin', 'chunk', 'assets', 'commit', 'abort', 'gc', 'close']);
+const portableWriteActions = new Set(['preferences-export', 'import-apply', 'diagnostics-export']);
+const mcpWriteActions = new Set(['write-text', 'write', 'write-export', 'write-analysis', 'task-file-copy', 'structure-source']);
 function handle(channel, listener) {
   ipcMain.handle(`sciyue:${channel}`, (event, ...args) => {
     const window = senderWindow(event);
@@ -1122,7 +1153,11 @@ function handle(channel, listener) {
       pendingFileOperations.delete(pending);
       refreshNativeCloseItems();
     });
-    pendingFileOperations.add(pending); return pending;
+    pendingFileOperations.add(pending);
+    if (fileWriteChannels.has(channel) ||
+        channel === 'sy-project' && projectWriteActions.has(args[0]?.action) ||
+        channel === 'mcp-file' && mcpWriteActions.has(args[0]?.action)) trackFileWrite(pending);
+    return pending;
   });
 }
 const managedResultChannels = new Set(['read-xtb-electronic-artifacts','analyze-wavefunction','read-orbital-field','analyze-surface','generate-surface','surface-restore-fields','surface-distribution','generate-interaction','interaction-contributions','restore-interaction-fields','run-excitation','restore-excitation-fields','analyze-reactivity','analyze-hirshfeld','restore-hirshfeld-fields','read-registered-surface-cube','import-surface-cube','open-orbital-session','open-xtb-orbital-session']);
@@ -1190,7 +1225,10 @@ const mcpAgentPanel = registerMcpAgentPanel({
     };
   },
 });
-handle('task-system-request',(window,request)=>taskSystem.request(window.webContents.id,request));
+handle('task-system-request', (window, request) => {
+  const work = taskSystem.request(window.webContents.id, request);
+  return request?.command === 'file.save-copy' ? trackFileWrite(work) : work;
+});
 handle('task-system-cancel',(window,requestId)=>taskSystem.cancel(window.webContents.id,requestId));
 handle('two-d-pointer-settings',()=>readTwoDPointerSettings());
 for(const channel of ['begin-binary-export','append-binary-export','commit-binary-export','abort-binary-export','describe-launch-source'])fileChannels.add(channel);
@@ -1546,9 +1584,10 @@ async function recoverWorkspaceRenderer(window, owner, detached, restartAttempt,
 }
 function createModelWindow(workspaceOpen, recovery, { inactive = false } = {}) {
   const detached = workspaceOpen?.detached === true;
-  const window = new BrowserWindow({ icon:windowIconPath, width: detached ? 1000 : 1500, height: detached ? 760 : 940, minWidth: detached ? 640 : 800, minHeight: detached ? 480 : 600, ...workspaceOpen?.placement, ...recovery?.bounds, show: !headless && !inactive && !recovery && workspaceOpen?.restorePlacement!==true, title: `Ester Studio v${appVersionLabel}${appBuildRevision ? ' (' + appBuildRevision + ')' : ''} · 分子建模`,
+  const window = new BrowserWindow(applyTestWindowOptions({ icon:windowIconPath, width: detached ? 1000 : 1500, height: detached ? 760 : 940, minWidth: detached ? 640 : 800, minHeight: detached ? 480 : 600, ...workspaceOpen?.placement, ...recovery?.bounds, show: !inactive && !recovery && workspaceOpen?.restorePlacement!==true, title: `Ester Studio v${appVersionLabel}${appBuildRevision ? ' (' + appBuildRevision + ')' : ''} · 分子建模`,
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, allowRunningInsecureContent: false, spellcheck: false, devTools: !app.isPackaged },
-  });
+  }, testWindowMode));
+  attachTestWindowGuards(window, testWindowMode);
   const id = window.webContents.id;
   if (!workspaceOpen) independentWorkbenches.add(window);
   windows.set(id, window);
@@ -1688,7 +1727,12 @@ handle('portable-tools', async (window, request) => {
   const exclusive = ['import-apply', 'cache-apply', 'runtime-check'].includes(request?.action);
   if (maintenanceBusy || quitting || exclusive && hostBusy()) return { ok: false, action: request?.action ?? 'invalid', error: { code: 'PORTABLE_BUSY', message: '运行任务或文件操作尚未结束，请稍后重试。', retryable: true, preserved: true } };
   if (exclusive) maintenanceBusy = true;
-  try { const result = await portableServices.handle(request, { ownerId: window.webContents.id }); if (!result.ok) logEvent('warning', /^[A-Z0-9_-]{1,80}$/.test(result.error.code) ? result.error.code : 'PORTABLE_OPERATION_FAILED'); return result; }
+  try {
+    const work = portableServices.handle(request, { ownerId: window.webContents.id });
+    const result = await (portableWriteActions.has(request?.action) ? trackFileWrite(work) : work);
+    if (!result.ok) logEvent('warning', /^[A-Z0-9_-]{1,80}$/.test(result.error.code) ? result.error.code : 'PORTABLE_OPERATION_FAILED');
+    return result;
+  }
   finally { if (exclusive) { maintenanceBusy = false; launchImports.wake(); } }
 });
 handle('read-personal-fragments', window => personalFragments.read(window.webContents.id));
@@ -2706,7 +2750,7 @@ async function publishSurfaceCube(window, payload, destination) {
   else { const choice = await dialog.showSaveDialog(window, { title: '导出 Cube', defaultPath: portableExportPath(payload.name), filters: [{ name: 'Cube', extensions: ['cube'] }], properties: ['showOverwriteConfirmation'] }); if (choice.canceled || !choice.filePath) return { cancelled: true }; selected = choice.filePath; confirmed = true; }
   if (!destination && !path.extname(selected)) selected += '.cube';
   assert(/\.(cube|cub)$/i.test(selected), 'Cube export requires a .cube or .cub filename');
-  return serializeCubePublication(selected, async () => {
+  const publication = serializeCubePublication(selected, async () => {
   const outputs = [{ path: selected, value: payload }, ...(payload.domain ? [{ path: selected + '.sciyue-domain.json', value: payload.domain }] : [])];
   for (const output of outputs) { active(); assertUnmanagedDestination(output.path, exportRoots()); surfaceSources.assertExport(owner, output.path); output.parent = await directoryIdentity(path.dirname(output.path)); output.previous = await currentStreamFile(output.path); assert(!output.previous || confirmed, 'Existing export requires overwrite confirmation'); }
   if (outputs[1]?.previous && !destination && !isolatedIO) { const answer = await dialog.showMessageBox(window, { type: 'question', title: '替换 Cube 域记录', message: '同名的 Cube 域记录已存在，是否替换？', buttons: ['替换', '取消'], defaultId: 1, cancelId: 1 }); ownerWindow(owner); if (answer.response !== 0) return { cancelled: true }; }
@@ -2736,6 +2780,7 @@ async function publishSurfaceCube(window, payload, destination) {
     ...(destination ? { written: true, bytes: outputs[0].saved.bytesLength, sha256: outputs[0].saved.sha256,
       ...(payload.domain ? { domainBytes: outputs[1].saved.bytesLength, domainSha256: outputs[1].saved.sha256 } : {}) } : {}) };
   });
+  return trackFileWrite(publication);
 }
 async function verifyMcpCubeDomain(cube, domain) {
   const expected = Buffer.from(`{"schema":"sciyue-surface-domain/v1","sourceRevision":"${cube.sha256}",`);
@@ -2884,6 +2929,7 @@ app.on('before-quit', event => {
   const netClosing = netRuntime.close();
   for (const host of multiwfnAnalysisHosts) host.current()?.dispose();
   for (const job of jobs.values()) job.abort('CHEMISTRY_CANCELLED: 应用退出');
+  let nativeCloseUnconfirmed = false;
   closingTask = (async () => {
     const graceful = () => { assert(!forcingExit, 'APPLICATION_FORCE_EXIT: unfinished source and storage material retained'); };
     // Independent drains start together. A failed component still joins every
@@ -2909,32 +2955,76 @@ app.on('before-quit', event => {
     ];
     windowClosePolicy.shutdownPhase('native-and-storage');
     const childrenSettled = (async () => {
-      if (!await nativeProcesses.waitClosed(6000)) { logEvent('warning', 'PORTABLE_NATIVE_CLOSE_PENDING'); await nativeProcesses.whenClosed(); }
-      graceful();
-      return true;
+      if (await nativeProcesses.waitClosed(6000)) return true;
+      if (forcingExit) return false;
+      logEvent('warning', 'PORTABLE_NATIVE_FORCE_CLOSE');
+      const owned = nativeProcesses.forceTerminateRemaining((pid, error) => {
+        void closeDiagnostics.record('native-force-stop-error', { owned: [pid], error: String(error?.message ?? error) });
+      });
+      const closed = await nativeProcesses.waitClosed(2000);
+      nativeCloseUnconfirmed = !closed;
+      void closeDiagnostics.record(closed ? 'native-force-closed' : 'native-force-close-unconfirmed', {
+        owned, remaining: closed ? [] : nativeProcesses.count(),
+      });
+      return closed;
     })();
     // Some hosts enqueue final source/job cleanup from their child's close
     // callback. Begin their drains after that callback, while writes can still
     // settle independently, so an initially empty cleanup set is not mistaken
     // for completion.
-    const hostsSettled = childrenSettled.then(() => settleGroup(hostEntries)).finally(refreshNativeCloseItems);
-    let timeout;
-    const storageSettled = Promise.allSettled([
-      () => mcpClosing, () => mcpPanelClosing, () => netInstaller.close(),
+    const hostsSettled = childrenSettled.then(closed => closed ? settleGroup(hostEntries) : []).finally(refreshNativeCloseItems);
+    const finishShutdownFiles = async cleanShutdown => {
+      windowClosePolicy.shutdownPhase('final-log');
+      await closeDiagnostics.flush(); await portableLog?.flush(); await portableLog?.close();
+      await portableUpdates.close(cleanShutdown && !forcingExit);
+    };
+    const settleStorage = steps => Promise.allSettled(steps.map(settle => Promise.resolve().then(settle).finally(refreshNativeCloseItems)));
+    let writesPending = true;
+    const writesSettled = settleStorage([
+      () => mcpClosing, () => personalFragments.settle(), () => workbenchPreferences.settle(),
+      () => modelDisplayPreferences.settle(), () => surfaceDisplayPreferences.settle(),
+      () => modelHoldKeyPreferences.settle(), () => computeResources.settle(), () => firstRunLicense.settle(),
+      () => Promise.allSettled([...pendingFileWrites]),
+    ]).finally(() => { writesPending = false; });
+    // Close notifications stop admission and cancel component transactions.
+    // Their drains can depend on the same missing native close receipt.
+    const producerDrains = settleStorage([
+      () => mcpPanelClosing, () => netInstaller.close(),
       async () => { try { await v221Migration.close(); } finally { await ocrInstaller.close(); } },
-      closePesRuntimeResolver, () => closeCpuResources(), () => fileReader.dispose(), () => binaryAssets.dispose(), async () => { await taskSystem.dispose(); await launchImports.dispose(); }, () => portableServices?.settle(), () => personalFragments.settle(), () => workbenchPreferences.settle(), () => modelDisplayPreferences.settle(), () => surfaceDisplayPreferences.settle(), () => modelHoldKeyPreferences.settle(), () => computeResources.settle(), () => firstRunLicense.settle(), () => Promise.allSettled([...pendingFileOperations]),
-    ].map(settle => Promise.resolve().then(settle).finally(refreshNativeCloseItems)));
+      closePesRuntimeResolver, closeCpuResources, () => portableServices?.settle(),
+      () => Promise.allSettled([...pendingFileOperations]),
+    ]);
+    const storageSettled = childrenSettled.then(async closed => {
+      if (!closed) return writesSettled;
+      const sourceDrains = settleStorage([
+        () => fileReader.dispose(), () => binaryAssets.dispose(),
+        async () => { await taskSystem.dispose(); await launchImports.dispose(); },
+      ]);
+      return (await Promise.all([writesSettled, producerDrains, sourceDrains])).flat();
+    });
+    let timeout;
     let storageResults = await Promise.race([
       storageSettled,
       new Promise(resolve => { timeout = setTimeout(() => resolve(null), 6000); }),
     ]); clearTimeout(timeout);
     // A warning deadline must never terminate an in-flight user file write.
     // No new IPC can enter while quitting. Finish on actual settled handles.
-    if (!storageResults) { logEvent('warning', 'PORTABLE_SAVE_CLOSE_PENDING'); storageResults = await storageSettled; }
+    if (!storageResults) {
+      if (writesPending) logEvent('warning', 'PORTABLE_SAVE_CLOSE_PENDING');
+      storageResults = await storageSettled;
+    }
+    const childrenClosed = await childrenSettled;
     graceful();
+    if (!childrenClosed) {
+      // Producer close is unknown. Keep its sources and run material for
+      // recovery, and leave the update switch uncommitted.
+      logEvent('warning', 'PORTABLE_RUN_CLOSE_UNCONFIRMED');
+      await finishShutdownFiles(false);
+      return;
+    }
     portableServices?.dispose(); advancedOutputs.dispose(); personalFragments.dispose(); workbenchPreferences.dispose(); modelDisplayPreferences.dispose(); surfaceDisplayPreferences.dispose(); runtimeModelDisplay.dispose(); modelHoldKeyPreferences.dispose(); computeResources.dispose(); firstRunLicense.dispose();
     const storageClosed = storageResults.every(result => result.status === 'fulfilled');
-    const [childrenClosed, hostResults] = await Promise.all([childrenSettled, hostsSettled]);
+    const hostResults = await hostsSettled;
     graceful(); windowClosePolicy.shutdownPhase('renderer-workers');
     // Chromium owns the frontend workers and render contexts. Destroy the
     // approved windows after publications and native hosts settle, then join
@@ -2984,8 +3074,12 @@ app.on('before-quit', event => {
     }
     else logEvent('warning', storageClosed && childrenClosed && resourcesClosed && fileOperations === 0
       ? 'PORTABLE_TASK_CACHE_RECOVERY_PENDING' : 'PORTABLE_RUN_CLOSE_UNCONFIRMED');
-    windowClosePolicy.shutdownPhase('final-log');
-    await closeDiagnostics.flush(); await portableLog?.flush(); await portableLog?.close();
-    await portableUpdates.close(storageClosed && childrenClosed && resourcesClosed && fileOperations === 0 && !forcingExit);
-  })().catch(async error => { console.error('PORTABLE_RUN_CLOSE_UNCONFIRMED'); await portableUpdates.close(false).catch(()=>{}); if (!forcingExit) void closeDiagnostics.record('cleanup-failed', { error: error.message, stack: error.stack }); }).finally(() => { if (!forcingExit) { windowClosePolicy.finishShutdown(); quitFinalized = true; app.quit(); } });
+    await finishShutdownFiles(storageClosed && childrenClosed && resourcesClosed && fileOperations === 0);
+  })().catch(async error => { console.error('PORTABLE_RUN_CLOSE_UNCONFIRMED'); await portableUpdates.close(false).catch(()=>{}); if (!forcingExit) void closeDiagnostics.record('cleanup-failed', { error: error.message, stack: error.stack }); }).finally(() => {
+    if (forcingExit) return;
+    windowClosePolicy.finishShutdown();
+    quitFinalized = true;
+    if (nativeCloseUnconfirmed) { forcingExit = true; app.exit(0); }
+    else app.quit();
+  });
 });

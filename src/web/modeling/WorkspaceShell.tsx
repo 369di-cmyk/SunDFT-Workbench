@@ -332,7 +332,8 @@ export async function prepareWorkspaceImportModels(items:WorkspaceImportItem[],o
   try{result=await provider.resolve(source,0,{signal:options.signal,guard});}finally{provider.dispose();}
   guard();
   if(result.status==='stale'||result.status==='cancelled')throw new Error('模型导入已取消或活动文档已变化，未提交新文档。');
-  if(result.warnings.length&&(result.status!=='inferred'||source.cell||source.periodicSource))warnings.push(source.name+'：'+result.warnings.join('；'));
+  // Candidate-axis feedback belongs to the live model's confirmation controls.
+  if(!result.preview&&result.warnings.length&&(result.status!=='inferred'||source.cell||source.periodicSource))warnings.push(source.name+'：'+result.warnings.join('；'));
   prepared.push({kind:'model',fragment:{...item.fragment,structure:editableImportedStructureElectronicState(empiricalFrameBondDisplayStructure(result))}});
  }
  guard();return {items:prepared,warnings};
@@ -368,8 +369,8 @@ export async function prepareWorkspaceElectronicSource(p:{registry:ReturnType<ty
  createCopy(source:ElectronicStateSourceContext):WorkspaceDocumentEntry;onCommitted?(entry:WorkspaceDocumentEntry):void}):Promise<ConfirmedElectronicSnapshot|null>{
  const error=validateElectronicStateDraft(p.context,p.draft);if(error)throw Error(error);
  if(isPeriodic(p.context.structure)){
-  if(p.context.structure.dimension===2||!requireConfirmedPeriodicity(p.context.structure).pbc.every(Boolean))
-   throw Error('固定晶胞单点需要已确认三轴周期性的三维结构。');
+  if(p.context.structure.dimension===2)throw Error('固定晶胞单点需要三维坐标。');
+  requireConfirmedPeriodicity(p.context.structure);
  }else assertAdvancedIsolated(p.context);
  const values=electronicDraftValues(p.draft)!;
  const guard=()=>{p.assertLifetimeCurrent?.();const entry=p.registry.assertCurrent(p.owner);if(entry.sourceEpoch!==p.sourceEpoch)throw Error('电子态来源已更换，请重新取用。');p.assertSourceCurrent();return entry;};

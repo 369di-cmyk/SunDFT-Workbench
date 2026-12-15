@@ -1,6 +1,7 @@
 import { baseElectronicStateError, initialBaseElectronicState, type BaseElectronicStateValues } from '../../core/base-electronic-state';
 import { electronicInventorySignature } from '../../core/modeling/electronic-state-policy';
 import type { PesGeometry, PesGroup, PesNode, PesRun } from './contracts';
+import { validPesFrame } from './frames';
 
 export function pesEditableElectronicNode(group: PesGroup, geometry: PesGeometry): PesNode | undefined {
   const source=geometry.source;
@@ -115,14 +116,23 @@ export function savePesElectronicDraft(electronic: PesGroup['electronic'], key: 
     drafts:{...electronic.drafts,[key]:{charge,multiplicity}}};
 }
 
-export function hasSuccessfulWorkbenchResult(run: Pick<PesRun, 'request' | 'status' | 'result' | 'error'> | undefined): boolean {
+export function successfulWorkbenchFrame(run: Pick<PesRun, 'request' | 'status' | 'result' | 'error'> | undefined) {
   if (!run || run.status !== 'completed' || run.error || !run.result ||
-    !['completed', 'converged'].includes(run.result.status) || !['ts', 'hessian'].includes(run.request.operation)) return false;
+    !['completed', 'converged'].includes(run.result.status) || !['ts', 'hessian'].includes(run.request.operation)) return;
+  if (run.request.operation === 'ts' && run.result.converged === true &&
+    run.result.provenance.verificationMode === 'lanczos-3mode-check') {
+    const frame = run.result.frames.at(-1);
+    return frame && validPesFrame(frame, run.request.structure.atoms.length) ? frame : undefined;
+  }
   const hessian = run.result.hessian as {frameId?:string; projectedDegreesOfFreedom?:number; vibrationalDegreesOfFreedom?:number} | undefined;
   const frequencies = run.result.frequencies;
   const frequencyResult = Array.isArray(frequencies) && (frequencies.length > 0 || hessian?.vibrationalDegreesOfFreedom === 0 ||
     hessian?.projectedDegreesOfFreedom === 0 && hessian.vibrationalDegreesOfFreedom === undefined);
-  return frequencyResult && !!hessian?.frameId && run.result.frames.some(frame => frame.id === hessian.frameId);
+  return frequencyResult && hessian?.frameId ? run.result.frames.find(frame => frame.id === hessian.frameId) : undefined;
+}
+
+export function hasSuccessfulWorkbenchResult(run: Pick<PesRun, 'request' | 'status' | 'result' | 'error'> | undefined): boolean {
+  return !!successfulWorkbenchFrame(run);
 }
 
 export class PesCompositionChange extends Error {

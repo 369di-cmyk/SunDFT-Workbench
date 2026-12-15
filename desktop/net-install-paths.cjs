@@ -192,6 +192,17 @@ function installationPlan(recipe, platform, asset, device, includeDispersion = t
     throw new Error('NET 安装清单缺少共享 Torch。');
   }
   const models = {};
+  const userWeightDownload = asset.distribution === 'user' && Object.hasOwn(profile.imports ?? {}, asset.assetId)
+    ? profile.imports[asset.assetId] : undefined;
+  if (userWeightDownload?.url) {
+    checkedDownload(userWeightDownload);
+    if (userWeightDownload.mirrorUrl) checkedDownload({ ...userWeightDownload, url: userWeightDownload.mirrorUrl });
+    if (userWeightDownload.sha256 !== asset.sha256 || userWeightDownload.bytes !== asset.bytes
+        || userWeightDownload.fileName !== asset.fileName || userWeightDownload.url !== asset.downloadUrl
+        || userWeightDownload.mirrorUrl !== asset.mirrorUrl) {
+      throw new Error('NET 安装清单权重与模型不匹配。');
+    }
+  }
   if (asset.distribution === 'bundled') {
     if (!Object.hasOwn(profile.weights ?? {}, asset.assetId)) return null;
     const weight = profile.weights[asset.assetId];
@@ -226,7 +237,7 @@ function installationPlan(recipe, platform, asset, device, includeDispersion = t
   const environmentRuntime = { ...runtime, models: {} };
   const environmentKey = digest([environmentRuntime, config, environmentArtifacts.map(entry => entry.key)]);
   return { key, assetId: asset.assetId, artifacts, config, runtime, environmentArtifacts, environmentRuntime, environmentKey,
-    requiresImport: asset.distribution === 'user' };
+    requiresImport: asset.distribution === 'user', userWeightDownload: userWeightDownload?.url ? userWeightDownload : undefined };
 }
 
 function installationPaths(root, recipe, platform = process.platform + '-' + process.arch, assets = ASSETS) {

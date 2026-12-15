@@ -4,6 +4,8 @@ import type { XtbPreviewFrame } from '../../modeling/xtb/contracts';
 import type { DynamicsFrame } from '../../modeling/dynamics/contracts';
 import { ORDINARY_OPTIMIZATION_DEFAULT_MAX_STEPS } from './tool-session';
 
+import { CellChanges, cellCurve, cellMetrics, type CellMetric, type CellCurveRun } from './CellCurve';
+
 const HARTREE_TO_KCAL = 627.509474;
 
 export interface SimulationCurveMonitorProps {
@@ -15,6 +17,7 @@ export interface SimulationCurveMonitorProps {
   targetTempK?: number;
   statusText?: string;
   xtbFrame?: XtbPreviewFrame;
+  cellRun?: CellCurveRun;
   pesLiveFrame?: { runId: string; step: number; energyHartree?: number | null };
   pesLiveRun?: { runId: string; frames: readonly { step: number; energyHartree?: number | null }[] };
   pesResultFrames?: readonly { step: number; energyHartree?: number | null }[];
@@ -36,7 +39,7 @@ interface RealMdPoint {
   temperatureK?: number;
 }
 
-function buildSegmentedPaths(points: readonly ([number, number] | null)[], baselineY = 84): { lineD: string; areaD: string } {
+function buildSegmentedPaths(points: readonly ([number, number] | null)[], baselineY = 84, linear=false): { lineD: string; areaD: string } {
   const segments: [number, number][][] = [];
   let current: [number, number][] = [];
   for (const pt of points) {
@@ -58,6 +61,12 @@ function buildSegmentedPaths(points: readonly ([number, number] | null)[], basel
       continue;
     }
     let d = `M ${seg[0][0].toFixed(1)} ${seg[0][1].toFixed(1)}`;
+    if (linear) {
+      for(const [x,y] of seg.slice(1)) d+=' L '+x.toFixed(1)+' '+y.toFixed(1);
+      lineParts.push(d);
+      areaParts.push(d+' L '+seg[seg.length-1][0]+' '+baselineY+' L '+seg[0][0]+' '+baselineY+' Z');
+      continue;
+    }
     for (let i = 1; i < seg.length; i++) {
       const [x0, y0] = seg[i - 1];
       const [x1, y1] = seg[i];
@@ -111,7 +120,10 @@ export default function SimulationCurveMonitor({
   pesLiveRun,
   pesResultFrames,
   dynamicsFrame,
+  cellRun,
 }: SimulationCurveMonitorProps) {
+  const cell=cellRun?.frames.length?cellRun:undefined;
+  const [metric,setMetric]=useState<CellMetric>('energyHartree');
   const gradId = useId().replace(/:/g, '');
   const shellRef = useRef<HTMLDivElement>(null);
   const [optHistory, setOptHistory] = useState<RealOptPoint[]>([]);
@@ -329,7 +341,7 @@ export default function SimulationCurveMonitor({
 
   const isDemo = demoActive && !running;
   const effectiveOptHistory = livePesHistory && (running || livePesHistory.length >= optHistory.length) ? livePesHistory : optHistory;
-  const hasRealPoints = mode === 'opt' ? effectiveOptHistory.length > 0 : mdHistory.length > 0;
+  const hasRealPoints = mode === 'opt' ? Boolean(cell) || effectiveOptHistory.length > 0 : mdHistory.length > 0;
   const isExpanded = running || isDemo || (hasRealPoints && !collapsedManually);
 
   // Ensure expanded curve automatically scrolls into view so it is never cut off at the bottom
@@ -340,6 +352,7 @@ export default function SimulationCurveMonitor({
   }, [isExpanded]);
 
   const chart = useMemo(() => {
+    if (cell) return cellCurve(cell,metric,running,maxSteps,statusText);
     const W = 296;
     const X0 = 34;
     const Y_TOP = 12;
@@ -565,10 +578,10 @@ export default function SimulationCurveMonitor({
       caption: running ? '正在等待首个有效能量帧…' : '本帧未返回能量观测值',
       scrubText: () => '',
     };
-  }, [mode, isDemo, demoStep, effectiveOptHistory, mdHistory, maxSteps, targetTempK, running, statusText]);
+  }, [cell, metric, mode, isDemo, demoStep, effectiveOptHistory, mdHistory, maxSteps, targetTempK, running, statusText]);
 
   const { lineD, areaD, tempD, validPts, lastValid } = useMemo(() => {
-    const primary = buildSegmentedPaths(chart.pts, 84);
+    const primary = buildSegmentedPaths(chart.pts, 84, Boolean(cell));
     const temp = buildSegmentedPaths(chart.tempPts, 84);
     const valid = chart.pts
       .map((pt, idx) => (pt ? { pt, idx } : null))
@@ -580,15 +593,15 @@ export default function SimulationCurveMonitor({
       validPts: valid,
       lastValid: valid[valid.length - 1],
     };
-  }, [chart.pts, chart.tempPts]);
+  }, [chart.pts, chart.tempPts, cell]);
 
   const hoveredEntry = hoverIdx !== null && chart.pts[hoverIdx] ? { pt: chart.pts[hoverIdx]!, idx: hoverIdx } : null;
 
-  const handlePointerMove = (event: React.PointerEvent<SVGSVGElement>) => {
+  const nearestPoint = (event: React.MouseEvent<SVGSVGElement>) => {
     if (!validPts.length) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    if (!rect.width) return;
-    const svgX = ((event.clientX - rect.left) / rect.width) * 338;
+    const matrix=event.currentTarget.getScreenCTM();
+    if (!matrix) return;
+    const svgX = new DOMPoint(event.clientX,event.clientY).matrixTransform(matrix.inverse()).x;
     let nearest = validPts[0];
     let minDist = Math.abs(nearest.pt[0] - svgX);
     for (const item of validPts) {
@@ -598,15 +611,18 @@ export default function SimulationCurveMonitor({
         nearest = item;
       }
     }
-    setHoverIdx(nearest.idx);
+    return nearest.idx;
   };
 
-  return (
+  const replay=cell?.onSelect;
+  const selected=cell?.selected;
+  return (<>
     <div
       ref={shellRef}
       className="opus-curve-shell"
       data-testid={`opus-curve-monitor-${mode}`}
       data-expanded={isExpanded}
+      data-cell-result={cell&&!running||undefined}
       data-running={running || isDemo}
     >
       {!isExpanded ? (
@@ -666,7 +682,7 @@ export default function SimulationCurveMonitor({
                   <button
                     type="button"
                     className="opus-curve-preview-btn"
-                    onClick={() => setCollapsedManually(true)}
+                    onClick={() => { if (selected!==undefined) replay?.(cell!.frames.length-1); setCollapsedManually(true); }}
                     title="收起曲线区"
                   >
                     <ChevronUp size={11} aria-hidden="true" />
@@ -698,8 +714,10 @@ export default function SimulationCurveMonitor({
               className="opus-curve-svg"
               viewBox="0 0 338 92"
               role="img"
-              aria-label={mode === 'opt' ? '预优化实时能量曲线' : '分子动力学实时能量曲线'}
-              onPointerMove={handlePointerMove}
+              aria-label={cell?'变晶曲线 · '+cellMetrics[metric][0]:mode === 'opt' ? '预优化实时能量曲线' : '分子动力学实时能量曲线'}
+              preserveAspectRatio={cell?'none':undefined}
+              onPointerMove={event=>setHoverIdx(nearestPoint(event)??null)}
+              onClick={replay?event=>{const idx=nearestPoint(event); if(idx!==undefined)replay(idx);}:undefined}
               onPointerLeave={() => setHoverIdx(null)}
             >
               <defs>
@@ -723,6 +741,10 @@ export default function SimulationCurveMonitor({
                   <circle cx={lastValid.pt[0]} cy={lastValid.pt[1]} r="2.8" fill="var(--opus-accent, #1a8372)" />
                 </>
               )}
+              {cell && validPts.length<60 && validPts.map(({idx,pt})=>
+                <circle key={idx} cx={pt[0]} cy={pt[1]} r={idx===selected?4:2.3} fill="var(--opus-accent)" />)}
+              {selected!==undefined&&chart.pts[selected]&&<line className="opus-curve-scrub-line"
+                x1={chart.pts[selected]![0]} x2={chart.pts[selected]![0]} y1="10" y2="84"/>}
               {hoveredEntry && (
                 <>
                   <line x1={hoveredEntry.pt[0]} y1="10" x2={hoveredEntry.pt[0]} y2="84" className="opus-curve-scrub-line" />
@@ -753,9 +775,19 @@ export default function SimulationCurveMonitor({
 
           <div className="opus-curve-foot">
             <span>{chart.caption}</span>
+            {cell&&<select aria-label="变晶曲线指标" value={metric} onChange={e=>setMetric(e.target.value as CellMetric)}>
+              {Object.entries(cellMetrics).map(([key,[name]])=><option key={key} value={key}>{name}</option>)}
+            </select>}
           </div>
+          {cell&&replay&&cell.frames.length>1&&<div className="cell-curve-replay">
+            <input type="range" aria-label="回看变晶帧" min={0} max={cell.frames.length-1}
+              value={selected??cell.frames.length-1} onChange={event=>replay(event.target.valueAsNumber)} />
+            {selected!==undefined&&<button type="button" className="opus-curve-preview-btn"
+              onClick={()=>replay(cell.frames.length-1)}>返回末帧</button>}
+          </div>}
         </div>
       )}
     </div>
-  );
+    {cell&&<CellChanges run={cell}/>}
+    </>);
 }

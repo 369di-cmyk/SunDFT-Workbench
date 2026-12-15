@@ -82,7 +82,7 @@ def restore(archive, corresponding):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--archive', type=Path, help='2.2.6 app-source ZIP')
+    parser.add_argument('--archive', type=Path, help='2.2.7 app-source ZIP')
     parser.add_argument('--corresponding-archive', type=Path, help='2.2.3 source-code ZIP')
     args = parser.parse_args()
     restore(args.archive, args.corresponding_archive)

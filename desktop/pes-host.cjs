@@ -1,5 +1,6 @@
 'use strict';
 const { readUtf8Chunks } = require('./utf8-stream.cjs');
+const { canRestartTs, isBroydenStop, restartPlan } = require('./pes-broyden-recovery.cjs');
 
 const path = require('node:path');
 const { createHash } = require('node:crypto');
@@ -23,10 +24,11 @@ const PES_SOLVER_PROCESS_BYTES = 256 * 1024 ** 2;
 const RESIDENT_SCHEMA = 'es-pes-resident/v1';
 const candidateFailureCodes = new Set(['PES_XTB_SCC', 'PES_XTB_GEOMETRY', 'PES_XTB_EVALUATION',
   'XTB_PERIODIC_NONFINITE_RESULT', 'PES_OPT_LINE_SEARCH', 'PES_OPT_COORDINATE', 'PES_NET_GEOMETRY']);
-const DEFAULT_PREPARATION = { operation: 'opt', algorithm: 'tric', method: 'gfn2' };
+const DEFAULT_PREPARATION = { operation: 'opt', algorithm: 'tric-rfo', method: 'gfn2' };
 const residentProfile = request => ({
   operation: request.operation, algorithm: request.algorithm,
   parameters: { executionProfile: request.parameters?.executionProfile },
+  ...(request.cellOpt?.enabled ? { cellOpt: { enabled: true } } : {}),
 });
 const residentProfileKey = profile => JSON.stringify(profile);
 const declareResident = (command, data = {}) => JSON.stringify({ schema: RESIDENT_SCHEMA, command, ...data }) + '\n';
@@ -63,12 +65,14 @@ function displayGeometryParts(structure) {
 }
 
 function displayGeometryFingerprinter(structure, { metadata, start, end } = displayGeometryParts(structure)) {
-  return positions => {
+  return (positions, cell) => {
     const atoms=metadata.map((atom, index) => {
       const {x,y,z}=structure.atoms[index];
       return `[${atom},${JSON.stringify(positions?.[index] ?? [x,y,z])}]`;
     });
-    return createHash('sha256').update(start + atoms.join(',') + end).digest('hex');
+    const suffix = cell ? `],${JSON.stringify([structure.charge ?? 0, structure.multiplicity ?? 1,
+      { ...structure.cell, ...cell }]).slice(1)}` : end;
+    return createHash('sha256').update(start + atoms.join(',') + suffix).digest('hex');
   };
 }
 
@@ -131,7 +135,7 @@ function createPesHost({ spawn, spawnResident, resolveRuntime, resolveXtbRuntime
       return fingerprints;
     });
     for (const frame of frames) {
-      const fingerprint = session.fingerprintDisplayGeometry(frame.positions);
+      const fingerprint = session.fingerprintDisplayGeometry(frame.positions, frame.cell);
       for (const target of targets) target.add(fingerprint);
     }
   }
@@ -148,7 +152,7 @@ function createPesHost({ spawn, spawnResident, resolveRuntime, resolveXtbRuntime
     for (const session of sessions.values()) {
       if (session.owner !== owner || session.ownerClosed || !session.child) continue;
       const hashes = session.displayFrames.get(request.stamp.documentId);
-      const trustedPreview = session.optPreviewOnly && request.stamp.documentId === `${session.request.runIdentity.runId}:opt`
+      const trustedPreview = session.optPreviewOnly && !session.request.cellOpt?.enabled && request.stamp.documentId === `${session.request.runIdentity.runId}:opt`
         && isDeepStrictEqual(session.displayParts, previewParts ??= displayGeometryParts(request.structure))
         && session.publishedOptPreviews.some(frame => frame.positions.every(([x, y, z], index) => {
           const atom = request.structure.atoms[index];
@@ -181,6 +185,7 @@ function createPesHost({ spawn, spawnResident, resolveRuntime, resolveXtbRuntime
     if (!frame || session.ownerClosed || session.failure) return;
     session.lastOptPreviewAt = performance.now();
     session.publishedOptPreviews.push(frame);
+    if (frame.cell) registerDisplayFrames(session, [frame], [`${session.request.runIdentity.runId}:opt`]);
     send(session, 'frame', { frame });
   }
 
@@ -623,7 +628,8 @@ function createPesHost({ spawn, spawnResident, resolveRuntime, resolveXtbRuntime
     const result = fallback(session, status) ?? (knownCandidateCause ? terminal.result : undefined);
     const missingLibrary = !session.liveFrames.size && typeof code === 'number' && (code >>> 0) === 0xC0000135;
     const instructionFailure = unsupportedInstruction(code) || session.failure?.code === 'PES_NATIVE_INSTRUCTION';
-    const message = instructionFailure ? unsupportedInstructionMessage
+    const message = session.broydenStop ? 'xTB 电子自洽求解异常中止。请检查结构及电荷、自旋设置。'
+      : instructionFailure ? unsupportedInstructionMessage
       : missingLibrary ? 'PES 运行库加载失败，Windows 找不到所需的动态库。'
       : !session.child ? '无法启动 PES 计算。' : 'PES 工作进程未返回有效终态。';
     const detail = [errorDetail(session.failure), session.stopTransportError,
@@ -677,6 +683,15 @@ function createPesHost({ spawn, spawnResident, resolveRuntime, resolveXtbRuntime
     clearTimeout(session.killTimer);
     await session.output;
     if (session.optPreviewOnly) flushOptPreview(session);
+    // Native ERROR STOP bypasses the Python exception handler. Wait for close
+    // and all validated packets before deciding whether a restart is safe.
+    if ((session.restartTs || session.tsRecovery) && !session.terminal && !session.failure && !session.userStop) {
+      const fatal = await isBroydenStop(session, code, signal, fs).catch(() => false);
+      if (fatal && !session.userStop && !disposed) {
+        session.failure = Object.assign(new Error('libxtb Broyden ERROR STOP'), { code: 'PES_XTB_SCC' });
+        session.broydenStop = true;
+      }
+    }
     let outcome = closeResult(session, code, signal);
     let attemptedDiagnostics = false;
     async function saveDiagnostics() {
@@ -692,6 +707,28 @@ function createPesHost({ spawn, spawnResident, resolveRuntime, resolveXtbRuntime
       }
     }
     await saveDiagnostics();
+    if (session.broydenStop && session.restartTs && !outcome.diagnosticWarning) {
+      const restart = session.restartTs;
+      session.restartTs = undefined;
+      try {
+        const plan = restartPlan(session.request, session.liveFrames);
+        if (plan && !session.userStop && !disposed && performance.now() < session.recoveryDeadline) {
+          const next = await workspace();
+          await checkDirectory(next.directory, next.identity, fs);
+          if (!session.userStop && !disposed) {
+            restart(next, plan);
+            return;
+          }
+        }
+      } catch (error) {
+        session.failure = error;
+      }
+      if (session.userStop) session.failure = undefined;
+      outcome = closeResult(session, code, signal);
+    }
+    if (session.tsRecovery && outcome.result) {
+      outcome.result.provenance = { ...outcome.result.provenance, nativeRecovery: session.tsRecovery.record };
+    }
     if(session.batch){
       try {
         await session.batch.onTerminal({ ...outcome, nativeStarted:!!session.child,
@@ -704,7 +741,7 @@ function createPesHost({ spawn, spawnResident, resolveRuntime, resolveXtbRuntime
     await saveDiagnostics();
     let terminalRecord, numericAssets;
     const identity = session.request.runIdentity;
-    const standaloneOpt = isStandaloneOpt(session.request);
+    const standaloneOpt = isStandaloneOpt(session.request) && !session.request.cellOpt?.enabled;
     const durable = outcome.status === 'completed' && !['opt', 'singlepoint'].includes(session.request.operation);
     if (pagedTerminalFrames && !session.batch && !standaloneOpt && outcome.result
       && (durable || outcome.result.frames.length > 1 || session.numericFiles)) {
@@ -780,7 +817,8 @@ function createPesHost({ spawn, spawnResident, resolveRuntime, resolveXtbRuntime
       }
       const frames = outcome.result?.frames;
       noteOptimizationTiming(session, { phase: 'terminal-published' });
-      if (pagedTerminalFrames && !session.batch && !session.ownerClosed && standaloneOpt && frames?.length > 1) {
+      if (pagedTerminalFrames && !session.batch && !session.ownerClosed && standaloneOpt
+        && session.request.parameters.adaptiveRelay !== true && frames?.length > 1) {
         // The standalone model OPT consumer takes only the last valid result.
         send(session, 'terminal', { workerSettled: true, ...outcome,
           result: { ...outcome.result, frames: [frames.at(-1)] } });
@@ -803,7 +841,10 @@ function createPesHost({ spawn, spawnResident, resolveRuntime, resolveXtbRuntime
     assert(!session.terminal, 'Worker produced PES output after terminal');
     const knownFrames = packet?.event === 'terminal' && session.terminalOnlyFrames.size
       ? new Map([...session.liveFrames, ...session.terminalOnlyFrames]) : session.liveFrames;
-    const value = validateEvent(packet, session.request, session.nextWorkerEvent++, knownFrames);
+    const value = session.tsRecovery
+      ? session.tsRecovery.accept(packet)
+      : validateEvent(packet, session.request, session.nextWorkerEvent++, knownFrames);
+    if (!value) return;
     if (value.event === 'terminal') {
       const finalFrames = new Map(value.result?.frames.map(frame => [frame.id, frame]));
       for (const [id, frame] of session.liveFrames) {
@@ -841,6 +882,34 @@ function createPesHost({ spawn, spawnResident, resolveRuntime, resolveXtbRuntime
       assert(!session.scanPoints.has(value.point.pointIndex), 'Duplicate live PES scan point');
       session.scanPoints.set(value.point.pointIndex, value.point);
       send(session, 'scan-point', { point: value.point });
+    } else if (value.event === 'relay-reset') {
+      const { keepThroughFrameId } = value;
+      assert(!session.terminalOnlyFrames.size && (keepThroughFrameId === null
+        || session.liveFrames.has(keepThroughFrameId)), 'Unexpected PES relay reset boundary');
+      const series = new Set();
+      let retain = keepThroughFrameId !== null;
+      for (const [id, frame] of session.liveFrames) {
+        series.add(frame.seriesId);
+        if (!retain) session.liveFrames.delete(id);
+        if (id === keepThroughFrameId) retain = false;
+      }
+      if (session.pendingOptPreview && !session.liveFrames.has(session.pendingOptPreview.id)) {
+        clearTimeout(session.optPreviewTimer);
+        session.optPreviewTimer = session.pendingOptPreview = undefined;
+      }
+      if (session.publishedOptPreviews) {
+        session.publishedOptPreviews = session.publishedOptPreviews.filter(frame => session.liveFrames.has(frame.id));
+      }
+      const runId = session.request.runIdentity.runId;
+      for (const seriesId of series) {
+        const alias = `${runId}:${seriesId}`;
+        session.displayFrames.delete(alias);
+        if (alias === session.request.sourceDocumentId) {
+          session.displayFrames.set(alias, new Set([session.fingerprintDisplayGeometry()]));
+        }
+        registerDisplayFrames(session, [...session.liveFrames.values()].filter(frame => frame.seriesId === seriesId), [alias]);
+      }
+      send(session, 'relay-reset', { keepThroughFrameId });
     } else if (value.event === 'terminal-frame') {
       assert(pagedTerminalFrames && !session.batch && !session.liveFrames.has(value.frame.id)
         && !session.terminalOnlyFrames.has(value.frame.id), 'Duplicate or unexpected PES terminal-only frame');
@@ -885,6 +954,36 @@ function createPesHost({ spawn, spawnResident, resolveRuntime, resolveXtbRuntime
     }
   }
 
+  function dispatchProcess(session, worker, workerRequest, runtime, owned) {
+    const { request, batch } = session;
+    const child = session.child = spawn(worker.executable, worker.args, {
+      cwd: owned.directory, shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
+      env: workerEnvironment(worker, owned.directory, request.threads),
+    });
+    session.reader = ndjson(packet => {
+      session.output = session.output.then(() => { if (!session.failure) return observe(session, packet); })
+        .catch(error => rejectOutput(session, error));
+    });
+    child.stdout.on('data', chunk => {
+      if (session.failure || session.finalizing) return;
+      try { if(batch)session.release?.consumeOutput?.(chunk.length); session.reader.write(chunk); } catch (error) { rejectOutput(session, error); }
+    });
+    readUtf8Chunks(child.stderr, text => {
+      // Full library output is kept by the worker in its job log. Retain
+      // an excerpt of bootstrap errors without using it as a run limit.
+      session.stderr = (session.stderr + text).slice(-8192);
+    });
+    child.stdout.on('error', error => receiveFailure(session, error));
+    child.stderr.on('error', error => {
+      session.stderr = (session.stderr + '\nstderr: ' + errorDetail(error)).slice(-8192);
+      report('PES_STDERR_FAILED', errorDetail(error));
+    });
+    child.stdin.on('error', error => { if (!session.userStop && !session.terminal) rejectOutput(session, error); });
+    child.once('error', error => rejectOutput(session, error));
+    child.once('close', (code, signal) => { void finish(session, code, signal); });
+    child.stdin.write(JSON.stringify({ request: workerRequest, runtime, workspace: owned.directory }) + '\n');
+  }
+
   async function startOwned(owner, raw, beforeStart, batch) {
     assert(!disposed && Number.isSafeInteger(owner) && owner >= 0 && !closedOwners.has(owner), 'PES owner is unavailable');
     const request = validateStart(raw), key = sessionKey(owner, request.runIdentity);
@@ -895,7 +994,7 @@ function createPesHost({ spawn, spawnResident, resolveRuntime, resolveXtbRuntime
     const session = { owner, key, request, batch, abort: new AbortController(), nextWorkerEvent: 0, nextEvent: 0,
       liveFrames: new Map(), terminalOnlyFrames: new Map(), pathRecords: new Map(), scanPoints: new Map(), displayFrames: new Map(), output: Promise.resolve(), stderr: '' };
     if (request.operation === 'opt' && !batch) session.optStarted = performance.now();
-    if (pagedTerminalFrames && !batch && isStandaloneOpt(request)) {
+    if (pagedTerminalFrames && !batch && isStandaloneOpt(request) && request.parameters.adaptiveRelay !== true) {
       session.optPreviewOnly = true;
       session.lastOptPreviewAt = -Infinity;
       session.publishedOptPreviews = [];
@@ -978,6 +1077,32 @@ function createPesHost({ spawn, spawnResident, resolveRuntime, resolveXtbRuntime
       await checkDirectory(owned.directory, owned.identity, fs);
       beforeStart();
       if (signal.aborted) throw new Error('PES start stopped');
+      if (resident && !batch && canRestartTs(request)) {
+        const launched = performance.now();
+        session.recoveryDeadline = launched + 120000;
+        session.restartTs = (next, plan) => {
+          session.workspace = next;
+          session.tsRecovery = plan;
+          session.failure = session.residentWorker = session.child = undefined;
+          session.launch = { ...session.launch, resident: false };
+          session.broydenStop = false;
+          session.stderr = '';
+          session.finalizing = false;
+          try {
+            dispatchProcess(session, worker, { ...workerRequest, structure: plan.request.structure,
+              parameters: { ...workerRequest.parameters, maxSteps: plan.request.parameters.maxSteps } },
+            { ...runtime, broydenRestart: { ...plan.reference,
+              originalAttemptSeconds: (performance.now() - launched) / 1000,
+              expiresAtMs: Date.now() + session.recoveryDeadline - performance.now() } }, next);
+          } catch (error) {
+            if (session.child) rejectOutput(session, error);
+            else {
+              session.failure = error;
+              void finish(session);
+            }
+          }
+        };
+      }
       if (spawnResident && (resident || tblite || net)) {
         const profile = residentProfile(request);
         const stage = batch?.stage;
@@ -1002,32 +1127,7 @@ function createPesHost({ spawn, spawnResident, resolveRuntime, resolveXtbRuntime
         return;
       }
       noteOptimizationTiming(session, { phase: 'worker-readiness', workerMode: 'process' });
-      const child = session.child = spawn(worker.executable, worker.args, {
-        cwd: owned.directory, shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
-        env: workerEnvironment(worker, owned.directory, request.threads),
-      });
-      session.reader = ndjson(packet => {
-        session.output = session.output.then(() => { if (!session.failure) return observe(session, packet); })
-          .catch(error => rejectOutput(session, error));
-      });
-      child.stdout.on('data', chunk => {
-        if (session.failure || session.finalizing) return;
-        try { if(batch)session.release?.consumeOutput?.(chunk.length); session.reader.write(chunk); } catch (error) { rejectOutput(session, error); }
-      });
-      readUtf8Chunks(child.stderr, text => {
-        // Full library output is kept by the worker in its job log. Retain
-        // an excerpt of bootstrap errors without using it as a run limit.
-        session.stderr = (session.stderr + text).slice(-8192);
-      });
-      child.stdout.on('error', error => receiveFailure(session, error));
-      child.stderr.on('error', error => {
-        session.stderr = (session.stderr + '\nstderr: ' + errorDetail(error)).slice(-8192);
-        report('PES_STDERR_FAILED', errorDetail(error));
-      });
-      child.stdin.on('error', error => { if (!session.userStop && !session.terminal) rejectOutput(session, error); });
-      child.once('error', error => rejectOutput(session, error));
-      child.once('close', (code, signal) => { void finish(session, code, signal); });
-      child.stdin.write(JSON.stringify({ request: workerRequest, runtime, workspace: owned.directory }) + '\n');
+      dispatchProcess(session, worker, workerRequest, runtime, owned);
       send(session, 'started', { resourceGrant: actual });
       noteOptimizationTiming(session, { phase: 'worker-dispatched' });
     } catch (error) {

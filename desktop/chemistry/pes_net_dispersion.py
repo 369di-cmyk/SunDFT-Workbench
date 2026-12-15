@@ -33,6 +33,9 @@ _ELIGIBLE = {
     'pet-mad-1.6-xs': ('pet-mad-1.6-xs', None, 'upet', frozenset({
         'd38a16b115f6f1f5a8e9d0f0aeed22272eea7f26b3773d46b052c970f58853a8',
     })),
+    'pet-mad-1.6-s': ('pet-mad-1.6-s', None, 'upet', frozenset({
+        '3f52e97c459b2a28a94fc49b8a2f9a92551231a0ea4f5b5db2396f12d8ffa1e9',
+    })),
     'mace-mh1-omat-pbe': ('mace-mh-1', 'omat_pbe', 'mace-torch', _MH_WEIGHTS),
     'mace-mh1-oc20': ('mace-mh-1', 'oc20_usemppbe', 'mace-torch', _MH_WEIGHTS),
     'orb-v3-omat': ('orb-v3-omat', None, 'orb-models', frozenset({
@@ -103,7 +106,7 @@ def recipe(packet, assets):
                 or not isinstance(weight, str) or weight not in approved[3]):
             raise ValueError('此 NET 模型的实际权重或计算头不支持请求的外加色散。')
         expected = PBE_BJ
-        if model == 'pet-mad-1.6-xs':
+        if model in ('pet-mad-1.6-xs', 'pet-mad-1.6-s'):
             expected = R2SCAN_BJ
         elif model == 'mace-mh1-oc20' and 'method' in packet['dispersion']:
             expected = RPBE_ZERO

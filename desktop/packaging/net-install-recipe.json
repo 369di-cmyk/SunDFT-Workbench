@@ -1776,6 +1776,28 @@
           "sha256": "fab8b8713c832f31a2a853aaa22fd638be8a369cbf5095e6b3e982a18d10e93a",
           "source": "https://github.com/ACEsuit/mace-foundations/releases/tag/mace_polar_1",
           "version": "mace_polar_1"
+        },
+        "pet-mad-1.6-s": {
+          "bytes": 113487103,
+          "fileName": "pet-mad-s-v1.6.0.ckpt",
+          "license": "BSD-3-Clause",
+          "licenseUrl": "https://github.com/lab-cosmo/upet/blob/v0.3.1/LICENSE",
+          "mirrorUrl": "https://hf-mirror.net/lab-cosmo/upet/resolve/06774bd774562c6f801024f380c5af3026c66b60/models/pet-mad-s-v1.6.0.ckpt",
+          "sha256": "3f52e97c459b2a28a94fc49b8a2f9a92551231a0ea4f5b5db2396f12d8ffa1e9",
+          "source": "https://huggingface.co/lab-cosmo/upet/blob/06774bd774562c6f801024f380c5af3026c66b60/models/pet-mad-s-v1.6.0.ckpt",
+          "url": "https://huggingface.co/lab-cosmo/upet/resolve/06774bd774562c6f801024f380c5af3026c66b60/models/pet-mad-s-v1.6.0.ckpt",
+          "version": "1.6.0"
+        },
+        "pet-omol-s": {
+          "bytes": 114495843,
+          "fileName": "pet-omol-s-v1.0.0.ckpt",
+          "license": "BSD-3-Clause",
+          "licenseUrl": "https://github.com/lab-cosmo/upet/blob/v0.3.1/LICENSE",
+          "mirrorUrl": "https://hf-mirror.net/lab-cosmo/upet/resolve/d70dab0dac037efdfd10835ff228fd69877ebdc8/models/pet-omol-s-v1.0.0.ckpt",
+          "sha256": "9a78baeb288751490bb351371fc4df41505b7165b6f74ef2d61125d28fe3d298",
+          "source": "https://huggingface.co/lab-cosmo/upet/blob/d70dab0dac037efdfd10835ff228fd69877ebdc8/models/pet-omol-s-v1.0.0.ckpt",
+          "url": "https://huggingface.co/lab-cosmo/upet/resolve/d70dab0dac037efdfd10835ff228fd69877ebdc8/models/pet-omol-s-v1.0.0.ckpt",
+          "version": "1.0.0"
         }
       },
       "legacySharedViews": {
@@ -2125,9 +2147,16 @@
         "orbmol-v2": {
           "assetId": "orbmol-v2"
         },
+        "pet-mad-1.6-s": {
+          "assetId": "pet-mad-1.6-s",
+          "externalDispersion": "r2scan-d3-bj"
+        },
         "pet-mad-1.6-xs": {
           "assetId": "pet-mad-1.6-xs",
           "externalDispersion": "r2scan-d3-bj"
+        },
+        "pet-omol-s": {
+          "assetId": "pet-omol-s"
         }
       },
       "packages": {

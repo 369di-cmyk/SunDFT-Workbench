@@ -579,6 +579,7 @@ function createTaskSystemHost(dependencies) {
 			onChanged: notifyChanged
 		});
 		context.monitoring = createMonitoring({
+			isPreparingInput: runId => context.submission?.isPreparingInput(runId) ?? false,
 			taskOwned: taskId => context.resultAdoption?.pinned(taskId) || false,
 			finalPreparation: taskId => context.resultAdoption?.finalPreparation(taskId),
 			trackDisplayPreparation: (taskId, promise) => context.resultAdoption?.trackDisplay(taskId, promise),
@@ -1038,6 +1039,7 @@ function createTaskSystemHost(dependencies) {
 							directory: current.root,
 							libraryId: current.libraryId,
 							protocol,
+							supportedCapabilities,
 							processIdentity: context.identity,
 							probeProcessIdentity: probe,
 							beforeWrite: (value) =>
@@ -1926,6 +1928,7 @@ function createTaskSystemHost(dependencies) {
 				settings,
 				dependencies,
 				protocol,
+				supportedCapabilities,
 				probe,
 				jobs: new Set(jobs),
 				targetOverride:input.target,
@@ -2159,6 +2162,7 @@ function createTaskSystemHost(dependencies) {
 					settings,
 					dependencies,
 					protocol,
+					supportedCapabilities,
 					probe,
 					owners,
 					jobs: existingJobs,

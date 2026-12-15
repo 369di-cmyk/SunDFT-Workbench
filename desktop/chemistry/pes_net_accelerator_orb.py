@@ -123,7 +123,8 @@ def predict_orb_batch(calc, structures, model, torch, *, gradient=True, details=
 class OrbEnergyForce:
     def __init__(self, torch, calc, model, atom_count):
         from pes_net_cuda_failure import require_warp_cuda
-        if torch.device(calc.device).type == 'cuda':
+        if torch.device(calc.device).type == 'cuda' and not (
+                model == 'orbmol-v2' and calc.edge_method == 'knn_brute_force'):
             require_warp_cuda(calc.device)
         from orb_models.common.atoms.batch.graph_batch import AtomGraphs
         from orb_models.common.models import nn_util, segment_ops
@@ -153,7 +154,10 @@ class OrbEnergyForce:
             edge_method=calc.edge_method, half_supercell=calc.half_supercell,
             device=calc.device,
         ).to(calc.device)
-        if self.molecular and not atoms.pbc.any() and self.torch.are_deterministic_algorithms_enabled():
+        # The brute-force adapter already emits stable, distance-ordered
+        # molecular edges. Reordering them changes the vendor's FP32 sum.
+        if (self.molecular and not atoms.pbc.any() and calc.edge_method != 'knn_brute_force'
+                and self.torch.are_deterministic_algorithms_enabled()):
             self._order_molecular_edges(batch)
         return vars(batch)
 

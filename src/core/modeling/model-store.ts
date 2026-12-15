@@ -3,7 +3,8 @@ import type { Atom, Bond, Structure, Vector3 } from '../types';
 import { elementSymbol } from '../elements';
 import { clearStaleElectronicStateSuggestion, editableImportedStructureElectronicState, isCurrentElectronicStateSuggestion } from '../base-electronic-state';
 import { bondEvidenceGeometryKey, clearBondEvidence } from '../bond-semantics';
-import { perceivePeriodicConnections, requireConfirmedPeriodicity } from '../periodic';
+import { cellInverse, perceivePeriodicConnections, requireConfirmedPeriodicity } from '../periodic';
+import { assertSurfaceCellChange, assertSurfaceFrozenAtoms } from './surface-cell';
 import { createBuilderDraft, validateExplicitBonds, commitBuilderTransaction, executeBuilderCommand, type BuilderAssignments, type BuilderDraft } from '../builder-draft';
 import { builderCoordinateValue, builderRotate, builderVector, editBuilderGeometry, transformBuilderSelection } from '../builder-geometry';
 import { assertBuilder2DStereoPreserved, assertBuilderStereoPreserved, refreshBuilderStereoAfterNativeChange, updateBuilderStereo } from '../builder-stereo';
@@ -1439,7 +1440,17 @@ export function createModelStore(initial: Structure | null = null, assignments: 
           if(result.atoms.length!==structure.atoms.length||result.atoms.some((atom,index)=>
             atom.id!==structure.atoms[index].id||atom.element!==structure.atoms[index].element||![atom.x,atom.y,atom.z].every(Number.isFinite)))
             throw new Error('优化结果的原子身份、顺序或坐标无效。');
-          if(!deepJsonEqual(result.cell, structure.cell))throw new Error('优化结果的固定晶胞与原结构不一致。');
+          if(command.variableCell){
+            const before=structure.cell,after=result.cell;
+            if(!before||!after||!deepJsonEqual(after,{...before,vectors:after.vectors}))
+              throw new Error('变晶结果的周期方向或晶胞来源与原结构不一致。');
+            cellInverse(after);
+            if (!before.pbc.every(Boolean)) {
+              assertSurfaceCellChange(structure, after);
+              assertSurfaceFrozenAtoms(structure, after, result.atoms.map(({x,y,z})=>[x,y,z]), getFrozenAtomIds(current));
+            }
+            structure.cell=clone(after);
+          }else if(!deepJsonEqual(result.cell, structure.cell))throw new Error('优化结果的固定晶胞与原结构不一致。');
           structure.atoms=structure.atoms.map((atom,index)=>{
             const {x,y,z}=result.atoms[index];return {...atom,x,y,z};
           });
@@ -1776,7 +1787,7 @@ export function createModelStore(initial: Structure | null = null, assignments: 
         } else movable=requireStamp(frame.stamp);
         const coordinates=effectiveModelCoordinates(current);
         if(ase){
-          if(periodic&&!requireConfirmedPeriodicity(structure).pbc.every(Boolean))throw new Error('此固定晶胞 ASE MD后端目前需要启用 XYZ 三个周期轴。');
+          if(periodic&&!requireConfirmedPeriodicity(structure).pbc.every(Boolean)&&isXtbMethod(ase.method))throw new Error('固定晶胞 xTB MD 需要 XYZ 周期，请改用周期 NET。');
           if(!deepJsonEqual(movable, getMovableAtomIds(current,'all'))||!deepJsonEqual(ase.frozenAtomIds, getFrozenAtomIds(current)))throw new Error('ASE MD固定原子与当前文档冻结定义不符。');
           if(coordinates.some(row=>row.action!=='freeze'))throw new Error('ASE MD不能接管扫描定义。');
         }
@@ -2154,7 +2165,9 @@ export function createModelStore(initial: Structure | null = null, assignments: 
         const frameIdentity=projectedFrame?.identity??(!projectedBase?defaultFrameBondIdentity(current):undefined);
         const commands=method==='execute'?[args[0] as ModelCommand]:method==='executeBatch'?args[0] as ModelCommand[]:undefined;
         const frameSelection=projectedSelection??current.selection;
-        if(commands?.length&&frameIdentity&&commands.every(command=>isFrameBondCommand(command,frameSelection))){
+        // Isolated scientific runs own their candidate graph and issued stamps.
+        // Only a view edit may project to a separate display-only scratch store.
+        if(!runtimeSource&&commands?.length&&frameIdentity&&commands.every(command=>isFrameBondCommand(command,frameSelection))){
           const raw=clone(projectedFrame?.document??current);
           if(projectedBase)raw.draft.structure=clone(projectedBase);
           const shown=clone(applyFrameBondOverride(current,raw,frameIdentity));

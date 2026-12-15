@@ -32,6 +32,8 @@ export interface NetInstallWeight {
   bytes?: number;
   host?: string;
   downloadUrl?: string;
+  officialDownloadUrl?: string;
+  mirrorDownloadUrl?: string;
   installedPath?: string;
   origin?: 'local'|'download'|'verified';
   mirrorAvailable?: boolean;

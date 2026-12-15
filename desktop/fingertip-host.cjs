@@ -139,14 +139,16 @@ function validateRestart(restart, operation, atomCount, label) {
 
 function validateFingerOptimization(settings) {
   const { optimizer, convergencePreset, fmaxHartreePerBohr, maxOptimizerStep, relax, finalRelax, interactiveBudgetMs } = settings;
-  assert((optimizer === undefined || ['lbfgs', 'fire2'].includes(optimizer)) &&
+  assert((optimizer === undefined || ['lbfgs','fire2','tric-rfo','tric','sqnm','bfgs','precon-exp'].includes(optimizer)) &&
     (convergencePreset === undefined || ['loose', 'medium', 'tight', 'custom'].includes(convergencePreset)) &&
     (convergencePreset !== 'custom' || Number.isFinite(fmaxHartreePerBohr) && fmaxHartreePerBohr > 0) &&
     (maxOptimizerStep === undefined || Number.isFinite(maxOptimizerStep) && maxOptimizerStep > 0),
   'FINGERTIP_INPUT: 优化器、收敛阈值或最大步长无效。');
   assert((relax === undefined || index(relax)) && (finalRelax === undefined || index(finalRelax) && finalRelax > 0),
     'FINGERTIP_INPUT: 交互或松手优化步数无效。');
-  assert(interactiveBudgetMs === undefined || relax === 5 && interactiveBudgetMs === 40,
+  assert(settings.releaseOptimizer===undefined||['tric-rfo','tric','sqnm','lbfgs','fire2','bfgs','precon-exp'].includes(settings.releaseOptimizer),'Invalid release optimizer');
+  assert(settings.adaptiveBudget === undefined || typeof settings.adaptiveBudget === 'boolean','Invalid adaptive interaction budget');
+  assert(interactiveBudgetMs === undefined || Number.isFinite(interactiveBudgetMs) && interactiveBudgetMs > 0,
     'FINGERTIP_INPUT: 轻量交互预算与默认步数不匹配。');
 }
 
@@ -159,6 +161,7 @@ function validatedStart(raw, defaultDevice) {
     plain(raw.operation === 'finger' ? raw.finger : raw.card), 'FINGERTIP_INPUT: 起始快照或任务配方不完整。');
   const request = copyRequest(raw);
   if (request.operation === 'finger') validateFingerOptimization(request.finger);
+  if (request.operation === 'optimize') validateFingerOptimization(request.card);
   const { level, structure, charge, multiplicity } = request;
   const net = NET_METHODS.includes(level.method);
   const dispersion = validateNetDispersion(level.method, level.dispersion);

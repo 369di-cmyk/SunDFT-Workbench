@@ -1,3 +1,4 @@
+import { NetPeriodicityNote } from '../modeling/NetPeriodicityNote';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {XtbResourceOverrideField} from '../TaskResourceFields';
 import {validXtbResourceOverride} from '../../modeling/resource-preferences';
@@ -329,8 +330,8 @@ export default function PesWorkspace(props: PesWorkspaceProps) {
   const stop = (runId: string) => { void controller.stop(groupId, runId).catch(report); };
   const ts = group.ts, values = ts.parametersByAlgorithm[ts.algorithm] ?? {};
   const periodic=Boolean(geometry.structure.cell?.pbc.some(Boolean));
-  const tsAlgorithms = periodic ? Object.fromEntries(Object.entries(PES_ALGORITHMS.ts).filter(([algorithm]) =>
-    periodicPesOperationAvailable(sharedMethod.method, 'ts', algorithm))) : PES_ALGORITHMS.ts;
+  const tsAlgorithms = Object.fromEntries(Object.entries(PES_ALGORITHMS.ts).filter(([algorithm]) =>
+    periodic ? periodicPesOperationAvailable(sharedMethod.method, 'ts', algorithm) : algorithm !== 'exp-prfo'));
   const tsAlgorithmSelected = Object.hasOwn(tsAlgorithms, ts.algorithm);
   const showHessianSettings = !isPesNetMethod(sharedMethod.method) || periodic &&
     (periodicPesOperationAvailable(sharedMethod.method, 'ts') || periodicPesOperationAvailable(sharedMethod.method, 'hessian'));
@@ -394,16 +395,21 @@ export default function PesWorkspace(props: PesWorkspaceProps) {
   };
   const setTsParameter = (key: string, value: PesParameter) => controller.updateTs(groupId, draft => ({ ...draft, parametersByAlgorithm: {
     ...draft.parametersByAlgorithm, [ts.algorithm]: { ...draft.parametersByAlgorithm[ts.algorithm], [key]: value,
-      ...(key==='fmaxHartreePerBohr' ? { convergencePreset: 'custom' } : {}) },
+      ...(['maxForceHartreePerBohr','rmsForceHartreePerBohr','maxDisplacementBohr','rmsDisplacementBohr'].includes(key) ? { convergencePreset: 'custom' } : {}) },
   } }));
   const tsPreset=projectedForcePreset(values,'medium');
   const tsSettings=sellaPresetParameters(ts.algorithm,values,tsPreset);
+  const tsSections=tsAlgorithmSelected ? pesParameterSections(ts.algorithm,tsSettings)
+    .filter(section=>section.title!=='收敛设置'||tsPreset==='custom') : [];
+  const reactionEditor = (label:string) => <PesExpressionEditor label={label} value={ts.reaction} scope={currentSelection} rowPrefix="ts:climb"
+    change={update => controller.updateTs(groupId, draft => ({ ...draft, reaction: update(draft.reaction) }))}/>;
   return <InputSettingsLayout variant="standard" className="pes-workspace advanced-settings-surface"><InputSettingsStack kind="cards">
     {!controller.available && <DismissibleNotice>当前运行环境未连接势能面求解器。</DismissibleNotice>}
     <InputSettingsCard title="基础设置" sectionKey={`pes-base:${groupId}`} className="opus-unified-base-settings" stack actions={trainedState?<OpusInfoBadge label="模型电子态说明" items={['模型使用训练态，电荷和多重度用于记录结构来源。']} align="right"/>:undefined}>
       <PesMethodFields value={sharedMethod} periodic={Boolean((methodGeometry??geometry).structure.cell?.pbc.some(Boolean))}
         multiplicity={Number(m)} ownerKey={JSON.stringify([groupId,activeNodeId,geometry.documentId,geometry.revision,methodGeometry?.documentId,methodGeometry?.revision,methodGeometry?.inputSnapshotId,q,m,sharedMethod])}
         onChange={method => controller.updateSharedMethod(groupId, method)}/>
+      {isPesNetMethod(sharedMethod.method)&&<NetPeriodicityNote structure={(methodGeometry??geometry).structure}/>}
       {showNetWarning && <DismissibleNotice identity={`${groupId}:${lastNetRun.request.id}`} className="net-device-warning">
         ⚠ {netError} 可手动选择 CPU 后重新提交。
       </DismissibleNotice>}
@@ -427,7 +433,7 @@ export default function PesWorkspace(props: PesWorkspaceProps) {
     <InputSettingsRow>
       <button type="button" className="button pes-button-tonal" disabled={calculationLocked} aria-expanded={adding} onClick={() => setAdding(value => !value)}>选择计算卡</button>
       {adding && !calculationLocked && [
-        {kind:'scan' as const,algorithm:'sella-scan',label:'内坐标扫描'},
+        {kind:'scan' as const,algorithm:'auto-scan',label:'内坐标扫描'},
         {kind:'path' as const,algorithm:'ci-neb',label:'CI-NEB'},
         {kind:'path' as const,algorithm:'fsm',label:'FSM'},
         {kind:'path' as const,algorithm:'de-gsm',label:'GSM'},
@@ -442,10 +448,13 @@ export default function PesWorkspace(props: PesWorkspaceProps) {
       let source:PesGeometry,sourceIssue='';
       try{source=cardSource(group,card,scanGeometry);}catch(error){sourceIssue=pesMessage(error);source=card.kind==='scan'?geometry:group.nodes.find(node=>node.id===group.initialNodeId)?.geometry??geometry;}
       const slot=card.kind==='path'?'reactant':'start';
-      const periodicSupported=sharedMethod.method!=='gxtb'&&(!!sourceIssue||!source.structure.cell?.pbc.some(Boolean)||periodicPesOperationAvailable(sharedMethod.method,card.kind,card.kind==='scan'?effectivePesScanAlgorithm(card.algorithm,true):card.algorithm));
+      const projected=projectPesConstraintDefinitions(group,source.structure,source.documentId);
+      const {constraints}=projected;
+      const mobile=source.structure.atoms.length-(constraints.enabled===false ? 0 : constraints.frozenAtomIds.length);
+      const periodicSupported=sharedMethod.method!=='gxtb'&&(!!sourceIssue||!source.structure.cell?.pbc.some(Boolean)||periodicPesOperationAvailable(sharedMethod.method,card.kind,card.kind==='scan'?effectivePesScanAlgorithm(card.algorithm,true,source.structure,mobile):card.algorithm));
       let constraintIssue: string | undefined;
       if(!sourceIssue&&group.constraints.enabled!==false&&(group.constraints.frozenAtomIds.length||group.constraints.coordinates.some(row=>row.action==='freeze'))){
-        const {unmatchedAtomIds,unmatchedCoordinates}=projectPesConstraintDefinitions(group,source.structure,source.documentId);
+        const {unmatchedAtomIds,unmatchedCoordinates}=projected;
         if(unmatchedAtomIds.length||unmatchedCoordinates.some(row=>row.action==='freeze'))
           constraintIssue='所选结构的原子编号与全局冻结或内坐标定义无法对应。';
       }
@@ -457,7 +466,7 @@ export default function PesWorkspace(props: PesWorkspaceProps) {
         if(!samePesScanSource(actual,source))throw Error('计算卡的起始结构已变化，请重新选择。');
       });
       return <div key={card.id} className="pes-card-input-owner" data-pes-card-id={card.id} onFocusCapture={()=>setElectronicContext({groupId,nodeId:activeNodeId,cardId:card.id})}>
-      <PesCalculationCard card={card} method={sharedMethod.method} device={sharedMethod.device} source={source} sources={chooserSources} tabSources={pathTabSources} scope={scope} run={run}
+      <PesCalculationCard mobile={mobile} card={card} method={sharedMethod.method} device={sharedMethod.device} source={source} sources={chooserSources} tabSources={pathTabSources} scope={scope} run={run}
         outsideGroup={geometry=>geometry.groupTabReference===groupId&&!candidateIds.has(geometry.documentId)}
         available={controller.available&&periodicSupported&&(card.kind!=='scan'||!!scanGeometry&&!props.captureActive)} canCapture={currentSourceActions}
         unavailableReason={periodicSupported?undefined:'当前计算级别或算法暂不支持此固定晶胞任务。'}
@@ -496,12 +505,17 @@ export default function PesWorkspace(props: PesWorkspaceProps) {
         {tsAlgorithmSelected && isSellaTsAlgorithm(ts.algorithm) && (periodic?<span className="pes-method-fact">坐标系 XYZ</span>:<PesSelect label="坐标系" value={usesPesExecutionProfile(values)?ts.sellaCoordinateSystem??(values.coordinateSystem==='ric'?'ric':'xyz'):'xyz'} options={{xyz:'XYZ（推荐）',ric:'冗余内坐标'}}
           onChange={value => controller.updateTs(groupId, draft => withTsSellaCoordinates(draft,value as PesSellaCoordinateSystem))}/>)}
       </InputSettingsRow>}
-      {tsAlgorithmSelected && ts.algorithm === 'climb' && <PesExpressionEditor label="爬坡坐标" value={ts.reaction} scope={currentSelection} rowPrefix="ts:climb"
-        change={update => controller.updateTs(groupId, draft => ({ ...draft, reaction: update(draft.reaction) }))}/>}
+      {tsAlgorithmSelected && ts.algorithm==='climb' && reactionEditor('爬坡坐标')}
       {tsAlgorithmSelected && <PesSelect label="TS收敛标准" value={tsPreset} options={PES_CONVERGENCE_OPTIONS}
         onChange={value => controller.updateTs(groupId, draft => ({ ...draft, parametersByAlgorithm: { ...draft.parametersByAlgorithm,
           [draft.algorithm]: sellaPresetParameters(draft.algorithm, draft.parametersByAlgorithm[draft.algorithm] ?? {}, value as PesConvergencePreset) } }))}/>}
-      {tsAlgorithmSelected && <PesParameterSections sections={pesParameterSections(ts.algorithm,tsSettings).filter(section=>section.title!=='收敛设置'||tsPreset==='custom')} values={tsSettings} method={sharedMethod.method} onChange={setTsParameter}/>}
+      <PesParameterSections sections={tsSections.filter(section=>!section.title)} values={tsSettings} method={sharedMethod.method} onChange={setTsParameter}/>
+      {tsAlgorithmSelected && ['auto-ts','tric-prfo','exp-prfo','lanczos-minmode'].includes(ts.algorithm) &&
+        <PesDetails key={'pes-ts-bonds:'+groupId} sectionKey={'pes-ts-bonds:'+groupId}
+          title={ts.reaction.coordinates.length ? `关键反应键引导（已选 ${ts.reaction.coordinates.length} 对）` : '关键反应键引导（可选）'}>
+          {reactionEditor('反应键（1–3 对）')}
+        </PesDetails>}
+      <PesParameterSections sections={tsSections.filter(section=>section.title)} values={tsSettings} method={sharedMethod.method} onChange={setTsParameter}/>
       {!isPesNetMethod(sharedMethod.method)&&<PesDetails title="任务资源"><InputSettingsRow>
         <XtbResourceOverrideField label="TS、Hessian、IRC 的 xTB 线程" disabled={workbenchLive} value={ts.resourceOverrides?.xtbSingleTaskThreads}
           onChange={xtbSingleTaskThreads=>controller.updateTs(groupId,draft=>({...draft,resourceOverrides:xtbSingleTaskThreads===undefined?undefined:{xtbSingleTaskThreads}}))}/>
@@ -518,12 +532,13 @@ export default function PesWorkspace(props: PesWorkspaceProps) {
         const periodicSupported=!periodic||periodicPesOperationAvailable(sharedMethod.method,operation,operation==='ts'?ts.algorithm:undefined);
         const reason=sharedMethod.method==='gxtb'?'本工程的 g-xTB 计算级别尚未开放此操作'
           :!periodicSupported?'当前计算级别或算法暂不支持此固定晶胞任务'
+          :operation==='ts'&&!tsAlgorithmSelected?'请选择适用于当前结构的过渡态优化算法'
           :!sourceReady?'等待当前帧准备'
           :props.captureActive?'请先结束当前选区操作'
           :operation==='irc'&&sharedMethod.method==='gfnff'?'请选择支持 IRC 的计算级别'
           :!pesElectronicConfirmed(group,geometry)?'请先确认当前结构的电荷和自旋多重度':undefined;
         return <button key={operation} type="button" className={operation === 'ts' ? 'button button-primary' : 'button pes-button-tonal'} title={reason}
-          disabled={!controller.available || !currentSourceActions || !periodicSupported || (operation === 'irc' && !canStartIrc)||!isPesNetMethod(sharedMethod.method)&&!validXtbResourceOverride(ts.resourceOverrides?.xtbSingleTaskThreads)} onClick={() => perform(() => {
+          disabled={!controller.available || !currentSourceActions || !periodicSupported || (operation==='ts'&&!tsAlgorithmSelected) || (operation === 'irc' && !canStartIrc)||!isPesNetMethod(sharedMethod.method)&&!validXtbResourceOverride(ts.resourceOverrides?.xtbSingleTaskThreads)} onClick={() => perform(() => {
             const source=readCurrentGeometry();
             setElectronicContext({groupId,nodeId:activeNodeId,geometry:source});
             props.onActivateNode(controller.startWorkbench(groupId,activeNodeId,source,operation));
@@ -531,6 +546,8 @@ export default function PesWorkspace(props: PesWorkspaceProps) {
           {{ ts: '计算TS', hessian: '计算Hessian', irc: '计算IRC' }[operation]}</button>;
       })}</InputSettingsRow>}
       {latestWorkbenchRun && <PesRunControls run={latestWorkbenchRun} stop={() => stop(latestWorkbenchRun.request.id)}/>}
+      {latestWorkbenchRun?.result?.provenance.ociSource!==undefined&&
+        <p className="pes-method-fact">已承接离弦 TS 和完整验频，可直接计算 IRC。</p>}
     </InputSettingsCard>
     <DismissibleNotice identity={issue.version}>{issue.text}</DismissibleNotice>
     {compositionChange?.error.groupId===groupId&&compositionChange.nodeId===activeNodeId&&<DialogShell aria-label="本次输入与已有结果原子数不同"

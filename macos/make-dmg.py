@@ -24,7 +24,7 @@ def main():
         content.mkdir()
         run('/usr/bin/ditto',app,content/app.name)
         (content/'Applications').symlink_to('/Applications',target_is_directory=True)
-        for name in ('LICENSE.txt','README.md','README-MACOS.md','MACOS-TESTING.md','MACOS-NOTICES.md','NOTICE.md','TESTING.md'):
+        for name in ('LICENSE.txt','THIRD_PARTY_NOTICES.md','THIRD-PARTY-SOURCES.md','README.md','README-MACOS.md','MACOS-TESTING.md','MACOS-NOTICES.md','NOTICE.md','TESTING.md'):
             src=app/'Contents/Resources/app'/name
             run('/bin/cp',src,content/name)
         staged=folder/'release.dmg'

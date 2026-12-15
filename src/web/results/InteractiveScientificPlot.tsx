@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent} from 'react';
 import {assertResultNotAborted} from '../../results/contracts';
-import {boundedInsetBox, plotCoordinateRange, plotPointKey, type PlotFigureEdits, type PlotInset, type PlotPaneEdits, type PlotPosition, type PlotStyle} from '../../results/scientific-plot-editing';
+import {boundedInsetBox, plotCoordinateRange, plotPointKey, type PlotFigureEdits, type PlotGuide, type PlotInset, type PlotPaneEdits, type PlotPosition, type PlotStyle} from '../../results/scientific-plot-editing';
 import {nearestScientificPlotIndex, nearestScientificStickIndex, plotDataBounds, validPlotViewport, type ScientificPlotPoint, type ScientificPlotSeries, type ScientificPlotViewport} from '../../results/scientific-plot';
 import {fullPrecisionValue, formatResultValue, decimalEnergyValue} from '../../results/numeric-format';
 import {DismissibleNotice} from '../DismissibleNotice';
@@ -9,7 +9,7 @@ import {plotFontFamily, usePlotAppearance, usePlotFont} from './ScientificPlotSe
 import {useScientificPlotSize} from './ScientificPlotSize';
 import {usePlotFigure, usePlotPresetLibrary, heatmapPresetId, fallbackPlotStyle, plotPresetSnapshot, applyPlotPreset, figureViewport, plotTextInput, type PlotFigureRecord} from './scientific-plot-figure';
 import {editCurrentPlot,plotCanvasConfiguration,plotEditorPane,plotPartCapabilities, plotMapping, insetCoordinateKey} from './plot-editor-pane';
-import {plotGeometry, ScientificPlotDrawing} from './ScientificPlotDrawing';
+import {plotGeometry, resolveExplicitBandIndex, ScientificPlotDrawing} from './ScientificPlotDrawing';
 import {canRemovePlotTarget, hasPlotSettingsTarget, matchesRemovedPlotTarget, PlotEditorToolbar, PlotInspector, PlotPresetControls, PlotQuickControls, PlotQuickPopover, plotPanels, type InsetInspector, type PlotEditorContext, type PlotPanel, type PlotTarget} from './ScientificPlotEditor';
 import {editPlotPane, usePlotGestures, targetFromPlotHit, insidePlot, isPlotAxisHit, clampPlot, minimumInsetSize,
   type InteractivePlotPane, type PlotHit, type PlotPart, type PlotSelection} from './use-plot-gestures';
@@ -135,7 +135,9 @@ function PlotEditor({record, appearance, identity, ...p}: PlotEditorProps & {rec
   const darkPreview = interfaceParadigm === 'dark-studio';
   const plotAccent = getOpusPlotAccent(visualEdition);
   const figure = draft ?? record.figure, inset = supportsInset ? figure.inset : undefined;
-  const rawStyle = figure.style ?? fallbackPlotStyle(library, appearance.stored);
+  const fallbackStyle = fallbackPlotStyle(library, appearance.stored);
+  const defaultPlotStyle = band ? { ...fallbackStyle, line: { ...fallbackStyle.line, points: false } } : fallbackStyle;
+  const rawStyle = figure.style ?? defaultPlotStyle;
   const activePresetId = figure.presetId ?? appearance.stored.linePreset;
   const style = useMemo(() => {
     const themed = applyThemePlotAccent(rawStyle, activePresetId, plotAccent);
@@ -181,7 +183,8 @@ function PlotEditor({record, appearance, identity, ...p}: PlotEditorProps & {rec
         const ySpanRaw = maxY - minY;
         const yFlat = ySpanRaw <= Math.max(Math.abs(yMid) * 1e-7, 1e-12);
         const ySpan = yFlat ? Math.max(Math.abs(yMid) * 1e-4, 1) : ySpanRaw;
-        const legendShown = figure.showLegend ?? (p.series.length > 1 && style.showLegend);
+        const visibleLegendCount = p.series.filter(line => !line.hideFromLegend).length;
+        const legendShown = figure.showLegend ?? (visibleLegendCount > 1 && style.showLegend);
         const bottomPad = yFlat ? ySpan * 0.5 : ySpan * 0.02;
         const topPad = yFlat ? ySpan * 0.5 : (legendShown ? ySpan * 0.10 : ySpan * 0.02);
         return { x: xBounds, y: [minY - bottomPad, maxY + topPad] as [number, number] };
@@ -268,7 +271,15 @@ function PlotEditor({record, appearance, identity, ...p}: PlotEditorProps & {rec
     catch (cause) { return {data: null, error: cause instanceof Error ? cause.message : String(cause)}; }
   }, [insetBuilder, insetSettings, insetX?.[0], insetX?.[1]]);
   const insetSeries = projection?.data?.series ?? p.series, insetSecondary = projection?.data ? projection.data.secondaryYAxis : p.secondaryYAxis;
-  const dense = p.trajectorySource?.dense === true;
+  const totalPlotPoints = useMemo(() => {
+    let total = 0;
+    for (const line of p.series) total += line.points.length;
+    if (p.secondaryYAxis) {
+      for (const line of p.secondaryYAxis.series) total += line.points.length;
+    }
+    return total;
+  }, [p.series, p.secondaryYAxis]);
+  const dense = p.trajectorySource?.dense === true || p.dense === true || totalPlotPoints > 500;
   const mainOrder = useMemo(() => dense ? [] : orderedPlotPoints(p.series), [dense, p.series]);
   const insetOrder = useMemo(() => !inset || dense ? [] : insetSeries === p.series ? mainOrder : orderedPlotPoints(insetSeries),
     [inset, insetSeries, p.series, mainOrder, dense]);
@@ -289,7 +300,10 @@ function PlotEditor({record, appearance, identity, ...p}: PlotEditorProps & {rec
         return dx > 1e-6 && dy > 1e-6 ? Math.max(0.65, Math.min(1.8, dx / dy)) : 1;
       })()
     : 1;
-  const nominalWidth = baseNominalWidth;
+  const wideNominalHeight = Math.max(baseNominalHeight, 260);
+  const nominalWidth = !raster && effectiveAspectGuard === 'wide'
+    ? Math.max(baseNominalWidth, Math.round(wideNominalHeight * 1.55))
+    : baseNominalWidth;
   const nominalHeight = raster && effectiveAspectGuard !== 'wide'
     ? Math.round(baseNominalWidth / rasterAspect)
     : effectiveAspectGuard === 'square'
@@ -297,7 +311,7 @@ function PlotEditor({record, appearance, identity, ...p}: PlotEditorProps & {rec
       : effectiveAspectGuard === 'band'
         ? Math.max(baseNominalHeight, Math.round(baseNominalWidth / 1.18))
         : effectiveAspectGuard === 'wide'
-          ? Math.round(baseNominalWidth / 1.55)
+          ? wideNominalHeight
           : baseNominalHeight;
   const drawingScale = Math.max(1, 220 / nominalWidth, 220 / nominalHeight);
   const isRaster = !!raster;
@@ -343,9 +357,13 @@ function PlotEditor({record, appearance, identity, ...p}: PlotEditorProps & {rec
       return which==='main' && rangeChanged && view.zoomed ? {...next,zoom:{scope:zoomScope,range:null,back:[]}} : next;
     }, group && which+'-'+group);
   }
+  const hasMarkerLabels = useMemo(
+    () => p.series.some(line => line.points.some(point => Boolean(point.markerLabel))) || Boolean(p.secondaryYAxis?.series.some(line => line.points.some(point => Boolean(point.markerLabel)))),
+    [p.series, p.secondaryYAxis],
+  );
   const main = {...plotEditorPane({pane: figure, style, range: available(range), axisKey, mapping, titles,
     series: p.secondaryYAxis ? [...p.series, ...p.secondaryYAxis.series] : p.series,
-    peaks: p.spectrumPeaks, canAnnotate: spectrum || !!p.onSelectIndex, indexedPoints: dense,
+    peaks: p.spectrumPeaks, canAnnotate: spectrum || !!p.onSelectIndex || hasMarkerLabels, indexedPoints: dense,
     autoMultiSeriesLegend: !raster && !orbital,
     edit: (value, group) => update('main', value, group), endEdit: record.endGroup, onDismiss: target => dismissRemovedObject('main', target),
     onTarget: target => selectTarget('main', target, undefined, undefined, true), legacyNames: legacy.names}),
@@ -390,13 +408,35 @@ function PlotEditor({record, appearance, identity, ...p}: PlotEditorProps & {rec
   const visibleLines = (context: PlotEditorContext = main) => context.series.filter(line => !(context.pane.series?.[line.id]?.hidden ?? context.style.line.hidden));
   function indexedPointNear(part: PlotPart, position: PlotPosition) {
     const pane = panes[part];
-    if (!p.trajectorySource || !pane || !insidePlot(position, pane.geometry)) return;
+    if (!pane || !insidePlot(position, pane.geometry)) return;
     const g = pane.geometry, {range} = pane.context;
     const radius = 8;
-    const spanX = (range.x[1] - range.x[0]) * radius / (g.right - g.left);
-    const spanY = (range.y[1] - range.y[0]) * radius / (g.bottom - g.top);
-    return p.trajectorySource.pointNear(g.xValue(position.x), g.yValue(position.y), spanX, spanY,
-      visibleLines(pane.context).map(line => line.id), range);
+    if (p.trajectorySource) {
+      const spanX = (range.x[1] - range.x[0]) * radius / (g.right - g.left);
+      const spanY = (range.y[1] - range.y[0]) * radius / (g.bottom - g.top);
+      return p.trajectorySource.pointNear(g.xValue(position.x), g.yValue(position.y), spanX, spanY,
+        visibleLines(pane.context).map(line => line.id), range);
+    }
+    const maxDistSq = radius * radius;
+    let best: {id: string; point: ScientificPlotPoint} | undefined;
+    let bestDistSq = maxDistSq;
+    const secondarySet = new Set(pane.secondarySeries ?? []);
+    for (const line of visibleLines(pane.context)) {
+      const projectY = secondarySet.has(line) && g.secondaryRange ? g.secondaryY : g.y;
+      const yRange = secondarySet.has(line) && g.secondaryRange ? g.secondaryRange : range.y;
+      for (const point of line.points) {
+        if (point.y === null || !Number.isFinite(point.x) || !Number.isFinite(point.y)) continue;
+        if (point.x < range.x[0] || point.x > range.x[1] || point.y < yRange[0] || point.y > yRange[1]) continue;
+        const dx = g.x(point.x) - position.x;
+        const dy = projectY(point.y) - position.y;
+        const distSq = dx * dx + dy * dy;
+        if (distSq <= bestDistSq) {
+          bestDistSq = distSq;
+          best = {id: line.id, point};
+        }
+      }
+    }
+    return best;
   }
   function resolveSourcePoint(hit: PlotHit, position?: PlotPosition) {
     if (!p.resolvePointAtX || p.selectingZero || hit.part !== 'main' || !position || !mainGeometry ||
@@ -433,14 +473,17 @@ function PlotEditor({record, appearance, identity, ...p}: PlotEditorProps & {rec
       setHover(previous => point ? previous?.point === point ? previous : {point, location: at} : undefined);
     },
     select(rawHit, local) {
-      if(rawHit.part==='inset')return;
+      if(rawHit.part==='inset'||(rawHit.kind==='text'&&rawHit.key.startsWith('peak:')))return;
       if(band && p.bandStructure?.onSelectBand && !p.selectingZero){
         if(rawHit.kind==='line' || rawHit.kind==='point'){
           const hit = resolveHit(rawHit, local);
-          const point = findPoint(hit);
+          const near = dense ? indexedPointNear(rawHit.part, local) : undefined;
+          const point = near?.point ?? findPoint(hit);
           const seriesIndex = p.series.findIndex(line => line.id === hit.key);
+          const matchedLine = seriesIndex >= 0 ? p.series[seriesIndex] : undefined;
+          const resolvedBand = matchedLine ? (resolveExplicitBandIndex(matchedLine) ?? seriesIndex) : null;
           setCursorDismissedKey(null);
-          p.bandStructure.onSelectBand(seriesIndex >= 0 ? seriesIndex : null, point);
+          p.bandStructure.onSelectBand(resolvedBand, point);
           return;
         }
         if(rawHit.kind==='paper'){
@@ -461,7 +504,7 @@ function PlotEditor({record, appearance, identity, ...p}: PlotEditorProps & {rec
         return;
       }
       const hit = resolveHit(rawHit, local);
-      const point = findPoint(hit);
+      const point = findPoint(hit) ?? (dense && !p.trajectorySource && (rawHit.kind === 'paper' || rawHit.kind === 'line') ? indexedPointNear(rawHit.part, local)?.point : undefined);
       if (point) {setCursorDismissedKey(null); pick(point); return;}
       if (p.onClearSelection && !p.selectingZero) {
         if (hit.kind === 'paper' || hit.kind === 'line') {
@@ -534,7 +577,7 @@ function PlotEditor({record, appearance, identity, ...p}: PlotEditorProps & {rec
   function keyboard(event: KeyboardEvent) {
     if (plotTextInput(event.target)) return;
     const key = event.key.toLowerCase(), modifier = event.ctrlKey || event.metaKey;
-    if (dense && !modifier && !event.altKey && event.target === svg.current) {
+    if (p.trajectorySource && dense && !modifier && !event.altKey && event.target === svg.current) {
       const direction = event.key;
       if (direction === 'ArrowLeft' || direction === 'ArrowRight' || direction === 'Home' || direction === 'End') {
         event.preventDefault();
@@ -595,6 +638,9 @@ function PlotEditor({record, appearance, identity, ...p}: PlotEditorProps & {rec
         const note=change.text?.[id];
         if (change.text && note) change.text[id]={...note,position:undefined,hidden:undefined};
       }
+    }
+    if (restore && band && change.style) {
+      change.style = { ...change.style, line: { ...change.style.line, points: false } };
     }
     if(raster&&change.style&&!change.style.heatmapPalette)change.style={...change.style,heatmapPalette:raster.palette};
     if (raster&&(scale||raster.retainedRange)) change.scatterScale={range:scale?.range??raster.retainedRange,
@@ -773,7 +819,7 @@ function PlotEditor({record, appearance, identity, ...p}: PlotEditorProps & {rec
     </span>
   </div>;
   const canvasAspect = geometry.width / geometry.height;
-  const guardedFloor = effectiveAspectGuard === 'square' ? 280 : effectiveAspectGuard === 'band' ? 300 : effectiveAspectGuard === 'wide' ? 240 : 0;
+  const guardedFloor = effectiveAspectGuard === 'square' ? 280 : effectiveAspectGuard === 'band' ? 300 : effectiveAspectGuard === 'wide' ? 280 : 0;
   const minStageHeight = p.minHeight !== undefined ? Math.max(p.minHeight, guardedFloor) : guardedFloor;
   const autoStageHeight = Math.max(minStageHeight, Math.round(sizing.width / canvasAspect));
   const stageHeight = sizing.height ?? autoStageHeight;
@@ -795,14 +841,39 @@ function PlotEditor({record, appearance, identity, ...p}: PlotEditorProps & {rec
     ...(p.secondaryYAxis ? { secondaryYAxis: { label: p.secondaryYAxis.label, range: geometry.secondaryRange, toPrimaryScale: p.secondaryYAxis.toPrimaryScale } } : {}),
     ...(inset ? { inset: { box: inset.box, viewport: insetRange, spectrum: inset.spectrum } } : {}),
   }), [p.metadata, style, range, p.reverseX, p.reverseY, ruler?.value, p.secondaryYAxis, geometry.secondaryRange, inset, insetRange]);
-  const mainGuides = useMemo(() => main.guides.map(guide => ({ ...guide, displayValue: guide.followsZero ? 0 : main.displayValue(guide.axis, guide.value) })), [main.guides, main.displayValue]);
-  const insetGuides = useMemo(() => child ? child.guides.map(guide => ({ ...guide, displayValue: guide.followsZero ? 0 : child.displayValue(guide.axis, guide.value) })) : [], [child?.guides, child?.displayValue]);
+  const externalGuides = p.guides ?? [];
+  const mergeGuides = useCallback(
+    (base: readonly PlotGuide[], displayValue: (axis: 'x' | 'y', value: number) => number) => {
+      const merged: (PlotGuide & { displayValue: number; readOnly?: boolean })[] = base.map(guide => ({
+        ...guide,
+        displayValue: guide.followsZero ? 0 : displayValue(guide.axis, guide.value),
+      }));
+      const seen = new Set(merged.map(guide => guide.id));
+      for (const guide of externalGuides) {
+        if (seen.has(guide.id)) continue;
+        seen.add(guide.id);
+        merged.push({
+          ...guide,
+          displayValue: guide.followsZero ? 0 : displayValue(guide.axis, guide.value),
+          readOnly: true,
+        });
+      }
+      return merged;
+    },
+    [externalGuides],
+  );
+  const mainGuides = useMemo(() => mergeGuides(main.guides, main.displayValue), [mergeGuides, main.guides, main.displayValue]);
+  const insetGuides = useMemo(() => child ? mergeGuides(child.guides, child.displayValue) : [], [mergeGuides, child?.guides, child?.displayValue]);
   function drawing(which: PlotPart) {
     const sub = which === 'inset', pane = panes[which]!, edit = pane.context, labels = sub ? insetTitles : titles;
     return <ScientificPlotDrawing id={`${id}-${which}`} geometry={pane.geometry} range={edit.range} part={which} edits={edit.pane} style={edit.style}
       title={labels.title} xLabel={labels.x} yLabel={labels.y} subtitle={sub ? undefined : p.subtitle}
       series={sub ? insetSeries : p.series} secondary={sub ? insetSecondary : p.secondaryYAxis} peaks={sub ? insetPeaks : p.spectrumPeaks}
-      dataLayer={!sub?raster?.render(pane.geometry):undefined} selectionLabel={p.pointReadout?.kind}
+      dataLayer={!sub&&(p.xRegions?.length||raster)?<>{p.xRegions?.map(({from,to,label},index)=>{
+        const {x,top,bottom}=pane.geometry,left=x(from),right=x(to);
+        return <rect key={index} data-plot-x-region={label} x={Math.min(left,right)} y={top}
+          width={Math.abs(right-left)} height={bottom-top} fill={plotAccent} fillOpacity={.10}><title>{label}</title></rect>;
+      })}{raster?.render(pane.geometry)}</>:undefined} selectionLabel={p.pointReadout?.kind ?? (p.trajectorySource ? 'Frame' : undefined)}
       legendLabels={sub ? undefined : legacy.names}
       selectedIndex={sub?undefined:effectiveSelectedIndex} selectedPoint={sub?undefined:effectiveSelectedPoint}
       indexedPoints={dense} pointById={p.trajectorySource?.pointById} showXTicks={p.showXTicks} showLegend={!raster && edit.showLegend} editable
@@ -835,7 +906,7 @@ function PlotEditor({record, appearance, identity, ...p}: PlotEditorProps & {rec
     <svg ref={svg} xmlns="http://www.w3.org/2000/svg" width={geometry.width} height={geometry.height} viewBox={`0 0 ${geometry.width} ${geometry.height}`}
       className={`optimization-energy-svg scientific-plot-svg is-editable${creatingInset || p.selectingZero ? ' is-picking' : ''}`}
       role="group" tabIndex={0} aria-label={p.ariaLabel ?? p.title} data-testid={p.testId} fontFamily={plotFontFamily(style.fonts.ticks.font)}
-      aria-keyshortcuts={dense ? 'ArrowLeft ArrowRight Home End' : undefined}
+      aria-keyshortcuts={p.trajectorySource && dense ? 'ArrowLeft ArrowRight Home End' : undefined}
       data-plot-style={p.plotStyle ?? 'numeric'} data-line-preset={spectrum ? undefined : style.line.point.hollow ? 'hollow' : 'solid'}
       data-aspect-guard={effectiveAspectGuard} data-plot-dark-preview={darkPreview ? 'true' : undefined}
       data-plot-page-mm={style.canvas.width} data-plot-page-height-mm={style.canvas.height}
@@ -919,17 +990,27 @@ function PlotEditor({record, appearance, identity, ...p}: PlotEditorProps & {rec
 function PlotPointReadout({point, location, width, height, p}: {
   point: ScientificPlotPoint; location: PlotPosition; width: number; height: number; p: ScientificPlotProps;
 }) {
-  const config = p.pointReadout, label = config?.kind ?? (p.plotStyle === 'spectrum' ? 'Peak' : point.index === undefined ? 'Point' : 'Frame');
+  const config = p.pointReadout;
+  const label = config?.kind ?? (
+    p.plotStyle === 'spectrum' ? 'Peak'
+      : p.plotStyle === 'band' || Boolean(p.bandStructure) ? 'Band'
+        : p.trajectorySource ? 'Frame'
+          : 'Point'
+  );
   const index = point.readoutId ?? (label === 'Iteration' || label === 'Source Node' ? point.x : point.index === undefined ? '' : point.index + 1);
   const value = (number: number, unit?: string) => {
     const text = p.decimals === undefined ? fullPrecisionValue(number) : formatResultValue(number, p.decimals);
     return (unit === 'Eh' || unit === 'hartree' ? decimalEnergyValue(text) : text) + (unit ? ` ${unit}` : '');
   };
+  const headerText =
+    point.label && !config?.kind && label !== 'Frame' && label !== 'Source Node'
+      ? point.label
+      : `${label}${index !== '' ? ` ${index}` : ''}${label === 'Source Node' && point.markerLabel ? ` · ${point.markerLabel}` : ''}`;
   return <div className="plot-point-readout" data-testid="plot-point-readout" style={{
     left: clampPlot(location.x + 9, 5, Math.max(5, width - 164)),
     top: clampPlot(location.y - 25, 3, Math.max(3, height - 51)),
   }}>{label==='Orbital'&&point.tooltip ? point.tooltip.split('\n').map((line,i)=><span key={i}>{line}</span>):<>
-    <span>{label} {index}{label === 'Source Node' && point.markerLabel ? ` · ${point.markerLabel}` : ''}</span>
+    <span>{headerText}</span>
     <span>X {label==='Bin'&&point.xEnd!==undefined
       ? `${value(point.x)} – ${value(point.xEnd,config?.xUnit)}` : value(point.x,config?.xUnit)}</span>
     <span>Y {value(point.y!, config?.yUnit)}</span></>}</div>;

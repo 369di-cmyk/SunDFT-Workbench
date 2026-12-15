@@ -4,6 +4,7 @@ import { clonePesSnapshotForPersistence, ownPesResultNumerics } from '../../proj
 import { baseElectronicStateParameterError as baseElectronicStateError, initialBaseElectronicState, type BaseElectronicStateValues } from '../../core/base-electronic-state';
 import type { BondOrderObservation, SharedModelConstraints } from '../../core/modeling/contracts';
 import type { Structure } from '../../core/types';
+import { inferBuilderBonds } from '../../core/builder-geometry';
 import type { XtbResourceOverrides } from '../resource-preferences';
 import { modelCoordinateKey } from '../constraints';
 import { coordinatesFingerprint } from '../../core/modeling/graph';
@@ -14,11 +15,15 @@ import { defaultPesCard, defaultPesMethod, defaultPesTs, pesId } from './default
 import { cardSource, preparePesRequest, projectPesConstraintDefinitions, type PesWorkbenchInput } from './request';
 import { createPesFfModel, pesFfModelMatches, pesSourceFfModel } from './ff-model';
 import { ordinaryOptimizationPreparation, projectOrdinaryOptimizationStructure } from './ordinary-optimization-geometry';
-import { lastOrdinaryOptimizationFrame, validPesFrame } from './frames';
+import { surfaceCellOptError } from './cell-opt';
+import { lastOrdinaryOptimizationFrame, readPesFramePages, validPesFrame } from './frames';
 import {PesPathRecordOwner,acquirePesPathRecord,bindPesPathRecordOwner,pesPathRecordOwner,pesPathRecords,transferPesPathRecordOwner,validPesPathRecord} from './path-records';
 import type {PesPathRecord} from './contracts';
 import { electronicInventorySignature } from '../../core/modeling/electronic-state-policy';
-import { hasSuccessfulWorkbenchResult, PesCompositionChange, PesSubmissionChanged, pesElectronicConfirmation, pesElectronicDraft, pesElectronicSourceKey, savePesElectronicDraft } from './input-state';
+import {nebTerminalLanding,retainedOciVibrations} from './neb-result';
+import {sameNetDispersion} from './dispersion';
+import {sameNetSolvation} from './net-solvation';
+import { hasSuccessfulWorkbenchResult, successfulWorkbenchFrame, PesCompositionChange, PesSubmissionChanged, pesElectronicConfirmation, pesElectronicDraft, pesElectronicSourceKey, savePesElectronicDraft } from './input-state';
 
 const isLive = (run: PesRun) => run.status === 'starting' || run.status === 'running' || run.status === 'stopping';
 const msg = (error: unknown) => error instanceof Error ? error.message : String(error);
@@ -214,10 +219,11 @@ export function structureForPesFrame(template: Structure, frame: PesFrame): Stru
   const { bonds: _bonds, bondSource: _bondSource, bondPerceptionIssues: _bondIssues, molfile: _molfile, preparation: _preparation,
     gaussianSource: _gaussianSource, gaussianSources: _gaussianSources, orcaSource: _orcaSource, sourceRoute: _sourceRoute, layout2D: _layout2D,
     ...structure } = template;
-  return { ...structure, atoms: template.atoms.map(({ stereoParity: _stereoParity, aromaticHydrogen: _aromaticHydrogen, ...atom }, index) => {
+  const geometry = { ...structure, ...(frame.cell&&structure.cell?{cell:{...structure.cell,...frame.cell}}:{}), atoms: template.atoms.map(({ stereoParity: _stereoParity, aromaticHydrogen: _aromaticHydrogen, ...atom }, index) => {
     const [x, y, z] = frame.positions[index];
     return { ...atom, x, y, z };
   }) };
+  return geometry.periodicSource?.completeness === 'partial' ? geometry : inferBuilderBonds(geometry);
 }
 
 /** Keep a physical peak within one series. Missing neighboring energies do not imply an extremum. */
@@ -277,8 +283,13 @@ function staticSnapshot(snapshot: PesProjectSnapshot, defaultSolvation?: XtbSolv
         if(node.selection?.runId===id)delete node.selection;
       }
       const last=currentWorkbenchResult(group,node.id);
-      if(last){const hessian=last.result!.hessian as {frameId:string};if(last.request.operation==='hessian')last.result={...last.result!,frames:last.result!.frames.filter(frame=>frame.id===hessian.frameId)};group.runs=retireWorkbenchResults(group,node,last.request.id,group.runs);
-        if(node.selection&&node.selection.runId!==last.request.id&&group.runs[node.selection.runId]?.supersededByRunId){const frame=last.result!.frames.find(frame=>frame.id===hessian.frameId)!;node.selection={runId:last.request.id,seriesId:frame.seriesId,frameId:frame.id};}}
+      if(last){
+        const frame=successfulWorkbenchFrame(last)!;
+        if(last.request.operation==='hessian')last.result={...last.result!,frames:[frame]};
+        group.runs=retireWorkbenchResults(group,node,last.request.id,group.runs);
+        if(!node.selection || (node.selection.runId!==last.request.id&&group.runs[node.selection.runId]?.supersededByRunId))
+          node.selection={runId:last.request.id,seriesId:frame.seriesId,frameId:frame.id};
+      }
     }
   }
   return copy;
@@ -540,9 +551,9 @@ export class PesController {
     const candidate = optimization??group.runs[selection?.runId ?? node.followRunId ?? '']??displayed;
     const run = candidate?.nodeId === nodeId ? candidate : undefined;
     const record=run&&selection?pathRecordForFrame(run,selection.seriesId,selection.frameId,selection.recordId):undefined;
-    const frame = selection ? observed?.frame??(run?.result?.frames ?? run?.acceptedFrames)?.find(item => item.id === selection.frameId && item.seriesId === selection.seriesId)??(run&&record?pesPathRecordOwner(run)?.frame(record.id,selection.frameId):undefined) : run?.preview??workbenchPartialTsFrame(run);
+    const frame = selection ? observed?.frame??(run?.result?.frames ?? run?.acceptedFrames)?.find(item => item.id === selection.frameId && item.seriesId === selection.seriesId)??(run&&record?pesPathRecordOwner(run)?.frame(record.id,selection.frameId):undefined) : run?.preview??successfulWorkbenchFrame(run)??workbenchPartialTsFrame(run);
     if (run && (frame||isLive(run)&&run.request.operation==='opt')) return { ...node.geometry, label: node.name,electronicStateConfirmed:undefined,
-      structure:run.request.operation==='opt'?projectOrdinaryOptimizationStructure(run.request,frame):record?this.pathStructure(run.request.structure,frame!):structureForPesFrame(run.request.structure,frame!),
+      structure:run.request.operation==='opt'?projectOrdinaryOptimizationStructure(run.request,frame):this.pathStructure(run.request.structure,frame!),
       ffModel: pesSourceFfModel(group, { ...run.source, source: { runId: run.request.id } }),
       source: { ...source, runId: run.request.id, ...(frame?{seriesId:frame.seriesId,frameId:frame.id}:{}),...(record?{recordId:record.id}:{}) } };
     if(selection&&record)return;
@@ -704,8 +715,8 @@ export class PesController {
       ['scan','path','explore'].includes(run.request.operation) && isLive(run));
   }
 
-  selectCalculationCard(groupId: string, kind: 'scan' | 'path', algorithm = kind === 'scan' ? 'sella-scan' : 'ci-neb'): PesCard {
-    if (kind === 'scan' ? algorithm !== 'sella-scan' : !['ci-neb','fsm','de-gsm'].includes(algorithm)) throw Error('请选择有效的计算卡。');
+  selectCalculationCard(groupId: string, kind: 'scan' | 'path', algorithm = kind === 'scan' ? 'auto-scan' : 'ci-neb'): PesCard {
+    if (kind === 'scan' ? !['auto-scan','sella-scan'].includes(algorithm) : !['ci-neb','fsm','de-gsm'].includes(algorithm)) throw Error('请选择有效的计算卡。');
     const group = this.group(groupId), previous = group.cards[0];
     if (previous?.kind === kind && (kind === 'scan' || previous.algorithm === algorithm)) return previous;
     if (this.calculationCardLocked(groupId)) throw Error('请等待当前常规计算结束或真正停止后再切换计算卡。');
@@ -714,7 +725,7 @@ export class PesController {
     let card = (kind === 'scan' ? scanCardDraft(group) : cardDrafts[algorithm])
       ?? { ...defaultPesCard(kind, nextName(cardPrefix[kind], Object.values(cardDrafts), true)), ...(kind === 'path' ? { algorithm } : {}) };
     if (previous?.kind === 'path' && kind === 'path') card = inheritPathEndpoints(previous, card);
-    delete cardDrafts[algorithm];
+    delete cardDrafts[kind === 'scan' ? 'sella-scan' : algorithm];
     if (kind === 'scan' && cardDrafts[card.algorithm] === card) delete cardDrafts[card.algorithm];
     this.edit(groupId, current => ({ ...current, lifecycleVersion:'v223', cards: [card], cardDrafts }));
     return card;
@@ -782,9 +793,61 @@ export class PesController {
   createWorkbench(groupId: string, source: PesGeometry, prefix = 'CALC'): PesNode {
     const group = this.group(groupId);
     const node=this.workbenchDraft(group,source,prefix);
-    const method = this.ffSourceMethod(group, source);
-    this.edit(groupId, current => ({ ...current, ...(prefix==='CALC'?{calcSequence:Number(node.name.slice(5))}:{}),...(method ? { ts: { ...current.ts, method } } : {}), nodes: [...current.nodes, node], activeNodeId: node.id }));
+    return this.publishWorkbench(group,node,source,prefix);
+  }
+
+  private publishWorkbench(group:PesGroup,node:PesNode,source:PesGeometry,prefix:string,derived?:PesRun):PesNode {
+    const method=this.ffSourceMethod(group,source);
+    this.edit(group.id, current => {
+      const next={...current,...(prefix==='CALC'?{calcSequence:Number(node.name.slice(5))}:{}),
+        ...(method?{ts:{...current.ts,method}}:{}),nodes:[...current.nodes,node],activeNodeId:node.id};
+      if(!derived)return next;
+      const {request}=derived;
+      const key=pesElectronicSourceKey(next,node.geometry);
+      const electronic=savePesElectronicDraft(next.electronic,key,{charge:String(request.charge),multiplicity:String(request.uhf+1)},
+        {charge:request.charge,multiplicity:request.uhf+1});
+      return {...next,electronic,runs:{...next.runs,[request.id]:derived}};
+    });
     return node;
+  }
+
+  private adoptPathSaddle(group:PesGroup,node:PesNode,source:PesGeometry):PesRun|undefined {
+    const origin=source.source;
+    if(origin?.groupId!==group.id||!origin.runId||!origin.recordId||!origin.frameId)return;
+    const parent=group.runs[origin.runId];
+    if(!parent||parent.request.operation!=='path'||parent.nodeId!==origin.nodeId||parent.status!=='completed')return;
+    const retained=retainedOciVibrations(parent,origin.recordId,origin.frameId);
+    if(!retained||retained.frame.offPathRefined!==true||retained.frequencies.filter(mode=>mode.imaginary===true).length!==1)return;
+    const {hessian,frequencies}=retained;
+    const structure=node.geometry.structure;
+    const previous=parent.request;
+    const cell=(value:Structure)=>JSON.stringify([value.cell?.vectors,value.cell?.pbc]);
+    if(cell(structure)!==cell(previous.structure)||structure.atoms.length!==hessian.atomIds.length||structure.atoms.some((atom,i)=>
+      atom.id!==hessian.atomIds[i]||atom.element!==previous.structure.atoms[i]?.element||
+      [atom.x,atom.y,atom.z].some((value,axis)=>value!==hessian.geometryAngstrom[i]?.[axis])))return;
+    const current=preparePesRequest(group,{groupId:group.id,taskId:node.id,runId:'oci-match'},source,{operation:'ts'});
+    const constraints=(request:PesRun['request'])=>JSON.stringify([
+      [...request.constraints.frozenAtomIds].sort(),request.constraints.coordinates.map(coordinate=>
+        [coordinate.type,coordinate.atomIds,coordinate.images??null,coordinate.value]).map(item=>JSON.stringify(item)).sort(),
+    ]);
+    if(current.method!==previous.method||current.charge!==previous.charge||current.uhf!==previous.uhf||
+      !sameNetSolvation(current.solvation,previous.solvation)||!sameNetDispersion(current.dispersion,previous.dispersion)||
+      constraints(current)!==constraints(previous))return;
+    const id=pesId('run'),frameId=`${id}:ts:${retained.frame.step}`;
+    const frame:PesFrame={...retained.frame,id:frameId,seriesId:'ts',phase:'ts',status:'converged',converged:true,
+      ...(retained.convergence?{convergence:retained.convergence}:{})};
+    structure.charge=parent.request.charge;
+    structure.multiplicity=parent.request.uhf+1;
+    const request:PesRun['request']={...parent.request,id,operation:'ts',algorithm:retained.algorithm,structure,
+      runIdentity:{groupId:group.id,taskId:node.id,runId:id},sourceDocumentId:source.documentId,
+      parameters:{...parent.request.parameters,fullFrequencyVerification:true}};
+    const result:NonNullable<PesRun['result']>={status:'completed',converged:true,stationaryPoint:'first-order-saddle',
+      frames:[frame],series:[{id:'ts',kind:'ts',frameIds:[frameId]}],
+      hessian:{...hessian,frameId},frequencies,provenance:{...retained.provenance,ociSource:origin}};
+    ownPesResultNumerics(result);
+    node.runIds=[id];
+    node.selection={runId:id,seriesId:'ts',frameId};
+    return {request,source:node.geometry,nodeId:node.id,status:'completed',workerSettled:true,lastSeq:-1,result};
   }
 
   private workbenchDraft(group:PesGroup,source:PesGeometry,prefix='CALC'):PesNode {
@@ -902,6 +965,12 @@ export class PesController {
       if (runningIrc(group, source)) throw Error('当前帧的 IRC 正在运行。');
       return this.start(group, source, pesId('irc'), nextName('IRC', group.nodes, true), undefined, { operation }, undefined, node);
     }
+    if(operation==='ts'&&node.kind==='result'&&source.source?.nodeId===node.id&&source.source.recordId){
+      this.options.assertLiveElectronicSource?.(groupId,source);
+      const draft=this.workbenchDraft(group,source);
+      const adopted=this.adoptPathSaddle(group,draft,source);
+      if(adopted)return this.publishWorkbench(group,draft,source,'CALC',adopted);
+    }
     const workbench = node.kind === 'workbench' ? {...node,calcProfile:PES_CALC_PROFILE} : undefined;
     return this.start(group, source, workbench?.id ?? pesId('workbench'), workbench?.name ?? nextCalcName(group),
       workbench, { operation }, undefined, node);
@@ -926,6 +995,8 @@ export class PesController {
   /** Records a real ordinary-optimizer invocation; never calls the PES solver. */
   beginOptimization(groupId:string,nodeId:string,source:PesGeometry,input:PesOptimizationInput,stop?:()=>Promise<void>,
     bindTarget?:BindOptimizationTarget):{node:PesNode;identity:PesRunIdentity} {
+    const surfaceError = surfaceCellOptError(source.structure, input.method, input.cellOpt);
+    if (surfaceError) throw Error(surfaceError);
     const group=this.group(groupId),editable=this.editableOptimizationPage(group,nodeId);
     const target=editable??this.workbenchDraft(group,source);
     const method=editable?undefined:this.ffSourceMethod(group,source);
@@ -937,6 +1008,7 @@ export class PesController {
         ? inputSource.ffModel : createPesFfModel(id, source.structure, input.charge, input.multiplicity, ffSolvation)) : undefined;
     const request={schema:PES_SCHEMA,id,sourceDocumentId:source.documentId,runIdentity:identity,operation:'opt' as const,
       algorithm:input.algorithm,method:input.method,structure:structuredClone(source.structure),charge:input.charge,uhf:input.multiplicity-1,
+      ...(input.cellOpt ? {cellOpt: structuredClone(input.cellOpt)} : {}),
       constraints:{frozenAtomIds:[...input.frozenAtomIds],coordinates:structuredClone(input.coordinates??[])},coordinates:[],
       parameters:stop ? {calcProfile:PES_CALC_PROFILE,ordinaryOptimization:structuredClone(input.parameters)} :
         {...structuredClone(input.parameters),calcProfile:PES_CALC_PROFILE,policyVersion:'v212',...(input.device ? {device:input.device} : {})},
@@ -1129,36 +1201,11 @@ export class PesController {
   private async readTerminalPayload(event: TerminalEvent, request: PesRun['request'], payload: TerminalPayload, current: () => void) {
     const { frameIds, frames: available } = payload, { resultNumericAssets } = event;
     const identity = request.runIdentity;
-    const ordered: PesFrame[] = [];
-    current();
-    if (!event.result || !Array.isArray(frameIds) || frameIds.some(id => typeof id !== 'string' || !id)
-        || new Set(frameIds).size !== frameIds.length || event.resultFrameIds && event.result.frames.length)
+    if (!event.result || event.resultFrameIds && event.result.frames.length)
       throw Error('优化终态的帧清单与来源不符。');
     const atomCount = request.structure.atoms.length;
-    for (let offset = 0; offset < frameIds.length;) {
-      const live = available.get(frameIds[offset]);
-      if (live) { ordered.push(live); offset++; continue; }
-      if (!this.bridge?.readPesTerminalFrames) throw Error('当前环境没有优化终态分页读取能力。');
-      const limit = Math.min(64, frameIds.length - offset);
-      const page = await this.bridge.readPesTerminalFrames({ runIdentity: identity, offset, limit });
-      current();
-      if (page.offset !== offset || page.total !== frameIds.length
-          || !Array.isArray(page.frames) || !page.frames.length || page.frames.length > limit
-          || page.done !== (offset + page.frames.length === frameIds.length))
-        throw Error('优化终态分页边界与来源不符。');
-      for (const frame of page.frames) {
-        if (!validPesFrame(frame, atomCount) || frame.id !== frameIds[offset])
-          throw Error('优化终态中的帧身份或坐标无效。');
-        const original = available.get(frame.id);
-        if (original && (original.seriesId !== frame.seriesId || original.step !== frame.step
-            || original.phase !== frame.phase || original.energyHartree !== frame.energyHartree
-            || original.positions.some((row, index) => row.some((value, axis) => value !== frame.positions[index][axis]))))
-          throw Error('优化终态改变了已接管帧。');
-        available.set(frame.id, original ?? frame);
-        ordered.push(original ?? frame);
-        offset++;
-      }
-    }
+    const ordered = await readPesFramePages({ids:frameIds,atoms:atomCount,identity,available,
+      read:this.bridge?.readPesTerminalFrames?.bind(this.bridge),assertCurrent:current});
     payload.result = { ...event.result, frames: ordered };
     if (resultNumericAssets) {
       const read = this.bridge?.readBinaryAsset?.bind(this.bridge);
@@ -1250,7 +1297,21 @@ export class PesController {
       next.actualGpuBatchWidth=event.size;
       if(event.memoryLimited===true)next.gpuMemoryLimited=true;
     }
-    if (event.event === 'progress') next.progress = { stage: event.stage, completed: event.completed, total: event.total, elapsedSeconds: event.elapsedSeconds };
+    if (event.event === 'progress') {
+      // An escape leg reports local steps while its frames continue the retained TS series.
+      const completed = run.request.operation === 'ts' && event.stage === 'ts' && run.preview?.phase === 'ts'
+        ? Math.max(run.preview.step, event.completed ?? 0) : event.completed;
+      next.progress = { stage: event.stage, completed, total: event.total, elapsedSeconds: event.elapsedSeconds };
+    }
+    if (event.event === 'relay-reset' && run.request.parameters.adaptiveRelay === true) {
+      const frames = run.acceptedFrames ?? [];
+      const anchor = event.keepThroughFrameId === null ? -1 : frames.findIndex(frame => frame.id === event.keepThroughFrameId);
+      next.acceptedFrames = frames.slice(0, anchor+1);
+      next.preview = next.acceptedFrames.at(-1);
+      delete next.progress;
+      this.liveFrameIndices.delete(run.request);
+      this.followedFrames.delete(runId);
+    }
     if (event.event === 'frame' && validPesFrame(event.frame, run.request.structure.atoms.length)) {
       next.preview = event.frame;
       const previous=run.acceptedFrames??[];
@@ -1261,7 +1322,15 @@ export class PesController {
       }
       const key=`${event.frame.seriesId}\u0000${event.frame.id}`,index=indices.get(key);
       const frames=[...previous];
-      if(index===undefined){indices.set(key,frames.length);frames.push(event.frame);}
+      if(index===undefined){
+        indices.set(key,frames.length);
+        frames.push(event.frame);
+        // Some TS solvers emit only frames when search resumes after a candidate frequency check.
+        // A duplicate frame must not replace an active Hessian's counters.
+        if (run.request.operation === 'ts' && event.frame.phase === 'ts') {
+          next.progress = {stage:'ts', completed:event.frame.step};
+        }
+      }
       else frames[index]=event.frame;
       next.acceptedFrames=frames;
     }
@@ -1311,7 +1380,9 @@ export class PesController {
     delete next.acceptedFrames;
     this.bindPathSource(run,next);
     const lastRecord=records.find(record=>record.id===result?.lastPathRecordId)??records.at(-1);
-    const frame = lastRecord?selectInitialPesFrame(lastRecord.frames,run.request.operation):selectInitialPesFrame(next.result?.frames ?? [], run.request.operation);
+    const frame = lastRecord
+      ? nebTerminalLanding(lastRecord,next.result?.provenance??{})??selectInitialPesFrame(lastRecord.frames,run.request.operation)
+      : selectInitialPesFrame(next.result?.frames ?? [], run.request.operation);
     const selection: PesFrameSelection | undefined = frame ? { runId, seriesId: frame.seriesId, frameId: frame.id,...(lastRecord?{recordId:lastRecord.id}:{}) } : undefined;
     const node=group.nodes.find(value=>value.id===run.nodeId),editable=node&&(node.kind==='initial'||node.kind==='workbench');
     if(editable&&run.request.operation==='opt'){
@@ -1349,7 +1420,8 @@ export class PesController {
           }
           if(prepared?.structure)geometry.structure=prepared.structure;
           if(prepared?.warning&&next.result)next.result={...next.result,provenance:{...next.result.provenance,bondPerceptionWarning:prepared.warning}};
-          const commit={groupId,nodeId:node.id,runId,source:structuredClone(run.source),geometry};
+          const commit={groupId,nodeId:node.id,runId,source:structuredClone(run.source),geometry,
+            ...(run.request.cellOpt?.enabled&&final.cell?{variableCell:true as const}:{})};
           let adopted: void | false | Pick<PesGeometry,'revision'|'structure'>;
           try{adopted=this.options.onOptimizationGeometry?.({...commit,bondOrderObservation:prepared?.bondOrderObservation});}
           catch(error){
@@ -1376,9 +1448,8 @@ export class PesController {
     }
     if(editable&&['ts','hessian'].includes(run.request.operation)){
       const success=isSuccessfulWorkbenchRun(next);
-      const hessian=next.result?.hessian as {frameId?:string}|undefined;
-      if(success&&run.request.operation==='hessian'&&hessian?.frameId)next.result={...next.result!,frames:next.result!.frames.filter(frame=>frame.id===hessian.frameId)};
-      const final=success?next.result!.frames.find(frame=>frame.id===hessian?.frameId):undefined;
+      const final=success?successfulWorkbenchFrame(next):undefined;
+      if(final&&run.request.operation==='hessian')next.result={...next.result!,frames:[final]};
       this.edit(groupId,current=>{
         const partial=workbenchPartialTsFrame(next);
         const selected=final??(!currentWorkbenchResult(current,node.id)?partial:undefined);

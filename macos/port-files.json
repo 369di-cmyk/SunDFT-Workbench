@@ -20,7 +20,7 @@
     {
       "path": ".github/workflows/desktop.yml",
       "upstreamSha256": null,
-      "portSha256": "19bb082ac64ce8279e8517d5e7f52324876620b392b2454ce8ad6b84ede9e4bc"
+      "portSha256": "f2a97fea5fec70632eb107fc85c0caa6ec04d12cd3be0d0df005d8eb56058301"
     },
     {
       "path": ".github/workflows/publish-2.2.7-workbench.4.yml",
@@ -615,7 +615,7 @@
     {
       "path": "macos/test-mac-shell.cjs",
       "upstreamSha256": null,
-      "portSha256": "352a9ee4fdaf40f4d3a53acdef5b4181cabab4d9c81cf42aa7aa708772105265"
+      "portSha256": "ada513d8181883e98090daf5e148414906084fffcb644a08c15a2794a71faa05"
     },
     {
       "path": "macos/test-net-227.cjs",

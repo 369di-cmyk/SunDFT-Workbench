@@ -69,7 +69,7 @@ jobs:
           node macos/test-inputs.cjs
           if ! node macos/test-mac-shell.cjs "$bundle" > "$RUNNER_TEMP/mac-shell.log" 2>&1; then
             cat "$RUNNER_TEMP/mac-shell.log"
-            echo "::error title=Mac menu and window test::$(tail -n 12 "$RUNNER_TEMP/mac-shell.log" | tr '\n' ' ')"
+            echo "::error title=Mac menu and window test::$(tail -n 40 "$RUNNER_TEMP/mac-shell.log" | tr '\n' ' ')"
             exit 1
           fi
           cat "$RUNNER_TEMP/mac-shell.log"

@@ -138,8 +138,12 @@ assert.deepEqual(fitBounds({ x: 5000, y: -900, width: 1500, height: 940 }, { x: 
     await until(async () => (await menu('ester.mac.recent.0'))?.label === 'water.es', 'project in recent list');
     console.log('PASS project name, file icon and edited state in the title bar');
 
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ x: 60, y: 70, width: 1180, height: 760 }));
+    // Use a frame that fits this display. A larger one is moved on purpose when it is restored; fitBounds is checked above.
+    const area = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea);
+    const target = { x: area.x + 40, y: area.y + 20, width: Math.min(1180, area.width - 80), height: Math.min(760, area.height - 40) };
+    await app.evaluate(({ BrowserWindow }, bounds) => BrowserWindow.getAllWindows()[0].setBounds(bounds), target);
     const placed = await frame(); await wait(700);
+    console.log('Display work area', JSON.stringify(area), 'window', JSON.stringify(placed));
     await app.evaluate(({ app }) => app.exit(0)).catch(() => {}); app = null;
     app = await launch(); page = await app.firstWindow(); page.on('pageerror', e => errors.push(String(e)));
     assert.deepEqual(await frame(), placed, 'window returns to its last frame');

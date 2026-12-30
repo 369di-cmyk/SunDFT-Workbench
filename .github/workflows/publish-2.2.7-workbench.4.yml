@@ -1,5 +1,5 @@
 name: Publish 2.2.7-workbench.4
-# Runs for this one tag only. Publishes the app that already passed the Mac tests on the same commit.
+# Runs for this one tag only. Publishes, unchanged, the installer that passed the Mac tests on the same commit.
 on:
   push:
     tags: ['v2.2.7-workbench.4']
@@ -8,7 +8,7 @@ permissions:
   actions: read
 jobs:
   publish:
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       GH_TOKEN: ${{ github.token }}
@@ -25,20 +25,11 @@ jobs:
           run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=Mac-and-source&per_page=100" |
             jq -r --arg commit "$commit" '[.artifacts[] | select(.expired | not) | select(.workflow_run.head_sha == $commit)][0].workflow_run.id // empty')
           test -n "$run"
-          gh run download "$run" --name Mac-and-source --dir tested
-          ls -l tested
-      - name: Repackage under the released name
-        run: |
-          set -euo pipefail
-          mkdir -p release "$RUNNER_TEMP/tested"
-          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/tested" tested/*.dmg
-          ditto "$RUNNER_TEMP/tested/Ester Studio for macOS.app" "release/$APP.app"
-          hdiutil detach "$RUNNER_TEMP/tested"
-          codesign --verify --deep --strict "release/$APP.app"
-          python3 macos/make-dmg.py "release/$APP.app" "release/Ester-Studio-$VERSION-arm64.dmg"
-          mv tested/*-source.zip "release/Ester-Studio-$VERSION-source.zip"
+          gh run download "$run" --name Mac-and-source --dir release
           cd release
-          shasum -a 256 "Ester-Studio-$VERSION-arm64.dmg" "Ester-Studio-$VERSION-source.zip" | tee SHA256SUMS.txt
+          ls -l
+          test "$(ls | wc -l)" -eq 2
+          sha256sum "Ester-Studio-$VERSION-arm64.dmg" "Ester-Studio-$VERSION-source.zip" | tee SHA256SUMS.txt
       - name: Publish after every attachment is complete
         run: |
           set -euo pipefail
@@ -59,5 +50,5 @@ jobs:
           files=("Ester-Studio-$VERSION-arm64.dmg" "Ester-Studio-$VERSION-source.zip" SHA256SUMS.txt)
           gh release create "v$VERSION" --verify-tag --draft --title "$APP · $VERSION｜VASP 工作区与 Mac 界面重做" --notes-file notes.md "${files[@]}"
           gh release view "v$VERSION" --json assets --jq '.assets[] | "\(.name) \(.size)"' | sort > uploaded.txt
-          for file in "${files[@]}"; do echo "$file $(stat -f %z "$file")"; done | sort | diff - uploaded.txt
+          for file in "${files[@]}"; do echo "$file $(stat -c %s "$file")"; done | sort | diff - uploaded.txt
           gh release edit "v$VERSION" --draft=false --latest

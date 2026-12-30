@@ -56,13 +56,15 @@ jobs:
         run: |
           set -eu
           version=$(node -p 'require("./package.json").version')
-          python3 macos/package.py "release/Ester Studio for macOS.app"
-          image="release/Ester-Studio-Electrochem-$version-macOS-arm64.dmg"
-          python3 macos/make-dmg.py "release/Ester Studio for macOS.app" "$image"
+          # Released names, so the installer that is tested is the one that can be published.
+          app="Ester Studio 电化学计算工作站.app"
+          python3 macos/package.py "release/$app"
+          image="release/Ester-Studio-$version-arm64.dmg"
+          python3 macos/make-dmg.py "release/$app" "$image"
           mkdir "$RUNNER_TEMP/mounted"
           hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/mounted" "$image"
           trap 'hdiutil detach "$RUNNER_TEMP/mounted"' EXIT
-          bundle="$RUNNER_TEMP/mounted/Ester Studio for macOS.app"
+          bundle="$RUNNER_TEMP/mounted/$app"
           codesign --verify --deep --strict "$bundle"
           node macos/test-ui.cjs "$bundle"
           ELECTROCHEM_EXE="$bundle/Contents/MacOS/Ester Studio" ELECTROCHEM_EXPORT_EVIDENCE="$RUNNER_TEMP/exports" node tests/desktop.cjs
@@ -75,7 +77,7 @@ jobs:
           cat "$RUNNER_TEMP/mac-shell.log"
           python3 -m pip install ase==3.30.0 openpyxl==3.1.5
           python3 tests/independent.py --exports "$RUNNER_TEMP/exports"
-          python3 scripts/package-source.py "release/Ester-Studio-Electrochem-$version-source.zip"
+          python3 scripts/package-source.py "release/Ester-Studio-$version-source.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: Mac-and-source

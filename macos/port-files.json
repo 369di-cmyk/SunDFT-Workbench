@@ -20,12 +20,12 @@
     {
       "path": ".github/workflows/desktop.yml",
       "upstreamSha256": null,
-      "portSha256": "f2a97fea5fec70632eb107fc85c0caa6ec04d12cd3be0d0df005d8eb56058301"
+      "portSha256": "42e4f6a1ddc6e11d2adc6130f96db3f2463e7e108f07c91a588a2476048082d0"
     },
     {
       "path": ".github/workflows/publish-2.2.7-workbench.4.yml",
       "upstreamSha256": null,
-      "portSha256": "ca62351d44f8b7f203bf58937fb9219b302b80cca61697b7ac6f6adc272a3f97"
+      "portSha256": "2c9d04b3f11edb433c01aa7d6ad2e5362a262d50d9e3a8ddcad45cacaf9738a0"
     },
     {
       "path": ".github/workflows/upstream.yml",

@@ -1,5 +1,5 @@
 {
-  "version": "2.2.7-workbench.2",
+  "version": "2.2.7-workbench.3",
   "upstream": "v2.2.7",
   "files": [
     {
@@ -30,7 +30,7 @@
     {
       "path": "BUILDING-MACOS.md",
       "upstreamSha256": null,
-      "portSha256": "2c76d7dbef74b4e81cce3b527cfeb3149019951426b593a772f78b1ae861f0e0"
+      "portSha256": "83ca0c765c66edac40ea824d64755afda13ada78286549ba061d8b6513c89225"
     },
     {
       "path": "CLUSTER.md",
@@ -45,7 +45,7 @@
     {
       "path": "MACOS-TESTING.md",
       "upstreamSha256": null,
-      "portSha256": "8b02dd6897d1d7dbfa3186b3173de802ca6505ddb200bc1988201dc4efce5d2a"
+      "portSha256": "e19d23e50f7351d9d283d32996160019cf59b9e20342472e0df4bae16bc260c8"
     },
     {
       "path": "NOTICE.md",
@@ -55,7 +55,7 @@
     {
       "path": "README-MACOS.md",
       "upstreamSha256": null,
-      "portSha256": "5a0874cdadd8fc8353104bf938d4aa873dccf1dc89082ce3a4c60eb3fef0f6be"
+      "portSha256": "8b2cac18732e1ea62612b1bf141443d7b86a1366aeb93ec137d53d772f6cef14"
     },
     {
       "path": "README-UPSTREAM.md",
@@ -65,7 +65,7 @@
     {
       "path": "README.md",
       "upstreamSha256": "9930ebbdd5d2c008a27a6dce6a140ab9ec3a1837cd4ce136eb97069e4e0921f6",
-      "portSha256": "a4955d609a87f976aec4fc51a165e9999488a48d0e197a2ba9721753e9d26353"
+      "portSha256": "d79096a4bea2aa663f4d1dc792f3c127f1634758d8337e2a070e730562918f3c"
     },
     {
       "path": "RELEASE-CANDIDATE-2.2.6-v2.md",
@@ -493,6 +493,16 @@
       "portSha256": "8a510c7eeaeab113a18a061aa826b81a4c0acc87955ec3fcd2780b12de316983"
     },
     {
+      "path": "docs/images/convergence-theme-b.png",
+      "upstreamSha256": null,
+      "portSha256": "895a3a20c1184f4a944a06fb4453f46b4c50303f4069453bf322eec94768adf0"
+    },
+    {
+      "path": "docs/images/modeling-theme-b.png",
+      "upstreamSha256": null,
+      "portSha256": "e235eb4c1ac5f59bfdd7eccaf56977e60d0366e450bfd3a994ba7966b49a9998"
+    },
+    {
       "path": "examples/INCAR",
       "upstreamSha256": null,
       "portSha256": "cbaf26baabb73750f49bfdcd2e0737cbd9041fbe15f119f174b43299f3681881"
@@ -645,17 +655,17 @@
     {
       "path": "macos/upstream.json",
       "upstreamSha256": null,
-      "portSha256": "c5c9a1361c9184719b0a477700411bd3c9fc8fac8f19a731512d040ac1a691e7"
+      "portSha256": "ccef4fcd72baa1f437caad7e9f3a4eef681fb99579fbd6d1fc198ca1df3a5abb"
     },
     {
       "path": "package-lock.json",
       "upstreamSha256": "9f09cb88641608f20c78af31d85473c6690a217c2764ab8e2cab527bf4e87629",
-      "portSha256": "83ace5fc294df747ba99a8dcde48c0b549d922ae634d02a4c60001588a91c948"
+      "portSha256": "81550ed481c43f36c13c939933d39b8a6a7e0c12c254ce71655cdb26f6ba85cf"
     },
     {
       "path": "package.json",
       "upstreamSha256": "2988139d082a8b1a64420d72344ba70d625695def6c9f3a964523eb0059133b0",
-      "portSha256": "2ca7bf7ebde39bb897f950e9ace5fced48e9ca7cc6d11ebedc4bf3c69febcb9a"
+      "portSha256": "eb8503bfd7a3ec908b311230c7b14f20a3e9fb3c6294537639a535226bb1d3c6"
     },
     {
       "path": "public/workbench-macos-icon.png",

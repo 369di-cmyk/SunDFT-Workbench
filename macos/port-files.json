@@ -145,7 +145,7 @@
     {
       "path": "app/icons.svg",
       "upstreamSha256": null,
-      "portSha256": "fac8d0cf3e9892da7ea632a6351f4b2ec0e884b7448752f01925692a06005dd1"
+      "portSha256": "f5bd7ccc1256322b5713c495a41a7f795eda7a44302cd6ad5e3af8434e42cfdd"
     },
     {
       "path": "app/shell.html",
@@ -710,7 +710,7 @@
     {
       "path": "scripts/prepare-sundft-icons.mjs",
       "upstreamSha256": null,
-      "portSha256": "1c328ef4b5090df8b2886853c14a9bafb95c8d2d7d7e00b780f0e9fe26535c9a"
+      "portSha256": "d0e514a260f78b2d6b2c61e4a73f0ee9b6b8cd2ffb5e1bcbd290eff86f5421a7"
     },
     {
       "path": "scripts/slurm_job.py",

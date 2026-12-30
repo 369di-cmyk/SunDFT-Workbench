@@ -1,6 +1,6 @@
 # Ester Studio 电化学计算工作站 · VASP 工作区
 
-**2.2.7-workbench.2 · Apple Silicon · 非官方修改版**
+**2.2.7-workbench.3 · Apple Silicon · 非官方修改版**
 
 Ester Studio 是 **Zixuan Zhang（Ahey1）** 开发的计算化学桌面软件。**SUNDI（@369di-cmyk）** 负责本 macOS 移植、Mac 版测试与问题反馈。底层建模软件与科学工作流来自 Ester Studio 2.2.7。[原作者与官方发行](https://github.com/Ahey1/Ester-Studio/releases/tag/v2.2.7) · [Mac 移植基线源码](https://github.com/369di-cmyk/Ester-Studio-macOS)
 
@@ -9,6 +9,8 @@ Ester Studio 是 **Zixuan Zhang（Ahey1）** 开发的计算化学桌面软件�
 导入常规 CIF 时可核对周期方向。周期预优化支持固定晶胞和变晶胞，变晶可选自由优化、仅调边长或固定指定轴。新增 PET-OMol-S 与 PET-MAD 1.6 S 权重的按需安装入口，改进色散设置、优化与过渡态搜索、反应路径、验频进度和 ORCA 色散能显示。工作站保留 A/B 主题和 VASP 工作区，沿用同一建模视口。
 
 ## 安装
+
+当前可下载的安装包是上一版 `2.2.7-workbench.2`；`2.2.7-workbench.3` 的安装包发布前，可按[构建说明](BUILDING-MACOS.md)从源码构建。
 
 1. 打开 `Ester-Studio-2.2.7-workbench.2-arm64.dmg`。同版本的 `SHA256SUMS.txt` 提供安装包及完整源码包的 SHA-256。[上一公开版的发布说明](https://github.com/369di-cmyk/SunDFT-Workbench/releases/tag/v2.1.4-workbench.5)
 2. 打开磁盘映像，把 **Ester Studio 电化学计算工作站.app** 拖入「应用程序」，再从「应用程序」打开。应用采用本地临时签名，尚未取得 Apple Developer ID 签名和公证。若系统提示无法验证开发者，请先核对文件摘要和来源，再到「系统设置 → 隐私与安全性」确认打开。

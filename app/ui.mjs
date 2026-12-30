@@ -95,6 +95,34 @@ export function mountWorkbench(root, host) {
     mode = { col: 1 },
     data = {},
     tab = "semantic";
+  // Text typed but not applied yet. Rendering a page again must never discard it.
+  let drafts = {},
+    form = {};
+  const forget = () => {
+    drafts = {};
+    form = {};
+  };
+  const pending = () => Object.keys(drafts).map((key) => key.toUpperCase());
+  function requireApplied(task) {
+    if (pending().length)
+      throw Error(
+        pending().join("、") +
+          " 有未应用的修改。请先在「输入体检」中应用或放弃，再" +
+          task +
+          "。",
+      );
+  }
+  /** Apply an edited input file; keep the text on screen if it is rejected. */
+  function applyInput(key, text, why) {
+    const held = drafts[key];
+    delete drafts[key];
+    try {
+      change(why, (q) => (q[key] = text));
+    } catch (error) {
+      if (held != null) drafts[key] = held;
+      throw error;
+    }
+  }
   try {
     if (host.initialProject) p = readProject(host.initialProject);
   } catch (error) {
@@ -103,12 +131,19 @@ export function mountWorkbench(root, host) {
   const undo = [],
     redo = [];
   let timer;
-  const notify = (t) => {
+  const notify = (t, kind = "info") => {
     if (!alive) return;
     clearTimeout(timer);
-    $("#toast").textContent = t;
-    timer = setTimeout(() => ($("#toast").textContent = ""), 7000);
+    const toast = $("#toast");
+    toast.dataset.kind = kind;
+    toast.setAttribute("aria-live", kind === "error" ? "assertive" : "polite");
+    toast.textContent = t;
+    timer = setTimeout(
+      () => (toast.textContent = ""),
+      kind === "error" ? 12000 : 5000,
+    );
   };
+  const fail = (error) => notify(error.message, "error");
   function persist() {
     if (!alive) return;
     host.writeProject(projectJSON(p));
@@ -130,10 +165,12 @@ export function mountWorkbench(root, host) {
     checkpoint(q, why);
   }
   function navigate(k) {
-    const changed = page !== k;
+    const changed = page !== k,
+      fromNav = root.activeElement?.closest("#nav");
     page = k;
     closeMenus();
     render();
+    if (fromNav) $('#nav [aria-current="page"]')?.focus();
     $("main").scrollTo(0, 0);
     if (changed && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       const content = $("#content");
@@ -148,7 +185,7 @@ export function mountWorkbench(root, host) {
         try {
           await fn();
         } catch (err) {
-          notify(err.message);
+          fail(err);
         }
       };
   };
@@ -161,6 +198,7 @@ export function mountWorkbench(root, host) {
     b.push(projectJSON(p));
     p = readProject(a.pop());
 
+    forget();
     data = {};
     persist();
     render();
@@ -176,6 +214,13 @@ export function mountWorkbench(root, host) {
     localStorage.setItem("sundft.theme", e.target.value);
   };
   pageSelect.onchange = () => navigate(pageSelect.value);
+  $("#nav").onkeydown = (event) => {
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const at = pages.findIndex(([id]) => id === page);
+    navigate(pages[(at + step + pages.length) % pages.length][0]);
+  };
   function parseS() {
     return parsePoscar(
       p.poscar,
@@ -211,6 +256,7 @@ export function mountWorkbench(root, host) {
       if (files.length !== 1) throw Error("项目包请单独打开");
       if (project.size > 32 * 1024 * 1024) throw Error("项目包超出本地限额");
       const opened = readProject(await project.text());
+      forget();
       checkpoint(opened, "打开便携项目");
 
       data = {};
@@ -261,6 +307,7 @@ export function mountWorkbench(root, host) {
         };
     }
     if (inputChanged) {
+      for (const key of found) delete drafts[key];
       checkpoint(q, "导入 " + [...found].join("、"));
 
       data = {};
@@ -280,16 +327,26 @@ export function mountWorkbench(root, host) {
     try {
       await importFiles(files);
     } catch (err) {
-      notify(err.message);
+      fail(err);
     }
   };
-  $(".sun-shell").ondragover = (e) => e.preventDefault();
-  $(".sun-shell").ondrop = async (e) => {
+  const shellElement = $(".sun-shell");
+  shellElement.ondragover = (e) => {
     e.preventDefault();
+    if (e.dataTransfer?.types.includes("Files"))
+      shellElement.classList.add("dropping");
+  };
+  shellElement.ondragleave = (e) => {
+    if (!shellElement.contains(e.relatedTarget))
+      shellElement.classList.remove("dropping");
+  };
+  shellElement.ondrop = async (e) => {
+    e.preventDefault();
+    shellElement.classList.remove("dropping");
     try {
       await importFiles([...e.dataTransfer.files]);
     } catch (err) {
-      notify(err.message);
+      fail(err);
     }
   };
   const panel = (title, content, sub = "", id = "") =>
@@ -417,10 +474,16 @@ export function mountWorkbench(root, host) {
           "</b><small>" +
           desc +
           '</small></span><span class="file-status ' +
-          (ok ? "ok" : "missing") +
+          (ok && drafts[file.toLowerCase()] == null ? "ok" : "missing") +
           '">' +
-          icon(ok ? "check" : "alert") +
-          (ok ? (file === "POTCAR" ? "已读取" : "已载入") : "待补充") +
+          icon(ok && drafts[file.toLowerCase()] == null ? "check" : "alert") +
+          (drafts[file.toLowerCase()] != null
+            ? "有未应用的修改"
+            : ok
+              ? file === "POTCAR"
+                ? "已读取"
+                : "已载入"
+              : "待补充") +
           "</span>" +
           icon("right") +
           "</button>",
@@ -491,6 +554,7 @@ export function mountWorkbench(root, host) {
           t +
           '" class="' +
           (t === editor ? "current" : "") +
+          (drafts[t] != null ? " unsaved" : "") +
           '">' +
           t.toUpperCase() +
           "</button>",
@@ -535,11 +599,12 @@ export function mountWorkbench(root, host) {
         '<div class="tabs">' +
           tabs +
           "</div>" +
-          textArea("raw", p[editor], 13) +
-          '<div class="actions">' +
+          textArea("raw", drafts[editor] ?? p[editor], 13) +
+          '<div class="actions editor-actions">' +
           btn("apply-raw", "应用原文", "primary") +
+          btn("discard-raw", "放弃修改") +
           btn("download-input", "导出 " + editor.toUpperCase()) +
-          "</div>",
+          '<span id="draft-state" class="muted" role="status"></span></div>',
       ) +
       panel(
         "模板对比",
@@ -674,13 +739,13 @@ export function mountWorkbench(root, host) {
                 '<input id="r-' +
                 k +
                 '" value="' +
-                esc(r[k]) +
+                esc(form["r-" + k] ?? r[k]) +
                 '"></label>',
             )
             .join("") +
           '</div><label>执行程序<select id="r-engine">' +
           ["vasp_std", "vasp_gam", "vasp_ncl"]
-            .map((k) => opt(k, k, r.engine))
+            .map((k) => opt(k, k, form["r-engine"] ?? r.engine))
             .join("") +
           "</select></label>" +
           btn("apply-res", "检查并应用", "primary") +
@@ -689,7 +754,7 @@ export function mountWorkbench(root, host) {
       panel(
         "能带 KPOINTS",
         '<p class="muted">可附上实际晶胞的线模式路径。留空时，能带目录会提示补充。</p>' +
-          textArea("band-path", p.bandPath, 5) +
+          textArea("band-path", form["band-path"] ?? p.bandPath, 5) +
           btn("band-save", "保留路径"),
       ) +
       "</div></div>" +
@@ -737,7 +802,9 @@ export function mountWorkbench(root, host) {
       panel(
         name,
         `<p>Ester Studio ${esc(metadata.displayVersion)} · 非官方修改版。原作者为 Zixuan Zhang（Ahey1）。SUNDI（369di-cmyk）负责 macOS 移植和「${esc(name)}」模块的开发维护。本版对应源码包为 ${esc(sourceArchive)}。</p>` +
-          '<p>本版沿用 Zixuan Zhang 的《Ester Studio（ES）免费源码公开许可协议》1.0，适用于上游 2.2.6。允许依约免费使用、修改与免费再分发。销售软件或修改版须事先取得原作者本人书面同意。对外分发修改版或提供修改版在线软件功能时须提供对应源码，科研引用按协议第八条执行。第三方组件遵循各自许可。</p><div class="actions"><a href="' +
+          '<p>本版沿用 Zixuan Zhang 的《Ester Studio（ES）免费源码公开许可协议》1.0，适用于上游 ' +
+          esc(upstream.split("/v").at(-1)) +
+          '。允许依约免费使用、修改与免费再分发。销售软件或修改版须事先取得原作者本人书面同意。对外分发修改版或提供修改版在线软件功能时须提供对应源码，科研引用按协议第八条执行。第三方组件遵循各自许可。</p><div class="actions"><a href="' +
           upstream +
           '" target="_blank">原作版本</a><a href="' +
           "https://github.com/369di-cmyk/Ester-Studio-macOS" +
@@ -813,7 +880,7 @@ export function mountWorkbench(root, host) {
                     : ((a = analysisPanel({
                         store: data,
                         mode,
-                        notify,
+                        notify: (message) => notify(message, "error"),
                         refresh: render,
                         save,
                       })),
@@ -840,6 +907,17 @@ export function mountWorkbench(root, host) {
         esc(p.name) +
         '"></label>' +
         btn("set-name", "保存名称");
+      $("#new-name").focus();
+      $("#new-name").select();
+      $("#new-name").onkeydown = (e) => {
+        if (e.isComposing) return;
+        if (e.key === "Enter") $("#set-name").click();
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          render();
+          $("#rename").focus();
+        }
+      };
       act("set-name", () => {
         const val = $("#new-name").value.trim();
         if (!val) throw Error("请输入名称");
@@ -860,6 +938,7 @@ export function mountWorkbench(root, host) {
       ),
     );
     act("fresh", () => {
+      forget();
       checkpoint(newProject(), "新建教学项目");
       data = {};
 
@@ -872,9 +951,38 @@ export function mountWorkbench(root, host) {
       };
     act("apply-raw", () => {
       const v = $("#raw").value;
-      change("编辑 " + editor.toUpperCase(), (q) => (q[editor] = v));
+      applyInput(editor, v, "编辑 " + editor.toUpperCase());
       notify("已应用，可在体检栏查看问题");
     });
+    act("discard-raw", () => {
+      delete drafts[editor];
+      render();
+    });
+    if ($("#raw")) {
+      const showDraft = () => {
+        const edited = drafts[editor] != null;
+        $("#draft-state").textContent = edited
+          ? "有未应用的修改 · ⌘↩ 应用"
+          : "";
+        $("#discard-raw").disabled = !edited;
+        $('[data-editor="' + editor + '"]').classList.toggle(
+          "unsaved",
+          edited,
+        );
+      };
+      $("#raw").oninput = (e) => {
+        if (e.target.value === p[editor]) delete drafts[editor];
+        else drafts[editor] = e.target.value;
+        showDraft();
+      };
+      $("#raw").onkeydown = (e) => {
+        if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+          e.preventDefault();
+          $("#apply-raw").click();
+        }
+      };
+      showDraft();
+    }
     act("download-input", () => save(editor.toUpperCase(), $("#raw").value));
     if ($("#tag"))
       $("#tag").onchange = (e) => {
@@ -882,8 +990,16 @@ export function mountWorkbench(root, host) {
         render();
       };
     act("tag-apply", () => {
-      const v = $("#tag-val").value;
-      change("修改 " + tagKey, (q) => (q.incar = setTag(q.incar, tagKey, v)));
+      const v = $("#tag-val").value,
+        edited = drafts.incar != null;
+      applyInput(
+        "incar",
+        setTag(drafts.incar ?? p.incar, tagKey, v),
+        "修改 " + tagKey,
+      );
+      notify(
+        "已写入 " + tagKey + (edited ? "，并应用了 INCAR 中的其他修改" : ""),
+      );
     });
     if ($("#template"))
       $("#template").onchange = (e) => {
@@ -934,6 +1050,8 @@ export function mountWorkbench(root, host) {
         const val = e.target.value;
         change("选择计算工作流", (q) => (q.workflow = val));
       };
+    for (const field of all('[id^="r-"], #band-path'))
+      field.oninput = () => (form[field.id] = field.value);
     const currentResources = () =>
       Object.fromEntries(
         Object.keys(p.resources).map((k) => [k, $("#r-" + k).value]),
@@ -941,6 +1059,7 @@ export function mountWorkbench(root, host) {
     act("apply-res", () => {
       const v = currentResources();
       resources(v, parseIncar(p.incar).tags);
+      for (const k of Object.keys(v)) delete form["r-" + k];
       change("更新资源设置", (q) => (q.resources = v));
       notify("资源组合已通过检查");
     });
@@ -948,10 +1067,12 @@ export function mountWorkbench(root, host) {
       const v = $("#band-path").value;
       if (v.trim() && parseKpoints(v).kind !== "line")
         throw Error("请提供线模式路径");
+      delete form["band-path"];
       change("更新能带路径", (q) => (q.bandPath = v));
     });
     act("cluster-helper", async () => save("slurm_job.py", host.clusterHelper));
     act("export-flow", () => {
+      requireApplied("导出计算目录");
       const files = exportWorkflow(
         p,
         p.workflow,
@@ -968,6 +1089,7 @@ export function mountWorkbench(root, host) {
     if (a) a.bind($, act, all);
   }
   async function editInEster() {
+    if (drafts.poscar != null) requireApplied("建模");
     const original = p;
     const s = parseS();
     if (s.hasTail)
@@ -976,6 +1098,7 @@ export function mountWorkbench(root, host) {
     if (alive && original === p) host.openModel(writePoscar(s), p.name, hash);
   }
   async function useModel(fresh) {
+    if (!fresh) requireApplied("更新 POSCAR");
     const original = p;
     const hash = await digest(new TextEncoder().encode(p.poscar));
     if (!alive || original !== p) return;
@@ -1040,6 +1163,7 @@ export function mountWorkbench(root, host) {
     next.example = false;
     host.rememberModel(model.documentId, model.atomIds, nextHash);
     data = {};
+    forget();
     checkpoint(
       next,
       fresh ? "从原建模区新建计算输入" : "从原建模区更新 POSCAR",
@@ -1055,7 +1179,7 @@ export function mountWorkbench(root, host) {
     const link = event.target.closest("a[href]");
     if (link) {
       event.preventDefault();
-      host.openReference(link.href).catch((error) => notify(error.message));
+      host.openReference(link.href).catch(fail);
     }
   });
   render();

@@ -122,7 +122,7 @@ module.exports = async function directoryChecks({
     await w.locator("#monitor-trend").selectOption("force");
     await w.getByRole("img", { name: "原始最大原子力 (eV/Å)" }).waitFor();
     await w.locator("#monitor-trend").selectOption("electronic");
-    await w.getByRole("img", { name: "能量变化 ΔE (eV)" }).waitFor();
+    await w.getByRole("img", { name: "能量变化 |ΔE| (eV)" }).waitFor();
     await w.locator("#monitor-trend").selectOption("auto");
     await w.locator("#live-toggle").check();
     await shot("11-directory-monitor");

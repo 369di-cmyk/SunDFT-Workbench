@@ -11,10 +11,25 @@ import {
   grid,
   difference,
 } from "./core/results.mjs";
-import { esc, chart } from "./view.mjs";
+import { attachReadout, esc, chart } from "./view.mjs";
 import { delimited, xlsx, zip } from "./core/files.mjs";
-const tone = ["#267669", "#bc7054", "#687ca1", "#a073a4", "#838546"];
-const S = (key, i = 0) => ({ key, color: tone[i % tone.length] });
+// Checked for color-vision deficiency; the app's dark variants live in style.css.
+const tone = ["#257de0", "#f47230"];
+const seriesNames = {
+  free: "自由能 F",
+  e0: "零展宽外推能 E0",
+  energy: "能量",
+  maxForce: "最大原子力",
+  projection: "投影 DOS",
+  electrons: "分区电子数",
+  relative: "相对能量",
+  value: "平面平均",
+};
+const S = (key, i = 0) => ({
+  key,
+  color: tone[i],
+  label: seriesNames[key] ?? key,
+});
 const opt = (k, s) => '<option value="' + esc(k) + '">' + esc(s) + "</option>";
 export const sampleLog =
   "  DAV: 4  -.42E+02\n  1 F= -.4210000E+02 E0= -.4211000E+02\n  DAV: 5  -.43E+02\n  2 F= -.4258000E+02 E0= -.4259000E+02\n  DAV: 4  -.43E+02\n  3 F= -.4280000E+02 E0= -.4281000E+02\n  DAV: 3  -.43E+02\n  4 F= -.4287000E+02 E0= -.4288000E+02\n  DAV: 3  -.43E+02\n  5 F= -.4288400E+02 E0= -.4289400E+02\n";
@@ -219,14 +234,15 @@ export function analysisPanel({
     }
   }
   let svg = "",
-    sample = "";
+    sample = "",
+    plotted = [];
   if (current?.[0].length) {
     const [rows, x, series, xlabel, ylabel] = current;
     const stride = Math.max(1, Math.ceil(rows.length / 4000));
-    const forPlot = rows.filter(
+    plotted = rows.filter(
       (_, i) => i % stride === 0 || i === rows.length - 1,
     );
-    svg = chart(forPlot, x, series, xlabel, ylabel);
+    svg = chart(plotted, x, series, xlabel, ylabel);
     sample =
       (stride > 1 ? "图中每 " + stride + " 行取一点；导出保留全量。" : "") +
       " 共 " +
@@ -270,10 +286,10 @@ export function analysisPanel({
           .filter((s) => current[0].some((r) => r[s.key] != null))
           .map(
             (s) =>
-              '<span><i style="background:' +
-              s.color +
+              '<span><i data-series="' +
+              (current[2].indexOf(s) + 1) +
               '"></i>' +
-              esc(({free: "自由能 F", e0: "零展宽外推能 E0", energy: "能量", force: "力", total: "总计"})[s.key] ?? s.key) +
+              esc(s.label) +
               "</span>",
           )
           .join("") +
@@ -302,7 +318,7 @@ export function analysisPanel({
           '"></label>',
       )
       .join("") +
-    '<label><input type="checkbox" id="method-check" style="display:inline;width:auto"> 已人工核对收敛、势、泛函及参考态</label><button id="ads-go">计算吸附能</button><div id="ads-answer"></div></section><section class="panel"><h2>NEB 能量剖面</h2><p class="muted">每行填入图像编号与能量，从 0 开始。</p><textarea id="neb-energies" rows="3" placeholder="0  E初态&#10;1  E中间像&#10;2  E终态"></textarea><button id="neb-go">绘制剖面</button></section><section class="panel"><h2>三文件差分电荷</h2><p class="muted">按总体系、冻结基底、冻结片段选择三个 CHGCAR。需使用相同晶胞、网格及原点。</p>' +
+    '<label><input type="checkbox" id="method-check"> 已人工核对收敛、势、泛函及参考态</label><button id="ads-go">计算吸附能</button><div id="ads-answer"></div></section><section class="panel"><h2>NEB 能量剖面</h2><p class="muted">每行填入图像编号与能量，从 0 开始。</p><textarea id="neb-energies" rows="3" placeholder="0  E初态&#10;1  E中间像&#10;2  E终态"></textarea><button id="neb-go">绘制剖面</button></section><section class="panel"><h2>三文件差分电荷</h2><p class="muted">按总体系、冻结基底、冻结片段选择三个 CHGCAR。需使用相同晶胞、网格及原点。</p>' +
     ["总体系", "基底", "片段"]
       .map(
         (v, i) =>
@@ -313,6 +329,14 @@ export function analysisPanel({
   return {
     body,
     bind($, act, all) {
+      if (svg)
+        attachReadout(
+          $("#plot"),
+          plotted,
+          current[1],
+          current[2],
+          current[3],
+        );
       if (select) $("#data-kind").value = select;
       if ($("#out-mode")) $("#out-mode").value = mode.out ?? "force";
       const listen = (id, key, parse) => {

@@ -1,7 +1,7 @@
 import resources from "../desktop/vasp-crystals.json" with { type: "json" };
 import { stages, exportWorkflow } from "./core/workflows.mjs";
 import { convergence } from "./core/convergence.mjs";
-import { chart, esc } from "./view.mjs";
+import { attachReadout, chart, esc } from "./view.mjs";
 
 const icon = (kind) =>
   '<svg class="icon" aria-hidden="true"><use href="#sun-' + kind + '"/></svg>';
@@ -72,50 +72,124 @@ function highlightNewPoint(container, before, after, selection) {
   );
 }
 
-function monitorBody(m, selection) {
+/** What the trend chart shows for a mode, including the VASP stopping criterion when it applies. */
+export function trendSpec(m, selection) {
   const mode = trendMode(m, selection);
-  let trend = "";
-  if (mode === "energy")
-    trend = chart(
-      m.history,
-      "step",
-      [{ key: "free", color: "#177669" }],
-      "离子步",
-      "自由能 F (eV)",
-      true,
-    );
   if (mode === "electronic")
-    trend = chart(
-      m.scf,
-      "step",
-      [{ key: "delta", color: "#2868a0" }],
-      "电子步",
-      "能量变化 ΔE (eV)",
-      true,
-    );
+    return {
+      rows: m.scf,
+      series: [{ key: "delta", color: "#257de0", label: "ΔE / eV" }],
+      xLabel: "电子步",
+      yLabel: "能量变化 |ΔE| (eV)",
+      options: {
+        log: true,
+        threshold:
+          m.tags.EDIFF > 0
+            ? { value: m.tags.EDIFF, label: "EDIFF " + m.tags.EDIFF }
+            : undefined,
+      },
+    };
   if (mode === "force")
-    trend = chart(
-      m.forceHistory,
-      "step",
-      [{ key: "maxForce", color: "#9b536c" }],
-      "离子步",
-      "原始最大原子力 (eV/Å)",
-      true,
-    );
+    return {
+      rows: m.forceHistory,
+      series: [{ key: "maxForce", color: "#257de0", label: "eV/Å" }],
+      xLabel: "离子步",
+      yLabel: "原始最大原子力 (eV/Å)",
+      options: {
+        threshold:
+          m.tags.EDIFFG < 0
+            ? {
+                value: Math.abs(m.tags.EDIFFG),
+                label: "|EDIFFG| " + Math.abs(m.tags.EDIFFG),
+              }
+            : undefined,
+      },
+    };
+  return {
+    rows: m.history,
+    series: [{ key: "free", color: "#257de0", label: "F / eV" }],
+    xLabel: "离子步",
+    yLabel: "自由能 F (eV)",
+    options: {},
+  };
+}
+function drawMonitor(container, m, selection) {
+  container.innerHTML = monitorBody(m, selection);
+  const t = trendSpec(m, selection);
+  attachReadout(
+    container.querySelector(".run-trend"),
+    t.rows,
+    "step",
+    t.series,
+    t.xLabel,
+    t.options,
+  );
+}
+/** Quiet time of an unfinished run, in words, once it is long enough to deserve a look. */
+export function quietFor(m, now = Date.now()) {
+  const minutes = Math.floor((now - m.updated) / 60000);
+  if (m.terminal || !m.updated || minutes < 30) return "";
+  if (minutes < 120) return minutes + " 分钟";
+  if (minutes < 2880) return Math.floor(minutes / 60) + " 小时";
+  return Math.floor(minutes / 1440) + " 天";
+}
+function verdict(title, value) {
+  const state = /未收敛|NELM|NSW，/.test(value)
+    ? "warning"
+    : /^(已达到|两项变化低于|已读到)/.test(value)
+      ? "done"
+      : "open";
   return (
+    '<div class="verdict ' +
+    state +
+    '"><dt>' +
+    esc(title) +
+    "</dt><dd>" +
+    icon(state === "done" ? "check" : state === "warning" ? "alert" : "clock") +
+    "<span>" +
+    esc(value) +
+    "</span></dd></div>"
+  );
+}
+
+function monitorBody(m, selection) {
+  const t = trendSpec(m, selection),
+    trend = chart(
+      t.rows,
+      "step",
+      t.series,
+      t.xLabel,
+      t.yLabel,
+      true,
+      t.options,
+    ),
+    quiet = quietFor(m);
+  return (
+    (trend
+      ? '<div class="run-trend">' + trend + "</div>"
+      : '<p class="run-trend-empty">等待可绘制的完整记录。</p>') +
+    (m.errors.length
+      ? '<p class="note alert">' + esc(m.errors.join("、")) + "</p>"
+      : "") +
+    (quiet
+      ? '<p class="note caution">没有结束标记，日志已 ' +
+        quiet +
+        "没有更新。请确认作业仍在运行。</p>"
+      : "") +
     '<dl class="monitor-metrics">' +
-    metric("电子收敛", m.electronic) +
-    metric("离子收敛", m.ionic) +
-    metric("程序结束", m.terminal ? "已读到正常结束标记" : "待确认") +
     metric(
       "离子步 / 电子步",
       (m.ionicStep ?? "—") + " / " + (m.electronicStep ?? "—"),
     ) +
     metric("自由能 F / eV", m.free) +
     metric(
-      "最近完整力块 · 最大原子力 / eV·Å⁻¹",
+      "最大原子力 / eV·Å⁻¹",
       m.maxForce == null ? "—" : Number(m.maxForce.toPrecision(6)),
     ) +
+    '</dl><dl class="monitor-verdicts">' +
+    verdict("电子收敛", m.electronic) +
+    verdict("离子收敛", m.ionic) +
+    verdict("程序结束", m.terminal ? "已读到正常结束标记" : "待确认") +
     '</dl><p class="monitor-meta">EDIFF ' +
     esc(m.tags.EDIFF ?? "—") +
     " eV · EDIFFG " +
@@ -125,17 +199,10 @@ function monitorBody(m, selection) {
     esc(m.tags.NELM ?? "—") +
     " · NSW " +
     esc(m.tags.NSW ?? "—") +
-    "</p>" +
-    (m.errors.length
-      ? '<p class="note alert">' + esc(m.errors.join("、")) + "</p>"
-      : "") +
-    (trend
-      ? '<div class="run-trend">' + trend + "</div>"
-      : '<p class="muted">等待可绘制的完整记录。</p>') +
-    "<small>日志最后写入 " +
+    "<br>最大原子力取最近一个完整力块。日志最后写入 " +
     (m.updated ? esc(new Date(m.updated).toLocaleString()) : "—") +
     (m.truncated ? " · 大日志显示最近片段，曲线最多 80 步" : "") +
-    "</small>"
+    "</p>"
   );
 }
 function runTree(runs, selected) {
@@ -260,6 +327,18 @@ export function directoryPanel(host) {
   function defaultRun() {
     return folder.runs.find((r) => r.hasVasp)?.path ?? ".";
   }
+  function markState() {
+    const badge = $("#monitor-state");
+    badge.dataset.state = !model
+      ? "idle"
+      : model.errors.length
+        ? "error"
+        : model.terminal
+          ? "done"
+          : model.ionicStep || model.electronicStep
+            ? "running"
+            : "idle";
+  }
   function drawFiles() {
     if (!list || !$) return;
     $("#folder-files").innerHTML = groupedFiles(list, term);
@@ -299,7 +378,9 @@ export function directoryPanel(host) {
     $("#file-total").textContent = "";
     $("#archive-run").disabled = true;
     $("#monitor-state").textContent = model?.status ?? "正在读取日志…";
-    $("#monitor-data").innerHTML = model ? monitorBody(model, trendChoice) : "";
+    if (model) drawMonitor($("#monitor-data"), model, trendChoice);
+    else $("#monitor-data").textContent = "";
+    markState();
     drawFiles();
   }
   async function poll(force = false) {
@@ -325,8 +406,9 @@ export function directoryPanel(host) {
         stamp = response.stamp;
         if (model.status !== previous?.status)
           $("#monitor-state").textContent = model.status;
+        markState();
         const container = $("#monitor-data");
-        container.innerHTML = monitorBody(model, trendChoice);
+        drawMonitor(container, model, trendChoice);
         highlightNewPoint(container, previous, model, trendChoice);
       }
     } catch (e) {
@@ -335,6 +417,7 @@ export function directoryPanel(host) {
         model = null;
         $("#monitor-data").textContent = "";
         $("#monitor-state").textContent = "读取失败";
+        $("#monitor-state").dataset.state = "error";
         announce(e.message);
       }
     } finally {
@@ -448,7 +531,7 @@ export function directoryPanel(host) {
         '<div id="folder-open" hidden><section class="panel folder-bar"><div><small id="root-label">当前项目目录</small><h2 id="root-name"></h2></div><label>计算目录<select id="run-select"></select></label><div class="actions"><button id="scan-folders">刷新目录</button><button id="reveal-folder">打开所在目录 ' +
         icon("open") +
         '</button></div></section><p id="scan-limit" class="note" hidden>已达扫描范围或有目录无法读取，可直接选择下一级目录继续查看。</p>' +
-        '<details class="run-tree-panel"><summary>目录树 <small id="tree-count"></small></summary><div id="run-tree" aria-label="计算目录树"></div></details><div class="dir-grid"><section class="panel monitor-card"><div class="panelhead"><h2>收敛监控</h2><span class="monitor-state" id="monitor-state" role="status" aria-atomic="true"></span></div><div class="monitor-controls"><label><input type="checkbox" id="live-toggle">每 3 秒刷新</label><button id="read-logs">立即读取</button><label>曲线<select id="monitor-trend"><option value="auto">自动</option><option value="energy">离子步自由能</option><option value="electronic">电子步 ΔE</option><option value="force">最大原子力</option></select></label></div><div id="monitor-data"></div></section>' +
+        '<details class="run-tree-panel"><summary>目录树 <small id="tree-count"></small></summary><div id="run-tree" aria-label="计算目录树"></div></details><div class="dir-grid"><section class="panel monitor-card"><div class="panelhead"><h2>收敛监控</h2><span class="monitor-state" id="monitor-state" role="status" aria-atomic="true"></span></div><div class="monitor-controls"><label><input type="checkbox" class="switch" id="live-toggle">每 3 秒刷新</label><button id="read-logs">立即读取</button><label>曲线<select id="monitor-trend"><option value="auto">自动</option><option value="energy">离子步自由能</option><option value="electronic">电子步 ΔE</option><option value="force">最大原子力</option></select></label></div><div id="monitor-data"></div></section>' +
         '<section class="panel"><div class="panelhead"><h2>算例文件</h2><small id="file-total"></small></div><label>筛选文件名<input type="search" id="file-filter" placeholder="例如 CHGCAR"></label><div id="folder-files"></div><div class="archive-actions"><label><input type="checkbox" id="large-files">归档时包含超过 32 MiB 的文件</label><button id="archive-run">保存分类副本</button><small>将此级目录的普通文件按用途复制到新位置，原算例可继续运行。</small></div></section></div></div>'
       );
     },
@@ -485,8 +568,7 @@ export function directoryPanel(host) {
       };
       $("#monitor-trend").onchange = (e) => {
         trendChoice = e.target.value;
-        if (model)
-          $("#monitor-data").innerHTML = monitorBody(model, trendChoice);
+        if (model) drawMonitor($("#monitor-data"), model, trendChoice);
       };
       $("#live-toggle").onchange = (e) => {
         auto = e.target.checked;

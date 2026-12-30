@@ -1,0 +1,34 @@
+/* Mac finish for the workstation, applied after either theme.
+ * Same control sizes, fills and title scale as the modules around it. */
+:host { --mc-fill: color-mix(in srgb, var(--ink) 7%, transparent); --mc-fill-hover: color-mix(in srgb, var(--ink) 12%, transparent); }
+:host-context([data-mac-titlebar=inset]) .commandbar { -webkit-app-region: drag; }
+:host-context([data-mac-titlebar=inset]) .commandbar :is(button, summary, select, input, a, details) { -webkit-app-region: no-drag; }
+.sun-shell .commandbar { min-height: 52px; padding-block: 8px; }
+.sun-shell .signature strong { font-size: 15px; font-weight: 600; letter-spacing: 0; }
+.sun-shell .app-mark { width: 26px; height: 26px; }
+.sun-shell .product-role { font: 400 12px/1.35 var(--ui-font-family, system-ui); letter-spacing: 0; color: var(--mute); }
+.sun-shell h1 { font-size: 22px; font-weight: 700; line-height: 1.3; letter-spacing: 0; }
+.sun-shell h2 { font-size: 15px; font-weight: 600; letter-spacing: 0; }
+.sun-shell .panel { box-shadow: none; }
+.sun-shell :is(button, summary, select, input:not([type=checkbox], [type=radio], [type=range])) { min-height: 28px; border-radius: 6px; font-size: 12px; }
+.sun-shell :is(button, summary.icon-button, .commandbar summary):not(.primary, .navitem, .text-action, .section-link, .file-row, .crystal-link, [role=tab]) { border-color: transparent; background: var(--mc-fill); box-shadow: none; }
+.sun-shell :is(button, summary.icon-button, .commandbar summary):not(.primary, .navitem, .text-action, .section-link, .file-row, .crystal-link, [role=tab]):hover:enabled { background: var(--mc-fill-hover); }
+.sun-shell button:has(> .icon):not(.navitem) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.sun-shell :is(p, small) + button:not(.text-action, .section-link, .file-row) { margin-top: 8px; }
+.sun-shell button.section-link:has(> .icon):not(.navitem) { justify-content: space-between; }
+.sun-shell button.primary { font-weight: 600; box-shadow: none; }
+.sun-shell button:disabled { opacity: .45; }
+.sun-shell .monitor-metrics > div { border-left-color: var(--border); }
+.sun-shell :is(button, input, select, textarea, summary, a, [tabindex]):focus-visible { outline: 3px solid color-mix(in srgb, var(--focus) 55%, transparent); outline-offset: 1px; }
+/* The warm light theme inherited chart strokes drawn for its dark version. */
+:host-context([data-design-case=b][data-interface-paradigm=studio]) .run-trend svg { background: var(--surface); }
+:host-context([data-design-case=b][data-interface-paradigm=studio]) .run-trend svg rect[fill="#fff"] { fill: var(--surface); }
+:host-context([data-design-case=b][data-interface-paradigm=studio]) .run-trend svg path[stroke="#dde3df"] { stroke: var(--border); stroke-dasharray: none; }
+:host-context([data-design-case=b][data-interface-paradigm=studio]) .run-trend svg polyline[stroke="#177669"] { stroke: #b45309; }
+:host-context([data-design-case=b][data-interface-paradigm=studio]) .run-trend svg circle[fill="#177669"] { fill: #b45309; }
+:host-context([data-design-case=b][data-interface-paradigm=studio]) .run-trend svg polyline[stroke="#2868a0"] { stroke: #2868a0; }
+:host-context([data-design-case=b][data-interface-paradigm=studio]) .run-trend svg circle[fill="#2868a0"] { fill: #2868a0; }
+:host-context([data-design-case=b][data-interface-paradigm=studio]) .run-trend svg polyline[stroke="#9b536c"] { stroke: #9b536c; }
+:host-context([data-design-case=b][data-interface-paradigm=studio]) .run-trend svg circle[fill="#9b536c"] { fill: #9b536c; }
+:host-context([data-design-case=b][data-interface-paradigm=studio]) .run-trend svg circle:last-of-type { stroke: var(--surface); }
+:host-context([data-design-case=b][data-interface-paradigm=studio]) .monitor-meta { border-color: var(--border); }

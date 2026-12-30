@@ -64,9 +64,11 @@ export default function ModelViewToolbar(props:ModelViewToolbarProps){
       : <button type="button" disabled={!props.hasCell} aria-pressed={Boolean(props.hasCell && props.showCell)} title="显示或隐藏当前晶胞" onClick={props.onToggleCell}>盒子</button>}
     {grid && props.hasCell && <button type="button" aria-pressed={props.showCell} title="显示或隐藏当前晶胞" onClick={props.onToggleCell}>晶胞</button>}
     {props.onPeriodicWrapModeChange && <PeriodicWrapMenu hasCell={props.hasCell} mode={props.periodicWrapMode ?? 'molecule'} onChange={props.onPeriodicWrapModeChange}/>}
+    <span className="model-view-divider" aria-hidden="true"/>
     <button type="button" disabled={!props.hasAtoms} title="标准观察方向，只改变视角" onClick={()=>props.onCamera({kind:'standard'})}>标准</button>
     <button type="button" data-testid="model-reset-view" title={props.onFitAllGridRanges?'居中当前材料或形状场':'居中当前模型，只改变视角'} onClick={props.onReset}>居中</button>
     {props.onFitAllGridRanges&&<button type="button" title="让所有已显示的格点范围和结构入镜" onClick={props.onFitAllGridRanges}>全部入镜</button>}
+    <span className="model-view-divider" aria-hidden="true"/>
     {MODEL_CELL_VIEWS.map(preset=><button key={preset} type="button" className="model-view-axis" data-cell-view={preset} disabled={!axisSource}
       title={axisSource ? `${preset.endsWith('*') ? `沿 ${preset} 观察（垂直于对面）` : `沿 ${preset} 观察`} · ${axisSource}` : undefined}
       onClick={()=>props.onCamera({kind:'cell',preset})}>{preset}</button>)}

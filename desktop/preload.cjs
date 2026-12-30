@@ -144,7 +144,34 @@ if (typeof document !== 'undefined' && location.href !== 'about:blank') ipcRende
     void invoke('sciyue:native-edit-action', action);
   }
 });
+const macInset = typeof process !== 'undefined' && process.platform === 'darwin' && process.argv.includes('--ester-inset-titlebar');
+const macListeners = new Set();
+const MAC_COMMAND = /^(?:undo|redo|new-model|close-tab|toggle-tools|appearance:(?:system|light|dark)|module:[a-z0-9-]{1,40})$/;
+if (typeof document !== 'undefined' && location.href !== 'about:blank') {
+  if (macInset) {
+    const mark = () => { document.documentElement.dataset.macTitlebar = 'inset'; };
+    if (document.documentElement) mark(); else document.addEventListener('DOMContentLoaded', mark, { once: true });
+  }
+  ipcRenderer.on('sciyue:mac-fullscreen', (_event, value) => { document.documentElement.toggleAttribute('data-mac-fullscreen', value === true); });
+  ipcRenderer.on('sciyue:mac-command', (_event, command) => {
+    if (typeof command !== 'string' || !MAC_COMMAND.test(command)) return;
+    if (command !== 'undo' && command !== 'redo') { for (const listener of macListeners) listener(command); return; }
+    // Text keeps its own history. Everything else goes to the visible model.
+    const focus = document.activeElement;
+    if (focus?.matches?.('input:not([type=checkbox],[type=radio],[type=range],[type=button]),textarea,[contenteditable=true]')) { document.execCommand(command); return; }
+    const button = [...document.querySelectorAll(`[data-testid="builder-${command}"]`)].find(node => node.getClientRects().length && !node.disabled);
+    if (button) { button.click(); return; }
+    const target = document.querySelector('.shared-model-window') ?? focus ?? document.body;
+    target?.dispatchEvent(new KeyboardEvent('keydown', { key: command === 'undo' ? 'z' : 'y', code: command === 'undo' ? 'KeyZ' : 'KeyY', ctrlKey: true, bubbles: true, cancelable: true }));
+  });
+}
 if (typeof location === 'undefined' || location.href !== 'about:blank') contextBridge.exposeInMainWorld('sciyueDesktop', Object.freeze({
+  onMacCommand: listener => {
+    if (typeof listener !== 'function') throw new TypeError('Mac command listener must be a function');
+    macListeners.add(listener); return () => { macListeners.delete(listener); };
+  },
+  reportMacWindow: state => invoke('sciyue:mac-window-state', state),
+  setMacAppearance: source => invoke('sciyue:mac-appearance', source),
   mcp: Object.freeze({
     publish: catalog => invokeNative('sciyue:mcp-publish', catalog),
     reply: reply => invokeNative('sciyue:mcp-reply', reply),

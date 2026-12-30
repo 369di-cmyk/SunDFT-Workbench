@@ -1,6 +1,6 @@
 'use strict';
 const { isDeepStrictEqual } = require('node:util');
-const { app, net, BrowserWindow, WebContentsView, Menu, MenuItem, ipcMain, protocol, dialog: nativeDialog, clipboard, ClipboardItem, nativeImage, session, shell, screen, safeStorage, powerMonitor } = require('electron');
+const { app, net, BrowserWindow, WebContentsView, Menu, MenuItem, ipcMain, protocol, dialog: nativeDialog, clipboard, ClipboardItem, nativeImage, session, shell, screen, safeStorage, powerMonitor, nativeTheme } = require('electron');
 const { Blob } = require('node:buffer');
 const { setTimeout: delay } = require('node:timers/promises');
 const fs = require('node:fs/promises');
@@ -78,6 +78,7 @@ const { scheduleIdlePrewarm } = require('./workbench-startup-idle.cjs');
 const { createModelClipboard } = require('./model-clipboard.cjs');
 const { createImageClipboard } = require('./image-clipboard.cjs');
 const { installWorkbenchMenu, refreshWorkbenchMenu, workbenchFileActionRoute, FILE_ACTION_CHANNEL } = require('./workbench-menu.cjs');
+const { createMacShell } = require('./macos-shell.cjs');
 const { createForcedShutdown } = require('./forced-shutdown.cjs');
 const { createCloseDiagnostics } = require('./close-diagnostics.cjs');
 const { prepareVersionProfile } = require('./version-profile.cjs');
@@ -278,6 +279,7 @@ if (process.platform === 'darwin') {
       if (quiet < 2) await new Promise(resolve => setTimeout(resolve, 100));
     }
     if (quitting) return;
+    if (!isProjectIndexPath(file)) macShell?.noteRecent(file);
     const request = { paths: [file] };
     if (hostWindowsReady) {
       // A project is claimed when its own renderer mounts, as with File > Open.
@@ -394,6 +396,14 @@ const mcpHost = createMcpHost({
 });
 const binaryAssets = createBinaryAssetStore({ root: path.join(taskCache.root, 'binary-assets'), ownerAlive: ownerWindow, ready: () => taskCache.prepareOwner?.() ?? taskCache.ready() });
 const workbenchFileStates = new Map(); let workbenchMenu = null;
+// Created once the app is ready; screen and theme APIs are unavailable earlier.
+let macShell = null;
+const createHostMacShell = () => process.platform !== 'darwin' || !screen || !nativeTheme ? null : createMacShell({
+  app, screen, nativeTheme, metadata: require('../package.json'), onChange: () => refreshNativeMenu(),
+  stateFile: path.join(require('./macos-runtime.cjs').supportDirectory(), 'mac-window.json'),
+  // An overridden support directory is a private profile; keep it out of the shared Dock list.
+  shareRecent: !process.env.ESTER_MACOS_SUPPORT_DIR,
+});
 const refreshNativeMenu = () => { if (workbenchMenu) refreshWorkbenchMenu(workbenchMenu, BrowserWindow.getFocusedWindow?.()); };
 const runtimeModelDisplay = createRuntimeModelDisplayStore({ scopeFor(owner) {
   const member=workspaceDocuments.read(owner).find(row=>!row.isOwner);
@@ -1247,7 +1257,13 @@ handle('begin-binary-export',(window,request)=>binaryExports.begin(window.webCon
 handle('append-binary-export',(window,token,bytes)=>binaryExports.append(window.webContents.id,token,bytes));
 handle('commit-binary-export',(window,token)=>binaryExports.commit(window.webContents.id,token));
 handle('abort-binary-export',(window,token)=>binaryExports.abort(window.webContents.id,token));
-handle('sy-project',(window,request)=>projectIPC.invoke(window,request));
+handle('sy-project',async(window,request)=>{
+  const result=await projectIPC.invoke(window,request);
+  if(result?.ok&&['create','claim'].includes(request?.action)&&typeof result.value?.indexPath==='string')macShell?.noteRecent(result.value.indexPath);
+  return result;
+});
+handle('mac-window-state',(window,state)=>macShell?macShell.report(window,state):{accepted:false});
+handle('mac-appearance',(_window,source)=>macShell?macShell.setAppearance(source):{source,dark:false});
 function workbenchActionTarget(window) {
   const member = workspaceDocuments.read(window.webContents.id).find(row => !row.isOwner);
   const target = member ? ownerWindow(Number(member.ownerWindowId)) : window;
@@ -1584,13 +1600,15 @@ async function recoverWorkspaceRenderer(window, owner, detached, restartAttempt,
 }
 function createModelWindow(workspaceOpen, recovery, { inactive = false } = {}) {
   const detached = workspaceOpen?.detached === true;
-  const window = new BrowserWindow(applyTestWindowOptions({ icon:windowIconPath, width: detached ? 1000 : 1500, height: detached ? 760 : 940, minWidth: detached ? 640 : 800, minHeight: detached ? 480 : 600, ...workspaceOpen?.placement, ...recovery?.bounds, show: !inactive && !recovery && workspaceOpen?.restorePlacement!==true, title: `Ester Studio v${appVersionLabel}${appBuildRevision ? ' (' + appBuildRevision + ')' : ''} · 分子建模`,
-    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, allowRunningInsecureContent: false, spellcheck: false, devTools: !app.isPackaged },
+  const nativeFrame = macShell?.windowOptions({ detached, primary: !workspaceOpen && !recovery && !inactive });
+  const window = new BrowserWindow(applyTestWindowOptions({ icon:windowIconPath, width: detached ? 1000 : 1500, height: detached ? 760 : 940, minWidth: detached ? 640 : 800, minHeight: detached ? 480 : 600, ...nativeFrame?.options, ...workspaceOpen?.placement, ...recovery?.bounds, show: !inactive && !recovery && workspaceOpen?.restorePlacement!==true, title: `Ester Studio v${appVersionLabel}${appBuildRevision ? ' (' + appBuildRevision + ')' : ''} · 分子建模`,
+    webPreferences: { ...nativeFrame?.webPreferences, preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, allowRunningInsecureContent: false, spellcheck: false, devTools: !app.isPackaged },
   }, testWindowMode));
   attachTestWindowGuards(window, testWindowMode);
   const id = window.webContents.id;
   if (!workspaceOpen) independentWorkbenches.add(window);
   windows.set(id, window);
+  if (!detached) { macShell?.attach(window); if (!workspaceOpen) macShell?.track(window, { maximize: nativeFrame?.maximize && !recovery }); }
   mcpHost.attach(id);
   attachTwoDPointerActivation(window);
   if (!workspaceOpen && primaryWorkbenchWindowId === null) primaryWorkbenchWindowId = id;
@@ -2055,6 +2073,7 @@ handle('open-files', async window => {
     const selection = await dialog.showOpenDialog(window, { title: '打开模型文件', properties: ['openFile', 'multiSelections'], filters: [{ name: '全部文件（含 POSCAR / CONTCAR）', extensions: ['*'] }, { name: '结构与计算文件', extensions: ['sciyue', 'gjf', 'com', 'inp', 'log', 'out', 'fch', 'fchk', 'xyz', 'extxyz', 'mol', 'sdf', 'pdb', 'cif', 'vasp', 'poscar'] }] });
     if (selection.canceled) return []; paths = selection.filePaths;
   }
+  macShell?.noteRecent(paths);
   return fileReader.openFiles(window.webContents.id, paths);
 });
 handle('claim-launch-import', window => launchImports.claim(window.webContents.id));
@@ -2883,6 +2902,7 @@ if (ownsProfile) app.whenReady().then(async () => {
   const updateRelaunch = Boolean(updateLaunch) || process.argv.includes('--es-update-relaunch');
   await taskCache.prepareOwner?.();
   if (quitting) return;
+  macShell = createHostMacShell();
   const initialWindow = createModelWindow(undefined, undefined, { inactive: updateRelaunch || process.argv.includes(MCP_CONNECT_LAUNCH) });
   void mcpHost.start();
   const initializeTaskCache = taskCache.ready().catch(error => logEvent('warning', 'TASK_CACHE_INIT_PENDING', {message:error.message}));
@@ -2903,7 +2923,11 @@ if (ownsProfile) app.whenReady().then(async () => {
   if (initialLaunch.paths.length || initialLaunch.error) enqueueLaunch(initialWindow, initialLaunch);
   logEvent('info', 'PORTABLE_HOST_READY');
   // Electron always exposes Menu; older instance-private unit fixtures may omit it.
-  if (Menu) workbenchMenu = installWorkbenchMenu({ Menu, MenuItem, BrowserWindow, windows, development, requestProjectAction, requestFileAction: requestWorkbenchFileAction, requestCitations, canFileAction: canWorkbenchFileAction, requestQuit: () => windowClosePolicy.requestQuit(), isClosing: () => quitting });
+  if (Menu) {
+    const buildMenu = () => { workbenchMenu = installWorkbenchMenu({ Menu, MenuItem, BrowserWindow, windows, development, requestProjectAction, requestFileAction: requestWorkbenchFileAction, requestCitations, canFileAction: canWorkbenchFileAction, requestQuit: () => windowClosePolicy.requestQuit(), isClosing: () => quitting, macShell, openRecent: file => app.emit('open-file', { preventDefault() {} }, file) }); };
+    buildMenu();
+    macShell?.onRebuild(buildMenu);
+  }
   while (pendingModelWindows > 0) { pendingModelWindows--; createModelWindow(); }
   for (const [index, request] of pendingFileLaunches.splice(0).entries()) enqueueLaunch(index === 0 && !initialLaunch.paths.length ? initialWindow : createModelWindow(), request);
 }).catch(error => { updateLaunch?.reject(); console.error(error); app.exit(1); });

@@ -1,5 +1,5 @@
-import { Moon, Sun } from 'lucide-react';
-import type { InterfaceParadigm, ViewportBackdrop } from './interface-paradigm-preferences';
+import { Moon, Sun, SunMoon } from 'lucide-react';
+import { useInterfaceAppearanceSource, type InterfaceParadigm, type ViewportBackdrop } from './interface-paradigm-preferences';
 
 const PARADIGM_OPTIONS: readonly { id: InterfaceParadigm; label: string; hint: string; icon: 'sun' | 'moon' }[] = [
   { id: 'studio', label: '白天 · 苹果通透', hint: '柔影磨砂与清透留白，适配日间长时间科研办公', icon: 'sun' },
@@ -23,14 +23,20 @@ export default function InterfaceParadigmControl({
   backdrop?: ViewportBackdrop;
   onBackdropChange?(value: ViewportBackdrop): void;
 }) {
+  const [source, follow] = useInterfaceAppearanceSource();
+  const canFollow = Boolean(window.sciyueDesktop?.setMacAppearance);
   return <div className="interface-paradigm-control-wrap">
-    <div className="interface-surface-control interface-paradigm-control" role="radiogroup" aria-label="昼夜外观模式">
+    <div className="interface-surface-control interface-paradigm-control" role="radiogroup" aria-label="昼夜外观模式" data-options={canFollow ? 3 : 2}>
+      {canFollow && <button type="button" role="radio" aria-checked={source === 'system'} className="interface-surface-option" onClick={follow}>
+        <span className="interface-surface-option-title"><SunMoon size={14} aria-hidden="true" />跟随系统</span>
+        <small className="interface-surface-option-hint">与 macOS 的外观设置一起变化</small>
+      </button>}
       {PARADIGM_OPTIONS.map(item => (
         <button
           key={item.id}
           type="button"
           role="radio"
-          aria-checked={value === item.id}
+          aria-checked={value === item.id && (!canFollow || source === 'manual')}
           className="interface-surface-option"
           onClick={() => onChange(item.id)}
         >

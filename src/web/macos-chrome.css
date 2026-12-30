@@ -1,0 +1,313 @@
+/* macOS chrome, shared byte for byte by both ports.
+ * The molecule is the subject: navigation and controls stay quiet around it,
+ * one accent marks the current choice, and color inside the canvas is untouched.
+ * Every value derives from the active color scheme, light or dark. */
+:root {
+  --mc-ink: var(--ui-control-ink);
+  --mc-secondary: color-mix(in srgb, var(--ui-control-ink) 78%, var(--ui-surface-bg));
+  --mc-fill: color-mix(in srgb, var(--ui-control-ink) 6%, transparent);
+  --mc-fill-hover: color-mix(in srgb, var(--ui-control-ink) 11%, transparent);
+  --mc-line: color-mix(in srgb, var(--ui-control-ink) 11%, transparent);
+  --mc-tint: color-mix(in srgb, var(--opus-accent, var(--ui-control-accent)) 14%, transparent);
+  --mc-tint-ink: color-mix(in srgb, var(--opus-accent, var(--ui-control-accent)) 62%, var(--ui-control-ink));
+  --mc-radius: 6px;
+  --mc-rail: 76px;
+  --mc-bar: 40px;
+  --mc-float: 0 0 0 .5px color-mix(in srgb, #000 12%, transparent), 0 2px 8px rgb(0 0 0 / .08);
+}
+:root[data-design-case] { --mc-rail: 86px; }
+:root[data-interface-paradigm=dark-studio] {
+  --mc-fill: color-mix(in srgb, var(--ui-control-ink) 9%, transparent);
+  --mc-fill-hover: color-mix(in srgb, var(--ui-control-ink) 15%, transparent);
+  --mc-tint: color-mix(in srgb, var(--opus-accent, var(--ui-control-accent)) 24%, transparent);
+  --mc-tint-ink: color-mix(in srgb, var(--opus-accent, var(--ui-control-accent)) 55%, #fff);
+  --mc-float: 0 0 0 .5px rgb(255 255 255 / .14), 0 2px 10px rgb(0 0 0 / .32);
+}
+
+/* ---- Title bar: the tab row and the module rail are the window's drag area. */
+:root[data-mac-titlebar=inset] #root :is(.workspace-tabs-row, .workspace-module-rail, .task-center-header, .workflow-session-bar) { -webkit-app-region: drag; }
+:root[data-mac-titlebar=inset] :is(button, input, select, textarea, a, [role=dialog], [role=menu], [role=tab], .workspace-tab, .workspace-tab-group, .workspace-column-divider) { -webkit-app-region: no-drag; }
+:root[data-mac-titlebar=inset]:not([data-mac-fullscreen]) #root .sciyue-workspace-v18 .workspace-module-rail.workspace-module-rail { padding-top: 44px; }
+
+/* ---- Module rail */
+:root[data-opus-edition] #root .workspace-module-rail,
+:root[data-design-case] #root .sciyue-workspace-v18 .workspace-module-rail {
+  width: var(--mc-rail); box-sizing: border-box; flex: none; align-items: stretch;
+  padding: 10px 6px 8px; gap: 2px; border-right: 1px solid var(--mc-line); background-image: none;
+}
+:root[data-opus-edition] #root .workspace-module-rail button:not(.workspace-symbol) {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  width: 100%; min-height: 52px; margin: 0; padding: 6px 2px; border: 0; border-radius: 8px;
+  background: transparent !important; box-shadow: none !important; transform: none !important;
+  color: var(--mc-secondary) !important; font-size: 11px; font-weight: 500; line-height: 1.25; text-align: center;
+}
+:root[data-opus-edition] #root .workspace-module-rail button:not(.workspace-symbol) span { white-space: normal; word-break: keep-all; font-size: inherit; line-height: inherit; }
+:root[data-opus-edition] #root .workspace-module-rail button:not(.workspace-symbol) svg { width: 20px; height: 20px; flex: none; color: currentColor; transform: none !important; animation: none !important; }
+:root[data-opus-edition] #root .workspace-module-rail button:not(.workspace-symbol):hover:not(:disabled) { background: var(--mc-fill) !important; color: var(--mc-ink) !important; }
+:root[data-opus-edition] #root .workspace-module-rail button:not(.workspace-symbol)[aria-pressed=true] { background: var(--mc-tint) !important; color: var(--mc-tint-ink) !important; font-weight: 600; }
+:root[data-opus-edition] #root .workspace-module-rail button[aria-pressed=true]::before { content: none !important; }
+:root[data-opus-motion-intensity=calm] #root .workspace-module-rail button::after { content: none !important; }
+:root[data-opus-edition] #root .workspace-module-rail button.workspace-symbol {
+  width: 36px; height: 36px; min-height: 36px; margin: 0 auto 10px; border-radius: 9px; font-size: 14px; letter-spacing: 0; box-shadow: none; transform: none;
+}
+:root[data-opus-edition] #root .workspace-module-rail small { border: 0; background: none; font: 400 11px/1.3 var(--ui-font-family); color: var(--mc-secondary); }
+
+/* ---- Tab row */
+:root[data-opus-edition] #root .workspace-tabs-row { min-height: var(--mc-bar); align-items: center; border-bottom: 1px solid var(--mc-line); }
+:root[data-opus-edition] #root .workspace-document-tabs { align-items: center; gap: 4px; padding-block: 0; }
+:root[data-opus-edition] #root .workspace-tab { height: 28px; min-height: 28px; align-items: center; margin: 0; border: 0; border-radius: 7px; background: transparent; box-shadow: none; }
+:root[data-opus-edition] #root .workspace-tab:hover:not(.is-active) { background: var(--mc-fill); }
+:root[data-opus-edition] #root .workspace-tab.is-active { background: var(--ui-surface-bg); box-shadow: 0 0 0 .5px var(--mc-line), 0 1px 2px rgb(0 0 0 / .08); }
+:root[data-interface-paradigm=dark-studio] #root .workspace-tab.is-active { background: var(--mc-fill-hover); }
+:root[data-opus-edition] #root .workspace-tab::before,
+:root[data-opus-edition] #root .workspace-tab::after { content: none !important; }
+:root[data-opus-edition] #root .workspace-tab .workspace-tab-title { color: var(--mc-secondary); font-size: 12px; font-weight: 500; }
+:root[data-opus-edition] #root .workspace-tab.is-active .workspace-tab-title { color: var(--mc-ink); font-weight: 600; }
+:root[data-opus-edition] #root :is(.workspace-tab-new, .workspace-tab-group-new) { width: 28px; height: 28px; min-height: 28px; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--mc-radius); background: transparent; color: var(--mc-secondary); }
+:root[data-opus-edition] #root :is(.workspace-tab-new, .workspace-tab-group-new):hover { background: var(--mc-fill); color: var(--mc-ink); }
+#root .mac-project-title { flex: 0 1 auto; min-width: 0; max-width: 220px; margin-inline: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 12px/1.3 var(--ui-font-family); color: var(--mc-ink); }
+#root .mac-project-title em { margin-left: 6px; font-style: normal; font-weight: 400; color: var(--mc-secondary); }
+:root[data-opus-edition] #root .workspace-layout-actions { align-items: center; gap: 4px; padding-inline: 8px; }
+:root[data-opus-edition] #root .workspace-layout-actions > button,
+:root[data-opus-edition] #root .workspace-layout-actions .workspace-appearance-quick > button {
+  height: 28px; min-height: 28px; padding: 0 8px; border: 0 !important; border-radius: var(--mc-radius); background: transparent !important; box-shadow: none !important;
+  color: var(--mc-ink) !important; font: 500 12px/1 var(--ui-font-family);
+}
+:root[data-opus-edition] #root .workspace-layout-actions .workspace-daynight-toggle { width: 28px; padding: 0; }
+:root[data-opus-edition] #root .workspace-layout-actions > button:hover:not(:disabled),
+:root[data-opus-edition] #root .workspace-layout-actions .workspace-appearance-quick > button:hover { background: var(--mc-fill) !important; }
+:root[data-opus-edition] #root .workspace-layout-actions > button[aria-pressed=true] { background: var(--mc-tint) !important; color: var(--mc-tint-ink) !important; }
+
+/* The A / B theme switch is a segmented control like every other pair. */
+:root[data-design-case] #root .workspace-layout-actions .design-switch { height: 28px; padding: 2px; box-sizing: border-box; border: 0; border-radius: 8px; background: var(--mc-fill); box-shadow: none; }
+:root[data-design-case] #root .workspace-layout-actions .design-switch button { height: 24px; min-height: 24px; min-width: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; box-shadow: none; color: var(--mc-secondary); font: 500 12px/1 var(--ui-font-family); }
+:root[data-design-case] #root .workspace-layout-actions .design-switch button[aria-pressed=true],
+:root[data-design-case] #root .workspace-layout-actions .design-switch button[aria-checked=true] { background: var(--ui-surface-bg); color: var(--mc-ink); font-weight: 600; box-shadow: 0 0 0 .5px var(--mc-line), 0 1px 2px rgb(0 0 0 / .12); }
+:root[data-design-case][data-interface-paradigm=dark-studio] #root .workspace-layout-actions .design-switch button:is([aria-pressed=true], [aria-checked=true]) { background: color-mix(in srgb, var(--ui-control-ink) 20%, var(--ui-surface-bg)); }
+
+/* ---- Model toolbar: one button style, groups split by a hairline */
+:root[data-opus-edition] #root .model-workspace-toolbar[data-testid=model-shared-toolbar] { gap: 2px 14px; font-size: 13px; }
+:root[data-opus-edition] #root .model-workspace-toolbar[data-testid=model-shared-toolbar] > .model-workspace-heading-right { justify-content: flex-start; margin-left: 0; gap: 2px; }
+:root[data-opus-edition] #root .model-workspace-toolbar[data-testid=model-shared-toolbar] > .model-workspace-heading-left { gap: 2px; }
+:root[data-opus-edition] #root .model-workspace-toolbar[data-testid=model-shared-toolbar] :is(.model-workspace-heading-left, .model-workspace-heading-right) :is(button, select):not([role=menuitem], [role=menuitemradio]) {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 4px; width: auto; min-width: 28px; height: 28px; min-height: 28px; padding: 0 8px;
+  border: 0; border-radius: var(--mc-radius); background-color: transparent; box-shadow: none; transform: none; color: var(--mc-ink); font: 400 13px/1 var(--ui-font-family);
+}
+:root[data-opus-edition] #root .model-workspace-toolbar[data-testid=model-shared-toolbar] :is(.model-workspace-heading-left, .model-workspace-heading-right) select { padding-right: 24px; }
+:root[data-opus-edition] #root .model-workspace-toolbar[data-testid=model-shared-toolbar] :is(.model-workspace-heading-left, .model-workspace-heading-right) :is(button, select):not([role=menuitem], [role=menuitemradio]):hover:not(:disabled) { background-color: var(--mc-fill); color: var(--mc-ink); }
+:root[data-opus-edition] #root .model-workspace-toolbar[data-testid=model-shared-toolbar] :is(.model-workspace-heading-left, .model-workspace-heading-right) button:disabled { color: color-mix(in srgb, var(--mc-ink) 38%, transparent); opacity: 1; }
+:root[data-opus-edition] #root .model-workspace-toolbar[data-testid=model-shared-toolbar] :is(.model-workspace-heading-left, .model-workspace-heading-right) button[aria-pressed=true]:not(:disabled) { background-color: var(--mc-tint); color: var(--mc-tint-ink); font-weight: 600; }
+:root[data-opus-motion-intensity=calm] #root .model-workspace-toolbar button:is(::before, ::after) { content: none; }
+:root[data-opus-edition] #root .model-workspace-toolbar[data-testid=model-shared-toolbar] .model-view-toolbar { gap: 2px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; justify-content: flex-start; }
+#root .model-view-divider,
+:root[data-opus-edition] #root .model-workspace-toolbar :is([data-testid=model-structure-library] + button, .viewport-image-export, .model-project-save, .model-view-toolbar) { margin-left: 11px; }
+:root[data-opus-edition] #root .model-workspace-toolbar :is(.viewport-image-export, .model-project-save, .model-view-toolbar) { position: relative; }
+#root .model-view-divider { width: 1px; height: 16px; margin-inline: 5px; background: var(--mc-line); flex: none; }
+:root[data-opus-edition] #root .model-workspace-toolbar :is([data-testid=model-structure-library] + button, .viewport-image-export, .model-project-save, .model-view-toolbar)::before {
+  content: "" !important; position: absolute; left: -6px; top: 6px; width: 1px; height: 16px; background: var(--mc-line); pointer-events: none; border: 0; border-radius: 0; inset-block-end: auto; opacity: 1; animation: none; transform: none; box-shadow: none;
+}
+:root[data-opus-edition] #root .model-workspace-toolbar .model-settings-anchor { margin-left: auto; }
+:root[data-opus-edition] #root .model-settings-trigger { gap: 5px; line-height: 1; }
+:root[data-opus-edition] #root .model-settings-trigger svg { display: block; flex: none; }
+
+:root[data-opus-edition] #root .linked-atom-controls > button:not([aria-pressed=true]) { border: 0 !important; background-color: transparent !important; box-shadow: none !important; }
+:root[data-opus-edition] #root .linked-atom-controls > button:not([aria-pressed=true]):hover:not(:disabled) { background-color: var(--mc-fill) !important; }
+
+/* ---- Canvas overlays */
+:root[data-opus-edition] #root :is(.canvas-clear-toolbar, .model-compact-legend, .model-metadata-overlay.model-metadata-inline) {
+  border: 0; border-radius: 9px; box-shadow: var(--mc-float); background: color-mix(in srgb, var(--ui-surface-bg) 86%, transparent); backdrop-filter: blur(18px) saturate(1.4);
+}
+:root[data-opus-edition] #root .canvas-clear-toolbar { padding: 2px; gap: 0; }
+:root[data-opus-edition] #root .canvas-clear-toolbar button { min-height: 26px; padding: 0 9px; border: 0; border-radius: 7px; background: transparent; color: var(--mc-ink); font: 400 12px/1 var(--ui-font-family); }
+:root[data-opus-edition] #root .canvas-clear-toolbar button:hover:not(:disabled) { background: var(--mc-fill); }
+:root[data-opus-edition] #root .canvas-clear-toolbar .canvas-clear-toolbar-handle { color: var(--mc-secondary); }
+:root[data-opus-edition] #root .model-metadata-overlay.model-metadata-inline { padding: 6px 10px; color: var(--mc-ink); font-size: 12px; }
+
+/* ---- Modeling tools: titled sections, filled buttons, no nested frames */
+#root .workbench-tool-section { align-self: end; margin: 10px 2px 0; font: 600 11px/1.3 var(--ui-font-family); color: var(--mc-secondary); letter-spacing: 0; }
+#root .workbench-tool-section:first-of-type { margin-top: 0; }
+:root[data-opus-edition] #root .model-tool-rail .workbench-tool-grid:not(.is-editing) { gap: 5px; grid-auto-rows: auto; }
+:root[data-opus-edition] #root .model-tool-rail .workbench-tool-grid:not(.is-editing) > .workbench-tool-cell { border: 0; box-shadow: none; background: none; }
+:root[data-opus-edition] #root .model-tool-rail .workbench-tool-grid:not(.is-editing) > .workbench-tool-block { padding: 0; overflow: visible; }
+:root[data-opus-edition] #root .model-tool-rail .workbench-tool-grid:not(.is-editing) :is(.workbench-tool-action button, .model-freeze-tools button) {
+  min-height: 28px !important; height: 28px; border: 0 !important; border-radius: var(--mc-radius); background: var(--mc-fill) !important; box-shadow: none !important; transform: none !important;
+  color: var(--mc-ink) !important; font: 400 12px/1 var(--ui-font-family) !important;
+}
+:root[data-opus-edition] #root .model-tool-rail .workbench-tool-grid:not(.is-editing) :is(.workbench-tool-action button, .model-freeze-tools button):hover:not(:disabled) { background: var(--mc-fill-hover) !important; }
+:root[data-opus-edition] #root .model-tool-rail .workbench-tool-grid:not(.is-editing) :is(.workbench-tool-action button, .model-freeze-tools button)[aria-pressed=true]:not(:disabled) { background: var(--mc-tint) !important; color: var(--mc-tint-ink) !important; font-weight: 600 !important; }
+:root[data-opus-edition] #root .model-tool-rail .workbench-tool-grid:not(.is-editing) :is(.workbench-tool-action button, .model-freeze-tools button):disabled { color: color-mix(in srgb, var(--mc-ink) 38%, transparent) !important; opacity: 1; }
+:root[data-opus-motion-intensity=calm] #root .model-tool-rail :is(.workbench-tool-action button, .model-freeze-tools button)[aria-pressed=true]::before,
+:root[data-opus-motion-intensity=calm] #root .model-tool-rail :is(.workbench-tool-action button, .model-freeze-tools button)[aria-pressed=true]::after { content: none !important; animation: none !important; }
+/* Buttons that stack an emblem over a label need their own height. */
+:root[data-opus-edition] #root .model-tool-rail .workbench-tool-grid:not(.is-editing) :is(.fragment-library-toggle, [data-testid=model-personal-fragments]) {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 100%; height: 52px !important; min-height: 52px !important; padding: 4px 0 !important; font-size: 11px !important; letter-spacing: -.02em; white-space: nowrap;
+}
+:root[data-opus-edition] #root .model-tool-rail .opus-frag-emblem { width: 20px; height: 20px; margin: 0; background: none; border: 0; box-shadow: none; }
+:root[data-opus-edition] #root .model-tool-rail .fragment-trigger-label { line-height: 1.2; }
+:root[data-opus-edition] #root .model-tool-rail .model-shortcut-button { height: 28px; }
+:root[data-opus-edition] #root .model-tool-rail .model-shortcut-button > button { justify-content: center !important; padding: 0 16px 0 4px !important; }
+:root[data-opus-edition] #root .model-tool-rail input.model-hold-key-corner { min-height: 0; inset: 6px 4px auto auto !important; margin: 0; width: 14px !important; height: 16px; padding: 0; border: 0; border-radius: 3px; background: none; box-shadow: none; color: var(--mc-secondary); font: 500 10px/16px var(--mac-mono); text-align: center; }
+:root[data-opus-edition] #root .model-tool-rail .model-freeze-tools { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+:root[data-opus-edition] #root .model-tool-rail .model-bond-perception-controls { gap: 1px !important; box-shadow: none !important; }
+:root[data-opus-edition] #root .model-tool-rail .model-bond-perception-controls > button { height: 28px !important; min-height: 28px !important; border: 0 !important; }
+:root[data-opus-edition] #root .model-tool-rail .model-bond-perception-controls > button:first-child { border-radius: var(--mc-radius) 0 0 var(--mc-radius); }
+:root[data-opus-edition] #root .model-tool-rail .model-bond-perception-controls > button.model-bond-perception-menu-toggle { border-radius: 0 var(--mc-radius) var(--mc-radius) 0; }
+:root[data-opus-edition] #root .model-tool-rail .opus-btn-avatar { background: none; box-shadow: none; }
+:root[data-opus-edition] #root .model-tool-rail .atom-selection-controls { padding: 2px 0 0; }
+:root[data-opus-edition] #root .model-tool-rail .atom-selection-controls label { font-size: 12px; color: var(--mc-secondary); }
+:root[data-opus-edition] #root .model-tool-rail .atom-selection-controls input { height: 28px; min-height: 28px; font-size: 12px; }
+
+/* Elements: color dots carry the element, the accent only marks the choice. */
+:root[data-opus-edition] #root .model-tool-rail .model-element-tools { gap: 4px; }
+:root[data-opus-edition] #root .model-tool-rail .model-element-tools > button { min-height: 26px; height: 26px; padding: 0 5px; border: 0; border-radius: var(--mc-radius); background: var(--mc-fill); box-shadow: none; transform: none; color: var(--mc-ink); font: 500 12px/1 var(--ui-font-family); }
+:root[data-opus-edition] #root .model-tool-rail .model-element-tools > button:hover:not(:disabled) { background: var(--mc-fill-hover); }
+:root[data-opus-edition] #root .model-tool-rail .model-element-tools > button[aria-pressed=true]:not(:disabled) { background: var(--mc-tint) !important; color: var(--mc-tint-ink) !important; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mc-tint-ink) 45%, transparent) !important; }
+:root[data-opus-motion-intensity=calm] #root .model-tool-rail .model-element-tools > button::after { content: none !important; }
+:root[data-opus-edition] #root .model-tool-rail .model-element-tools output { border: 0; background: none; color: var(--mc-secondary); font-size: 12px; }
+:root[data-opus-edition] #root .workbench-tool-grid [data-action-id=elements] .element-preset-palette { margin-top: 6px; padding: 0; gap: 5px; border: 0; background: none; box-shadow: none; }
+:root[data-opus-edition] #root .element-preset-card { border: 0; border-radius: 8px; background: var(--mc-fill); box-shadow: none; transform: none; color: var(--mc-ink); }
+:root[data-opus-edition] #root .element-preset-card:hover:not(:disabled) { background: var(--mc-fill-hover); box-shadow: none; transform: none; }
+:root[data-opus-edition] #root .element-preset-card[aria-pressed=true]:not(:disabled) { background: var(--mc-tint) !important; color: var(--mc-tint-ink) !important; box-shadow: inset 0 0 0 1.5px var(--opus-accent) !important; }
+:root[data-opus-motion-intensity=calm] #root .element-preset-card:is(::before, ::after) { content: none !important; }
+:root[data-opus-edition] #root .element-preset-heading { align-items: center; min-height: 18px; }
+:root[data-opus-edition] #root .element-preset-heading strong { color: var(--mc-ink); }
+:root[data-opus-edition] #root .workbench-tool-grid [data-action-id=elements] .element-preset-legend { display: flex; flex-wrap: wrap; gap: 0 10px; color: var(--mc-secondary); }
+:root[data-opus-edition] #root .element-preset-legend > span { font-size: 11px; color: inherit; }
+
+/* Preview: the 3D stage is the card, so its wrapper needs no second frame. */
+:root[data-opus-edition] #root .model-tool-rail .active-structure-preview { margin-top: 8px; padding: 0; border: 0; background: none; box-shadow: none; }
+:root[data-opus-edition] #root .model-tool-rail .active-structure-preview > header { flex-wrap: nowrap; padding: 6px 2px; gap: 6px; border: 0; background: none; }
+:root[data-opus-edition] #root .model-tool-rail .active-structure-preview > header > strong { flex: none; color: var(--mc-secondary); font: 600 11px/1.3 var(--ui-font-family); }
+:root[data-opus-edition] #root .model-tool-rail .active-structure-preview > header > span { flex: 1 1 0; min-width: 0; font-size: 11px; color: var(--mc-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:root[data-opus-edition] #root .model-tool-rail .active-structure-preview-actions { flex: none; margin: 0; }
+:root[data-opus-edition] #root .model-tool-rail .active-structure-preview-actions button { height: 22px; min-height: 22px; padding: 0 6px; border: 0; border-radius: 5px; background: none; box-shadow: none; color: var(--mc-tint-ink); font: 500 11px/1 var(--ui-font-family); }
+:root[data-opus-edition] #root .model-tool-rail .active-structure-preview-actions button:hover:not(:disabled) { background: var(--mc-tint); }
+:root[data-opus-edition] #root .model-tool-rail .fragment-3d-preview { padding: 0; margin: 0; }
+:root[data-opus-edition] #root .model-tool-rail .fragment-3d-stage { border: 0; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--mc-line); }
+:root[data-opus-edition] #root .model-tool-rail .active-structure-preview-anchor { padding: 4px 2px 0; font-size: 11px; color: var(--mc-secondary); }
+:root[data-opus-edition] #root .model-tool-rail .active-structure-preview-resize { width: 100%; margin-inline: 0; border: 0; background: none; }
+
+/* Simulation: a plain segmented control over an unframed form. */
+:root[data-opus-edition] #root .opus-sim-dock { border: 0; background: none; box-shadow: none; }
+:root[data-opus-edition] #root .opus-sim-dock-hd { padding: 0; border: 0; background: none; }
+:root[data-opus-edition] #root :is(.opus-sim-tabs, .engine-switch, .cell-opt-toggle) { padding: 2px; border: 0; border-radius: 8px; background: var(--mc-fill); box-shadow: none; }
+:root[data-opus-edition] #root .opus-sim-thumb { border-radius: 6px; background: var(--ui-surface-bg); box-shadow: 0 0 0 .5px var(--mc-line), 0 1px 2px rgb(0 0 0 / .12); }
+:root[data-interface-paradigm=dark-studio] #root .opus-sim-thumb { background: color-mix(in srgb, var(--ui-control-ink) 20%, var(--ui-surface-bg)); }
+:root[data-opus-edition] #root .opus-sim-tab { min-height: 24px; font-size: 12px; font-weight: 500; color: var(--mc-secondary); }
+:root[data-opus-edition] #root .opus-sim-tab[aria-selected=true] { color: var(--mc-ink); font-weight: 600; }
+:root[data-opus-edition] #root .opus-sim-dock .model-simulation-card { padding: 10px 0 8px !important; }
+:root[data-opus-edition] #root .opus-sim-dock :is(select, input:not([type=checkbox], [type=radio], [type=range])) { height: 28px; min-height: 28px; font-size: 12px; }
+:root[data-opus-edition] #root .opus-sim-dock :is(label, label > span) { font-size: 12px; }
+:root[data-opus-edition] #root .opus-sim-dock .model-simulation-actions button { min-height: 28px; height: 28px; font-size: 12px; box-shadow: none; }
+:root[data-opus-edition] #root :is(.optimization-stop, .model-simulation-actions button):disabled { background: var(--mc-fill) !important; border-color: transparent !important; color: color-mix(in srgb, var(--mc-ink) 42%, transparent) !important; opacity: 1; }
+:root[data-opus-edition] #root .cell-opt-toggle > button { border: 0 !important; border-radius: 6px; background: transparent !important; box-shadow: none; color: var(--mc-secondary) !important; }
+:root[data-opus-edition] #root .cell-opt-toggle > button[aria-checked=true] { background: var(--ui-surface-bg) !important; color: var(--mc-ink) !important; font-weight: 600; box-shadow: 0 0 0 .5px var(--mc-line), 0 1px 2px rgb(0 0 0 / .12); }
+:root[data-interface-paradigm=dark-studio] #root .cell-opt-toggle > button[aria-checked=true] { background: color-mix(in srgb, var(--ui-control-ink) 20%, var(--ui-surface-bg)) !important; }
+:root[data-opus-edition] #root .opus-curve-collapsed { border: 0 !important; border-radius: var(--mc-radius); background: var(--mc-fill) !important; }
+:root[data-opus-edition] #root .opus-curve-shell { border: 0; background: none; box-shadow: none; }
+:root[data-opus-edition] #root .opus-curve-collapsed-label { color: var(--mc-secondary); font-size: 11px; }
+:root[data-opus-edition] #root .opus-curve-preview-btn { border: 0 !important; background: none !important; color: var(--mc-tint-ink); }
+:root[data-opus-edition] #root .numeric-adaptive-arrows button:disabled { background: transparent; color: color-mix(in srgb, var(--mc-ink) 35%, transparent); opacity: 1; }
+/* Both shortcuts only scroll to the form, so neither competes with 优化. */
+:root[data-opus-edition] #root .mac-simulation-shortcuts { bottom: -6px; margin-bottom: -6px; padding: 8px 0 12px; border-top: 1px solid var(--mc-line); background: var(--ui-page-bg); }
+:root[data-opus-edition] #root .mac-simulation-shortcuts[hidden] { display: none; }
+:root[data-opus-edition] #root .mac-simulation-shortcuts button,
+:root[data-opus-edition] #root .mac-simulation-shortcuts button:first-child { min-height: 28px; border: 0; background: var(--mc-fill); color: var(--mc-ink); font: 500 12px/1 var(--ui-font-family); }
+:root[data-opus-edition] #root .mac-simulation-shortcuts button:hover { background: var(--mc-fill-hover); }
+
+/* ---- Legend */
+:root[data-opus-edition] #root .model-compact-legend { overflow: hidden; }
+:root[data-opus-edition] #root .model-compact-legend-heading { border: 0; background: none; }
+:root[data-opus-edition] #root .model-compact-legend-heading button { height: 28px; border: 0; background: none; box-shadow: none; color: var(--mc-ink); font: 600 12px/1 var(--ui-font-family); }
+:root[data-opus-edition] #root .model-compact-legend-group { font-size: 12px; }
+:root[data-opus-edition] #root .model-compact-legend-group > strong { font: 500 11px/1.4 var(--ui-font-family); color: var(--mc-secondary); }
+:root[data-opus-edition] #root .model-compact-legend-row { font-size: 12px; line-height: 1.4; }
+
+/* ---- Module panels: one surface, ink headings, whole-row choices */
+:root[data-opus-edition] #root :is(.workflow-session-bar, .opus-subpage-header, .task-center-header) { border-bottom: 0; background: none; box-shadow: none; }
+:root[data-opus-edition] #root :is(.workflow-session-bar > span, .opus-subpage-title, .task-center-header h2) { color: var(--mc-ink); font: 600 15px/1.35 var(--ui-font-family); }
+:root[data-opus-edition] #root .workspace-workflow-panel :is(.card-heading h2, .software-chooser-heading h2) { color: var(--mc-ink); font: 600 13px/1.4 var(--ui-font-family); }
+:root[data-opus-edition] #root .workspace-workflow-panel .software-chooser-heading p { color: var(--mc-secondary); font-size: 12px; line-height: 1.5; }
+:root[data-opus-edition] #root .workspace-workflow-panel .work-card.workflow-content-card { border: 0; border-radius: 0; background: none; box-shadow: none; }
+:root[data-opus-edition] #root .workspace-workflow-panel .card-heading { padding-inline: 12px; border: 0; background: none; }
+:root[data-opus-edition] #root .workspace-workflow-panel .card-heading :is(.section-number, .small-step) { font: 400 11px/1.4 var(--ui-font-family); color: var(--mc-secondary); }
+:root[data-opus-edition] #root .workspace-workflow-panel .input-workflow-header { border: 0; background: none; box-shadow: none; padding-inline: 8px; }
+:root[data-opus-edition] #root .workspace-workflow-panel .input-workflow-header .breadcrumb { margin: 0; padding: 0; }
+:root[data-opus-edition] #root .engine-switch { margin: 0; }
+:root[data-opus-edition] #root .engine-switch button { min-height: 24px; height: 24px; border: 0; border-radius: 6px; font-size: 12px; box-shadow: none; }
+:root[data-opus-edition] #root .stepper.workflow-steps { border: 0; background: none; box-shadow: none; }
+:root[data-opus-edition] #root .stepper.workflow-steps .step { min-height: 28px; border: 0; background: none; box-shadow: none; font-size: 12px; color: var(--mc-secondary); }
+:root[data-opus-edition] #root .stepper.workflow-steps .step.current { color: var(--mc-ink); font-weight: 600; }
+:root[data-opus-edition] #root .stepper.workflow-steps .step-number { width: 18px; height: 18px; font: 600 11px/18px var(--ui-font-family); box-shadow: none; animation: none; }
+:root[data-opus-edition] #root .stepper.workflow-steps .step:not(.current, .complete, .done) .step-number { border: 0; background: var(--mc-fill); color: var(--mc-secondary); }
+:root[data-opus-edition] #root .software-choice-card {
+  display: grid; grid-template: auto auto / 36px minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; width: 100%; min-height: 0; padding: 12px; border: 0; border-radius: 10px; background: var(--mc-fill); box-shadow: none; transform: none; text-align: left;
+}
+:root[data-opus-edition] #root button.software-choice-card:hover:not(:disabled) { background: var(--mc-fill-hover); box-shadow: none; transform: none; }
+:root[data-opus-edition] #root .software-choice-card > .software-choice-symbol { grid-area: 1 / 1 / 3 / 2; align-self: start; width: 36px; height: 36px; margin: 0; }
+:root[data-opus-edition] #root .software-choice-card > .software-choice-symbol > * { width: 36px; height: 36px; }
+:root[data-opus-edition] #root .software-choice-card > strong { grid-area: 1 / 2; margin: 0; color: var(--mc-ink); font: 600 13px/1.4 var(--ui-font-family); }
+:root[data-opus-edition] #root .software-choice-card > p { grid-area: 2 / 2 / 3 / 4; margin: 0; color: var(--mc-secondary); font: 400 12px/1.5 var(--ui-font-family); }
+:root[data-opus-edition] #root .software-choice-card > .software-choice-action { grid-area: 1 / 3; margin: 0; padding: 0; color: var(--mc-tint-ink); font: 500 12px/1.4 var(--ui-font-family); }
+:root[data-opus-edition] #root .software-choice-card.software-choice-pending > strong { grid-row: 1 / 3; align-self: center; font-weight: 500; color: var(--mc-secondary); }
+:root[data-opus-edition] #root .software-choice-card.software-choice-pending > .software-choice-action { grid-row: 1 / 3; align-self: center; font-weight: 400; color: var(--mc-secondary); }
+:root[data-opus-edition] #root .software-choice-card.software-choice-pending > .software-choice-symbol { display: grid; place-items: center; border-radius: 9px; background: var(--mc-fill); color: var(--mc-secondary); font: 600 15px/1 var(--ui-font-family); }
+:root[data-opus-edition] #root .software-choice-card:disabled { opacity: 1; }
+:root[data-opus-edition] #root .software-choice-card:disabled > :is(strong, p, .software-choice-action) { color: color-mix(in srgb, var(--mc-ink) 58%, var(--ui-surface-bg)); }
+
+/* ---- Post-processing choices */
+:root[data-opus-edition] #root .analysis-entry-grid .task-card.shared-task-choice { min-height: 32px; border: 0; border-radius: 8px; background: var(--mc-fill); box-shadow: none; transform: none; opacity: 1; color: var(--mc-ink); font: 500 12px/1.3 var(--ui-font-family); }
+:root[data-opus-edition] #root .analysis-entry-grid .task-card.shared-task-choice:hover:not(:disabled) { background: var(--mc-fill-hover); }
+:root[data-opus-edition] #root .analysis-entry-grid .task-card.shared-task-choice :is(.task-top, strong, svg) { color: inherit; font-size: 12px; }
+:root[data-opus-edition] #root .analysis-entry-grid .task-card.shared-task-choice:disabled,
+:root[data-opus-edition] #root .analysis-entry-grid .task-card.shared-task-choice:disabled :is(strong, svg) { color: color-mix(in srgb, var(--mc-ink) 62%, var(--ui-surface-bg)) !important; opacity: 1; }
+
+/* ---- Task center */
+:root[data-opus-edition] #root .task-library-entry { display: grid; justify-items: center; gap: 6px; padding: 32px; border: 0; background: none; box-shadow: none; text-align: center; }
+:root[data-opus-edition] #root .task-library-entry h3 { margin: 0; font: 600 17px/1.35 var(--ui-font-family); color: var(--mc-ink); }
+:root[data-opus-edition] #root .task-library-entry p { margin: 0 0 10px; font-size: 13px; color: var(--mc-secondary); }
+:root[data-opus-edition] #root .task-center-header { padding-inline: 16px; }
+:root[data-opus-edition] #root .task-center :is(.task-center-header, .task-library-entry) .task-actions button { min-height: 28px; padding: 0 12px; border: 0; border-radius: var(--mc-radius); background: var(--mc-fill); color: var(--mc-ink); font: 500 12px/1 var(--ui-font-family); }
+:root[data-opus-edition] #root .task-center :is(.task-center-header, .task-library-entry) .task-actions button:hover:not(:disabled) { background: var(--mc-fill-hover); }
+:root[data-opus-edition] #root .task-library-entry .task-actions button:first-child { background: var(--ui-action-primary-bg); color: var(--ui-action-primary-ink, #fff); }
+
+/* ---- Panel edges: a hairline, with the full handle on hover */
+:root[data-opus-edition] #root .workspace-column-divider { background: transparent; box-shadow: none; border: 0; }
+:root[data-opus-edition] #root .workspace-column-divider::before { content: ""; position: absolute; inset: 0 auto 0 calc(50% - .5px); width: 1px; height: auto; margin: 0; border-radius: 0; background: var(--mc-line); transform: none; opacity: 1; }
+:root[data-opus-edition] #root .workspace-column-divider::after { content: none; }
+:root[data-opus-edition] #root .workspace-column-divider:is(:hover, [data-divider-dragging=true])::before { left: calc(50% - 1.5px); width: 3px; border-radius: 2px; background: color-mix(in srgb, var(--opus-accent) 60%, transparent); }
+:root[data-opus-edition] #root .es-dock-layout[data-dock=right][data-expanded=false] .mac-agent-rail { height: 100%; box-sizing: border-box; background: var(--ui-workspace-rail-bg); }
+:root[data-opus-edition] #root .mac-agent-rail button { width: 28px; height: 28px; color: var(--mc-secondary); }
+:root[data-opus-edition] #root .mac-agent-rail button:hover { background: var(--mc-fill); color: var(--mc-ink); }
+
+/* ---- Quiet leftovers: text buttons, notices, badges */
+:root[data-opus-edition] #root .workspace-model-tools [aria-label="浮出建模工具"] { min-height: 24px; height: 24px; padding: 0 8px; border: 0 !important; border-radius: var(--mc-radius); background: transparent !important; box-shadow: none !important; color: var(--mc-tint-ink) !important; font: 500 12px/1 var(--ui-font-family); }
+:root[data-opus-edition] #root .workspace-model-tools [aria-label="浮出建模工具"]:hover { background: var(--mc-fill) !important; }
+:root[data-opus-edition] #root button.opus-workflow-cta { height: 28px; min-height: 28px; padding: 0 12px; border: 0 !important; border-radius: var(--mc-radius); background: var(--mc-tint) !important; box-shadow: none !important; color: var(--mc-tint-ink) !important; font: 600 12px/1 var(--ui-font-family); }
+:root[data-opus-edition] #root button.opus-workflow-cta:is(::before, ::after) { content: none !important; }
+:root[data-opus-edition] #root .workspace-workflow-panel .software-chooser > p[role=status],
+:root[data-opus-edition] #root .workspace-workflow-panel .engine-parameter-scroll > p[role=status] { margin: 0 8px 10px; padding: 8px 12px; border-radius: 8px; background: color-mix(in srgb, #ff9f0a 14%, transparent); color: var(--mc-ink); font: 400 12px/1.5 var(--ui-font-family); }
+:root[data-opus-edition] #root .workspace-common-tools { background: var(--ui-page-bg); }
+:root[data-opus-edition] #root .analysis-entry-grid .task-card.shared-task-choice .task-top > :is(small, em, .task-code, .task-badge, [class*=badge], [class*=status]) { padding: 0; border: 0; background: none; color: var(--mc-secondary); font: 400 11px/1.3 var(--ui-font-family); }
+:root[data-opus-edition] .interface-paradigm-control[data-options="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* The display button keeps its name for assistive tools when only the icon fits. */
+:root[data-opus-edition] #root .workspace-common-toolbar { container: mac-toolbar / inline-size; }
+@container mac-toolbar (width < 660px) { #root .model-settings-trigger > span { display: none; } }
+@container mac-toolbar (width < 580px) {
+  :root[data-opus-edition] #root .model-workspace-toolbar[data-testid=model-shared-toolbar] :is(.model-workspace-heading-left, .model-workspace-heading-right) :is(button, select):not([role=menuitem], [role=menuitemradio]) { min-width: 24px; padding-inline: 5px; font-size: 12px; }
+  :root[data-opus-edition] #root .model-workspace-toolbar :is([data-testid=model-structure-library] + button, .viewport-image-export, .model-project-save, .model-view-toolbar) { margin-left: 5px; }
+  :root[data-opus-edition] #root .model-workspace-toolbar :is([data-testid=model-structure-library] + button, .viewport-image-export, .model-project-save, .model-view-toolbar)::before { left: -3px; }
+  :root[data-opus-edition] #root .model-workspace-toolbar[data-testid=model-shared-toolbar] :is(.model-view-toolbar, .model-workspace-heading-right, .model-workspace-heading-left) { gap: 1px; }
+  #root .model-view-divider { margin-inline: 2px; }
+}
+/* Five characters have to fit a quarter of a narrow panel. */
+@container (width < 245px) { :root[data-opus-edition] #root .model-tool-rail .workbench-tool-grid:not(.is-editing) [data-testid=model-personal-fragments] { font-size: 10px !important; letter-spacing: -.05em; } }
+
+/* ---- Keyboard focus, always visible and outside the control */
+:root[data-opus-edition] :is(button, select, input, textarea, [role=tab], [role=radio]):focus-visible { outline: 3px solid color-mix(in srgb, var(--ui-control-focus) 55%, transparent) !important; outline-offset: 1px !important; }
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-opus-edition] #root :is(.canvas-clear-toolbar, .model-compact-legend, .model-metadata-overlay.model-metadata-inline) { background: var(--ui-surface-bg); backdrop-filter: none; }
+}
+@media (prefers-contrast: more) {
+  :root { --mc-line: color-mix(in srgb, var(--ui-control-ink) 45%, transparent); --mc-secondary: var(--ui-control-ink); }
+}

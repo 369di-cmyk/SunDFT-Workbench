@@ -4,6 +4,7 @@ import aShell from "./a-shell.css?inline";
 import bShell from "./b-shell.css?inline";
 import aWork from "./a-work.css?inline";
 import bWork from "./b-work.css?inline";
+import macWork from "./mac-work.css?inline";
 import "./case-palette.css";
 import "./picker.css";
 
@@ -20,7 +21,7 @@ function choice(): Choice {
 }
 export function attachWorkbenchStyle(root: ShadowRoot) {
   const style = document.createElement("style");
-  const show = () => { style.textContent = cases[choice()].work; };
+  const show = () => { style.textContent = cases[choice()].work + "\n" + macWork; };
   root.append(style);
   show();
   window.addEventListener(event, show);

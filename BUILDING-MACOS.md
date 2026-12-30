@@ -34,6 +34,7 @@ node macos/test-weight-transfer.cjs "release/Ester Studio 电化学计算工作�
 node macos/test-ui.cjs "release/Ester Studio 电化学计算工作站.app"
 node macos/test-227.cjs
 node macos/test-ui-227.cjs "release/Ester Studio 电化学计算工作站.app"
+node macos/test-mac-shell.cjs "release/Ester Studio 电化学计算工作站.app"
 node macos/test-inputs.cjs
 ```
 

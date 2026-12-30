@@ -94,6 +94,8 @@ export default function Fragment3DPreview(props: Fragment3DPreviewProps) {
   const recoveryUsed=useRef(false);
   const [axes,setAxes]=useState<PhysicalAxisProjection[]>([]);
   const [activated,setActivated]=useState(props.active!==false);
+  /** Set when a view was framed while its stage was hidden or had no size. */
+  const needsFit=useRef(false);
   const savedCamera=useRef<{sourceKey?:string;snapshot:Structure;view:number[]}|null>(null);
   const [darkCanvasBg, setDarkCanvasBg] = useState<string | undefined>(undefined);
   const opusEdition = useOpusVisualEdition();
@@ -168,6 +170,7 @@ export default function Fragment3DPreview(props: Fragment3DPreviewProps) {
       } else {
         if(sourceChanged){instance.resetView();if(p.kind==='drawing'){const view=instance.getView();view.splice(4,4,0,0,0,1);instance.setView(view);}}
         const bounds=canvas.current!.getBoundingClientRect();lastSize.current={width:bounds.width,height:bounds.height};
+        needsFit.current=Math.min(bounds.width,bounds.height)<32;
         fitFragmentPreview(instance,p.snapshot,bounds.width,bounds.height,settings,p.cellPresentation);framed.current={snapshot:p.snapshot,sourceKey:p.sourceKey,sizeKey};
       }
     }
@@ -217,9 +220,14 @@ export default function Fragment3DPreview(props: Fragment3DPreviewProps) {
         clearDrag();
         try{instance.resize();}catch(error){fail(error);return;}
         if(failed)return;
+        const p=latest.current, currentFrame=framed.current;
+        if(needsFit.current&&Math.min(width,height)>=32&&currentFrame?.snapshot===p.snapshot&&currentFrame.sourceKey===p.sourceKey){
+          needsFit.current=false;lastSize.current={width,height};
+          fitFragmentPreview(instance,p.snapshot,width,height,fragmentPreviewDisplay(p.display,p.kind),p.cellPresentation);
+          updateAxes();return;
+        }
         if(width===prior.width&&height===prior.height)return;
         lastSize.current={width,height};
-        const p=latest.current, currentFrame=framed.current;
         if(p.kind!=='appearance'||p.active===false||currentFrame?.snapshot!==p.snapshot||currentFrame.sourceKey!==p.sourceKey)return;
         const settings=fragmentPreviewDisplay(p.display,p.kind);
         // A narrower stage can become shorter without changing the source or

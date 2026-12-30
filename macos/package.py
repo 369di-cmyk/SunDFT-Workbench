@@ -66,7 +66,11 @@ def bundle(output):
                      CFBundleIconFile='Ester.icns',CFBundleShortVersionString='2.2.7',CFBundleVersion='22702',
                      LSApplicationCategoryType='public.app-category.education',
                      NSHumanReadableCopyright='Copyright © 2026 Zixuan Zhang. Unofficial macOS port by SUNDI (@369di-cmyk).',
-                     CFBundleDocumentTypes=[])
+                     CFBundleDocumentTypes=[{'CFBundleTypeName':'Ester Studio Project','CFBundleTypeRole':'Editor',
+                     'CFBundleTypeExtensions':['es'],'LSHandlerRank':'Alternate'},{'CFBundleTypeName':'Molecular Structure',
+                     'CFBundleTypeRole':'Viewer','CFBundleTypeExtensions':['xyz','extxyz','cif','pdb','mol','sdf','vasp','poscar'],'LSHandlerRank':'Alternate'},
+                     {'CFBundleTypeName':'Gaussian Input or Checkpoint','CFBundleTypeRole':'Viewer',
+                     'CFBundleTypeExtensions':['gjf','fch','fchk'],'LSHandlerRank':'Alternate'}])
         with info.open('wb') as handle: plistlib.dump(props,handle)
         (contents/'MacOS/Electron').rename(contents/'MacOS/Ester Studio')
         for binary in [target/'macos/owner',pty/'prebuilds/darwin-arm64/pty.node',pty/'prebuilds/darwin-arm64/spawn-helper']:

@@ -84,7 +84,7 @@ export default function ElementPresetPalette({ selectionId, onChange, element, a
     </button>;
   };
   return <section className="element-preset-palette" aria-label={`${symbol} 元素几何片段`}>
-    <div className="element-preset-heading" title={help}><strong>{symbol}</strong><span>片段</span><span className="element-preset-legend">H 实氢<br />○ 连接端</span>{onClose && <button type="button" onClick={onClose} aria-label="关闭元素片段">×</button>}</div>
+    <div className="element-preset-heading" title={help}><strong>{symbol}</strong><span>片段</span><span className="element-preset-legend"><span>H 实氢</span><span>○ 连接端</span></span>{onClose && <button type="button" onClick={onClose} aria-label="关闭元素片段">×</button>}</div>
     <div className="element-preset-atom">{renderCard(atom)}</div>
     <button className="element-preset-scroll" type="button" aria-label="上一组元素几何" disabled={!edges.left} onClick={() => scroll(-1)}>‹</button>
     <div className="element-preset-grid" ref={rail} onScroll={updateEdges} aria-label="可横向滚动的几何片段">

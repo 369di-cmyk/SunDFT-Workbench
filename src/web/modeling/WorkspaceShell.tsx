@@ -229,6 +229,7 @@ import {DismissibleNotice} from '../DismissibleNotice';
 import RuntimeRecoveryActions from './RuntimeRecoveryActions';
 import {useTransientLayerScope} from '../TransientLayer';
 import {subscribeGlobalSettings} from '../global-settings-events';
+import {useMacWindow} from '../mac-window-bridge';
 import StructureLibrary from './StructureLibrary';
 import type { StructureLibraryEntry } from '../../modeling/structure-library';
 import {applicationVersion} from '../../application-version';
@@ -6141,6 +6142,16 @@ function ProjectWorkspaceShell({renderDocument,projectUi}:{renderDocument(surfac
   openGlobalSettings:()=>setEnvironmentOpen(true),
  }:null;
  const livePrototypeOverlay=livePrototype&&livePrototypeCtx?(livePrototype.renderActiveOverlay?.(livePrototypeCtx)??null):null;
+ const macCloseId=!taskWorkspace.opened&&!fileCurrent&&active&&!closeConfirmIds.includes(active.id)?active.id:null;
+ useMacWindow({
+  module:taskWorkspace.opened?'tasks':state.module,toolsAvailable:Boolean(modelToolsAvailable&&!modelToolsFloat.floating),toolsOpen:modelToolsOpen,
+  projectPath:project.project?.indexPath??null,dirty:project.dirty,canClose:macCloseId!==null&&!restoringDocumentViews,
+  newModel:()=>{if(taskWorkspace.opened)taskWorkspace.leave();createDocument();},
+  closeTab:()=>{if(macCloseId)void askClose(macCloseId);},
+  toggleTools:()=>setModelToolsOpen(!modelToolsOpen),
+  openModule:id=>{if(id==='tasks'){closeTwoD();taskWorkspace.open();}else if(modules.some(([known])=>known===id))void navigateModule(id as WorkspaceModule);},
+ });
+ const macProjectName=project.project?.indexPath.split(/[\\/]/).at(-1)?.replace(/\.es$/i,'');
  const modelTabs=(
    <div className="workspace-tabs-row">
     {livePrototype&&livePrototypeCtx&&livePrototype.renderTopbarStart?.(livePrototypeCtx)}
@@ -6150,6 +6161,7 @@ function ProjectWorkspaceShell({renderDocument,projectUi}:{renderDocument(surfac
      <button type="button" className="workspace-tab-group-new" aria-label="新建标签组" title="新建标签组" onClick={newTabGroup}><FolderPlus size={15} aria-hidden="true"/></button></div>
     {tabDragPreview?.hint&&<div className="workspace-tab-drag-hint" role="status" data-allowed={tabDragPreview.allowed?'true':'false'} style={tabDragPreview.anchorX!==undefined?{left:`${tabDragPreview.anchorX}px`}:undefined}>{tabDragPreview.hint}</div>}
     {tabMenu&&<WorkspaceTabMenu anchor={tabMenu.anchor} onClose={()=>setTabMenu(null)} onRename={()=>{setTabRename({kind:tabMenu.kind,id:tabMenu.id});setTabMenu(null);}} extraItems={tabMenuExtraItems}/>}
+    {macProjectName&&<span className="mac-project-title" title={project.project?.indexPath}>{macProjectName}{project.dirty?<em>已编辑</em>:null}</span>}
     <div className="workspace-layout-actions">
      {livePrototype&&livePrototypeCtx&&livePrototype.renderTopbarActions?.(livePrototypeCtx)}
      <WorkspaceTopbarUpdateCluster
@@ -6179,7 +6191,7 @@ function ProjectWorkspaceShell({renderDocument,projectUi}:{renderDocument(surfac
   onScrollCapture={event=>{const node=event.target as HTMLElement;if(node.dataset.pageScroll)pageScroll.current.set(scrollPageKey+':'+node.dataset.pageScroll,{top:node.scrollTop,left:node.scrollLeft});}}
   onDragOverCapture={event=>{if(event.dataTransfer.types.includes('Files')){event.preventDefault();event.dataTransfer.dropEffect='copy';}}}
   onDropCapture={event=>{if(event.target instanceof Element&&event.target.closest('[data-sundft-module],[data-agent-compose],[data-es-assistant-composer],[data-testid="model-2d-window"],[data-postprocess-file-drop]'))return;if(taskWorkspace.opened||restoringDocumentViews){event.preventDefault();return;}if(event.dataTransfer.files.length){event.preventDefault();event.stopPropagation();void importFiles(Array.from(event.dataTransfer.files),'ask',undefined,'drop');}}}>
-  <nav className="workspace-module-rail" aria-label="功能模块" inert={restoringDocumentViews}><button type="button" className="workspace-symbol workspace-global-settings" aria-label="全局设置" title="全局设置" onClick={()=>setEnvironmentOpen(true)}>ES</button>{modules.map(([id,label,Icon])=><button key={id} title={label} aria-label={label} aria-pressed={!livePrototypeOverlay&&!taskWorkspace.opened&&state.module===id} onClick={()=>{livePrototype?.onNativeModuleSelect?.(id);navigateModule(id);}}><Icon size={20}/><span>{label}</span></button>)}{livePrototype&&livePrototypeCtx&&livePrototype.railItems?.map(item=><button key={item.id} type="button" title={item.title??item.label} aria-label={item.label} aria-pressed={livePrototype.activeRailId?.(livePrototypeCtx)===item.id} onClick={()=>item.onSelect(livePrototypeCtx)}>{item.icon}<span>{item.label}</span></button>)}{!livePrototype?.hideLegacyTaskCenter&&<button type="button" title="任务中心" aria-label="任务中心" aria-pressed={!livePrototypeOverlay&&taskWorkspace.opened} onClick={()=>{closeTwoD();taskWorkspace.open();}}><ListChecks size={20}/><span>任务中心</span></button>}<small title={applicationVersion.label}>{applicationVersion.displayVersion.split('-')[0]}</small></nav>
+  <nav className="workspace-module-rail" aria-label="功能模块" inert={restoringDocumentViews}><button type="button" className="workspace-symbol workspace-global-settings" aria-label="全局设置" title="全局设置" onClick={()=>setEnvironmentOpen(true)}>ES</button>{modules.map(([id,label,Icon])=><button key={id} title={label} aria-label={label} aria-pressed={!livePrototypeOverlay&&!taskWorkspace.opened&&state.module===id} onClick={()=>{livePrototype?.onNativeModuleSelect?.(id);navigateModule(id);}}><Icon size={20}/><span>{id==='sundft'&&label.startsWith('电化学')?<>电化学<wbr/>{label.slice(3)}</>:label}</span></button>)}{livePrototype&&livePrototypeCtx&&livePrototype.railItems?.map(item=><button key={item.id} type="button" title={item.title??item.label} aria-label={item.label} aria-pressed={livePrototype.activeRailId?.(livePrototypeCtx)===item.id} onClick={()=>item.onSelect(livePrototypeCtx)}>{item.icon}<span>{item.label}</span></button>)}{!livePrototype?.hideLegacyTaskCenter&&<button type="button" title="任务中心" aria-label="任务中心" aria-pressed={!livePrototypeOverlay&&taskWorkspace.opened} onClick={()=>{closeTwoD();taskWorkspace.open();}}><ListChecks size={20}/><span>任务中心</span></button>}<small title={applicationVersion.label}>{applicationVersion.displayVersion.split('-')[0]}</small></nav>
   {/* Assistant and terminal belong to the window; a project restore replaces their workspace content. */}
   <AgentPanel onOpenImage={openAssistantImage}><div className="es-agent-workspace-content">
   <ProjectUiRestoreBoundary restoring={restoringDocumentViews}>{()=> <>{livePrototypeOverlay&&<div className="workspace-document-area" data-testid="es-live-prototype-overlay">{livePrototypeOverlay}</div>}{!livePrototypeOverlay&&taskWorkspace.opened&&<div className="workspace-document-area" data-testid="external-task-workspace"><div className="workspace-tabs-row"><div className="workspace-layout-actions" style={{marginLeft:'auto'}}><WorkspaceDayNightToggle/><button type="button" className="button-primary" onClick={()=>void citationOpenAction.current().catch(cause=>setError(cause instanceof Error?cause.message:String(cause)))}>导出文献</button></div></div>{taskWorkspace.center}</div>}

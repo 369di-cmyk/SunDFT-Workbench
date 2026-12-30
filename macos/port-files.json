@@ -13,9 +13,19 @@
       "portSha256": "8450564a8551a87ad0e6b3c8b0761ca8f7e320f6c0c84c35539d2ac3668b1d7f"
     },
     {
+      "path": ".github/release-notes/v2.2.7-workbench.4.md",
+      "upstreamSha256": null,
+      "portSha256": "8c87ee5c28fb1001d8d1978f44c041952e3b77bbb899a6da42c94aa8027005bf"
+    },
+    {
       "path": ".github/workflows/desktop.yml",
       "upstreamSha256": null,
-      "portSha256": "93679389021a6b55090619ebf7ea27b948c19f6e30f5eac3861de2a0a91c2dd9"
+      "portSha256": "19bb082ac64ce8279e8517d5e7f52324876620b392b2454ce8ad6b84ede9e4bc"
+    },
+    {
+      "path": ".github/workflows/publish-2.2.7-workbench.4.yml",
+      "upstreamSha256": null,
+      "portSha256": "ca62351d44f8b7f203bf58937fb9219b302b80cca61697b7ac6f6adc272a3f97"
     },
     {
       "path": ".github/workflows/upstream.yml",
@@ -50,12 +60,12 @@
     {
       "path": "NOTICE.md",
       "upstreamSha256": null,
-      "portSha256": "749fd12661f23e2df1c3a49a702e9958d516ff81bad0c9c451e54b9610bf78bd"
+      "portSha256": "506605bd0998fe924ad1b19e303f2a1b11a9bdd54ef4589de4e3fb4c3f4630a8"
     },
     {
       "path": "README-MACOS.md",
       "upstreamSha256": null,
-      "portSha256": "d7e0cf2aa86b93cfaae1ea792a13cfbfabe71fc3e3e687869cab83555923a081"
+      "portSha256": "bd09f3f0294fc32128bec74c70918fa5752b32d9b3cfbb17d87e31fb3b11e320"
     },
     {
       "path": "README-UPSTREAM.md",
@@ -65,7 +75,7 @@
     {
       "path": "README.md",
       "upstreamSha256": "9930ebbdd5d2c008a27a6dce6a140ab9ec3a1837cd4ce136eb97069e4e0921f6",
-      "portSha256": "e40eb4a60a65f9671c01a9f97b58f8985cbe21de63114f38c29862a063801c4f"
+      "portSha256": "0de284f251be93973b7ed7460c6d9ddba7ede43e2d79c4676aca76b5c773303a"
     },
     {
       "path": "RELEASE-CANDIDATE-2.2.6-v2.md",
@@ -135,7 +145,7 @@
     {
       "path": "app/icons.svg",
       "upstreamSha256": null,
-      "portSha256": "bf6ca945fef335fb8b2a00abef327e019c19d617023432660720e3b22e24019b"
+      "portSha256": "fac8d0cf3e9892da7ea632a6351f4b2ec0e884b7448752f01925692a06005dd1"
     },
     {
       "path": "app/shell.html",
@@ -565,7 +575,7 @@
     {
       "path": "macos/package.py",
       "upstreamSha256": null,
-      "portSha256": "435872adda65bfa0b0dac7102e2b997710e9b33f14e21c953d3c3914a94c7183"
+      "portSha256": "a3dc12fe7e9a3e3f1e6ac8df943ea59d246502a74d798cd2ce69d681b02eb888"
     },
     {
       "path": "macos/prepare-science.py",
@@ -1060,7 +1070,7 @@
     {
       "path": "tests/workbench-ui.test.mjs",
       "upstreamSha256": null,
-      "portSha256": "c70b8b9fde2a2a8aab54cb256f1889d8d19ac721bd02abf3d415a8b622ed6e44"
+      "portSha256": "9134d9609c427552dedfe6683db91339fc67d3b0626b32db6af5df45fceb5a33"
     }
   ]
 }

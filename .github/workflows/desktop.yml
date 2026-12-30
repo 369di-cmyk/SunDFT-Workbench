@@ -67,6 +67,12 @@ jobs:
           node macos/test-ui.cjs "$bundle"
           ELECTROCHEM_EXE="$bundle/Contents/MacOS/Ester Studio" ELECTROCHEM_EXPORT_EVIDENCE="$RUNNER_TEMP/exports" node tests/desktop.cjs
           node macos/test-inputs.cjs
+          if ! node macos/test-mac-shell.cjs "$bundle" > "$RUNNER_TEMP/mac-shell.log" 2>&1; then
+            cat "$RUNNER_TEMP/mac-shell.log"
+            echo "::error title=Mac menu and window test::$(tail -n 12 "$RUNNER_TEMP/mac-shell.log" | tr '\n' ' ')"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/mac-shell.log"
           python3 -m pip install ase==3.30.0 openpyxl==3.1.5
           python3 tests/independent.py --exports "$RUNNER_TEMP/exports"
           python3 scripts/package-source.py "release/Ester-Studio-Electrochem-$version-source.zip"

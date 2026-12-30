@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { chart } from "../app/view.mjs";
 import { quietFor, trendSpec } from "../app/directories.mjs";
 
@@ -65,4 +66,16 @@ test("a silent unfinished run is pointed out, a finished or recent one is not", 
   assert.equal(quietFor(ago(60 * 24 * 3), now), "3 天");
   assert.equal(quietFor({ ...ago(500), terminal: true }, now), "");
   assert.equal(quietFor(run, now), "");
+});
+
+test("every icon the workspace asks for exists in the icon sheet", () => {
+  const read = (name) => readFileSync(new URL("../app/" + name, import.meta.url), "utf8");
+  const available = new Set([...read("icons.svg").matchAll(/<symbol id="sun-([a-z]+)"/g)].map((m) => m[1]));
+  const wanted = new Set([...read("shell.html").matchAll(/#sun-([a-z]+)/g)].map((m) => m[1]));
+  for (const file of ["ui.mjs", "directories.mjs"])
+    for (const [, call] of read(file).matchAll(/\bicon\(([^;]*?)\)/g))
+      for (const [, name] of call.matchAll(/(?:^|[?:]\s*)"([a-z]+)"/g)) wanted.add(name);
+  for (const page of ["home", "inputs", "flow", "results", "extras", "library"]) wanted.add(page);
+  assert.ok(wanted.has("clock") && wanted.size > 12, [...wanted].join());
+  assert.deepEqual([...wanted].filter((name) => !available.has(name)), []);
 });

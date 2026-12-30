@@ -40,9 +40,7 @@ Ester Studio 原作者为 **Zixuan Zhang（Ahey1）**。**SUNDI（369di-cmyk）*
 
 ## 在 Mac 上打开
 
-当前可下载的安装包是 `2.2.7-workbench.2`；`2.2.7-workbench.4` 的安装包发布前，可按[构建说明](BUILDING-MACOS.md)从源码构建。
-
-打开发行附件 `Ester-Studio-2.2.7-workbench.2-arm64.dmg`，将应用拖入「应用程序」。同一版本提供完整对应源码与 SHA-256 校验清单。[安装与科学环境](README-MACOS.md)
+从[发布页](https://github.com/369di-cmyk/SunDFT-Workbench/releases/latest)下载 `Ester-Studio-2.2.7-workbench.4-arm64.dmg`，打开后将应用拖入「应用程序」。同一版本提供完整对应源码与 SHA-256 校验清单。[安装与科学环境](README-MACOS.md)
 
 ## 晶体数据库、计算目录与收敛监控
 
@@ -64,7 +62,7 @@ Ester Studio 原作者为 **Zixuan Zhang（Ahey1）**。**SUNDI（369di-cmyk）*
 
 ## 对应源码与复测
 
-workbench.4 的对应源码即本仓库。上一版 workbench.2 的完整对应源码为 **Ester-Studio-2.2.7-workbench.2-source.zip**，包含主程序、工作站模块、依赖锁、构建及测试脚本与上游第三方材料。Mac 科学环境另行安装。[构建说明](BUILDING-MACOS.md) · [工作站验收](TESTING.md) · [Mac 验收](MACOS-TESTING.md)
+完整对应源码为 **Ester-Studio-2.2.7-workbench.4-source.zip**，包含主程序、工作站模块、依赖锁、构建及测试脚本与上游第三方材料。Mac 科学环境另行安装。[构建说明](BUILDING-MACOS.md) · [工作站验收](TESTING.md) · [Mac 验收](MACOS-TESTING.md)
 
 在 Apple M6、macOS 27.2.1 上通过了 53 项自动测试，其中 9 项覆盖新目录与监控功能。桌面程序测试使用真实文件夹追加、截断和重读日志。ASE 公开算例的自由能与最大原子力经过独立核对。原建模区的回归测试将 6 原子的 RuO₂ 扩成 12 原子，把薄层的总真空间距调为 15 Å，并将底层 6 个原子设为仅沿 c 移动。真实授权 VASP 求解、生产 Slurm 集群提交和 Intel Mac 仍待验证。[逐项验收、已知限制与测试方法](TESTING.md)
 

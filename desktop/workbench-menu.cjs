@@ -26,7 +26,7 @@ function ownedLayoutWindow(focusedWindow, { BrowserWindow, windows, development 
       !focusedWindow.isDestroyed() && !contents.isDestroyed() && allowedURL(contents.mainFrame?.url, development));
   } catch { return false; }
 }
-function installWorkbenchMenu({ Menu, MenuItem, BrowserWindow, windows, development = false, requestProjectAction = () => false, requestFileAction = () => false, requestCitations = () => false, canFileAction = () => false, canProjectAction = () => true, requestQuit = () => {}, isClosing = () => false }) {
+function installWorkbenchMenu({ Menu, MenuItem, BrowserWindow, windows, development = false, requestProjectAction = () => false, requestFileAction = () => false, requestCitations = () => false, canFileAction = () => false, canProjectAction = () => true, requestQuit = () => {}, isClosing = () => false, macShell = null, openRecent = () => {} }) {
   assert(Menu && typeof Menu.buildFromTemplate === 'function' && typeof Menu.getApplicationMenu === 'function' && typeof Menu.setApplicationMenu === 'function' && typeof MenuItem === 'function', 'Native application menu API unavailable');
   assert(typeof BrowserWindow === 'function' && windows && typeof windows.get === 'function', 'Owned native window registry required');
   const existing = Menu.getApplicationMenu();
@@ -64,7 +64,7 @@ function installWorkbenchMenu({ Menu, MenuItem, BrowserWindow, windows, developm
   });
   const template = [{ id: 'sciyue.file', label: 'File', submenu: Menu.buildFromTemplate(fileItems) },
     {label:edit?.label || 'Edit', submenu:Menu.buildFromTemplate(clipboardItems)}, settings,citations];
-  if (process.platform === 'darwin') {
+  if (process.platform === 'darwin' && macShell) {
     const { app, shell, dialog } = require('electron');
     const metadata = require('../package.json');
     const { name, subtitle } = metadata.electrochemModule;
@@ -73,27 +73,11 @@ function installWorkbenchMenu({ Menu, MenuItem, BrowserWindow, windows, developm
       copyright: 'Copyright © 2026 Zixuan Zhang',
       credits: `非官方修改版 · ${name}（${subtitle}）\nmacOS 移植与模块维护 ${metadata.macPort.maintainer}\n上游源码 ${metadata.macPort.upstream}\n本版源码 ${metadata.macPort.sourceArchive}`,
     });
-    const fileMenu = template[0].submenu;
-    fileMenu.append(new MenuItem({ label: '运行本机 ORCA 输入文件…', click: (_item, window) => {
-      if (!owned(window)) return;
-      void require('./macos-orca.cjs').selectAndRun({ dialog, shell, window,
-        openResult: file => app.emit('open-file', { preventDefault() {} }, file) });
-    }}));
-    // On macOS action items belong inside native submenus.
-    template.splice(template.indexOf(settings), 1);
-    template.splice(template.indexOf(citations), 1);
-    fileMenu.append(citations);
-    template.unshift({ label: metadata.productName, submenu: [
-      { role: 'about', label: '关于 Ester Studio for macOS' }, settings,
-      { label: '安装或检查科学计算环境…', click: () => require('./macos-runtime.cjs').install(dialog) },
-      { type: 'separator' }, { role: 'services' }, { role: 'hide' }, { role: 'hideOthers' },
-      { role: 'unhide' }, { type: 'separator' }, { label: '退出 Ester Studio', accelerator: 'Cmd+Q', click: requestQuit },
-    ]});
     const openLocalGuide = name => {
       const filename = require('node:path').join(app.getAppPath(), name);
       void shell.openPath(filename).then(message => { if (message) shell.showItemInFolder(filename); });
     };
-    template.push({ role: 'windowMenu' }, { label: '帮助', submenu: [
+    const help = [
       { label: 'Mac 版安装说明', click: () => openLocalGuide('README-MACOS.md') },
       { label: name + '使用说明', click: () => openLocalGuide('README.md') },
       { label: '查看已测与未移植功能', click: () => openLocalGuide('MACOS-TESTING.md') },
@@ -101,7 +85,32 @@ function installWorkbenchMenu({ Menu, MenuItem, BrowserWindow, windows, developm
       { id: 'ester.mac.releases', label: '查看此 Mac 版更新…', click: () => shell.openExternal(metadata.macPort.source + '/releases/latest') },
       { label: '向修改版维护者 SUNDI 反馈', click: () => shell.openExternal(metadata.macPort.source + '/issues') },
       { label: 'Zixuan Zhang 的上游版本', click: () => shell.openExternal(metadata.macPort.upstream) },
-    ]});
+    ];
+    // Reuse the owned command callbacks above inside the standard Mac menu order.
+    const entry = id => fileItems.find(item => item.id === id);
+    const clip = role => clipboardItems.find(item => item.id === 'sciyue.edit.' + role)
+      ?? { id: 'sciyue.edit.' + role, click: targetAction(window => window.webContents.send('sciyue:model-edit-action', role)) };
+    template.length = 0;
+    template.push(...macShell.menuTemplate({
+      owned, isClosing, openRecent, help, citations, quit: requestQuit,
+      about: '关于 ' + metadata.productName,
+      settings: { id: SETTINGS_OPEN_ID, label: '设置…', accelerator: 'Cmd+,', enabled: false, click: targetAction(window => { window.webContents.send(SETTINGS_OPEN_CHANNEL); return true; }) },
+      base: {
+        open: entry('sciyue.file.open'), save: entry('sciyue.file.save'), saveAs: entry('sciyue.file.save-as'),
+        import: { ...entry('sciyue.file.import'), accelerator: 'Shift+Cmd+I' },
+        exportStructure: entry('sciyue.file.export-structure'),
+        exportImage: { ...entry('sciyue.file.export-image'), accelerator: 'Shift+Cmd+E' },
+        copy: { ...clip('copy'), label: '拷贝', accelerator: 'Cmd+C' }, paste: { ...clip('paste'), label: '粘贴', accelerator: 'Cmd+V' },
+      },
+      extras: {
+        app: [{ label: '安装或检查科学计算环境…', click: () => require('./macos-runtime.cjs').install(dialog) }],
+        file: [{ label: '运行本机 ORCA 输入文件…', click: (_item, window) => {
+          if (!owned(window)) return;
+          void require('./macos-orca.cjs').selectAndRun({ dialog, shell, window,
+            openResult: file => app.emit('open-file', { preventDefault() {} }, file) });
+        } }],
+      },
+    }));
   }
   const menu = Menu.buildFromTemplate(template);
   Menu.setApplicationMenu(menu);
@@ -111,6 +120,7 @@ function installWorkbenchMenu({ Menu, MenuItem, BrowserWindow, windows, developm
     for (const action of ['import', 'export-structure', 'export-image']) menu.getMenuItemById('sciyue.file.' + action).enabled = available && canFileAction(window, action);
     menu.getMenuItemById(SETTINGS_OPEN_ID).enabled = available;
     menu.getMenuItemById(CITATIONS_OPEN_ID).enabled = available;
+    macShell?.refreshMenu(menu, window, available);
   });
   refreshers.get(menu)(BrowserWindow.getFocusedWindow?.());
   return menu;

@@ -1,4 +1,5 @@
 import {useRef,useState,type ReactNode} from 'react';
+import {Undo2,Redo2} from 'lucide-react';
 import type {DisplaySettings} from '../../modeling/contracts';
 import type {Atom} from '../../core/types';
 import ModelViewToolbar,{type ModelViewToolbarProps} from './ModelViewToolbar';
@@ -61,8 +62,8 @@ export default function ModelWorkspaceToolbar(p:ModelWorkspaceToolbarProps){
       {p.layoutActions}</>}
     </div>
     <div className="model-workspace-heading-right">
-      {!p.observationOnly&&<><button type="button" data-testid="builder-undo" aria-label="撤销建模" title="撤销建模" disabled={disabled('undo',p.onUndo)} onClick={p.onUndo}>↶</button>
-      <button type="button" data-testid="builder-redo" aria-label="重做建模" title="重做建模" disabled={disabled('redo',p.onRedo)} onClick={p.onRedo}>↷</button></>}
+      {!p.observationOnly&&<><button type="button" data-testid="builder-undo" aria-label="撤销建模" title="撤销建模" disabled={disabled('undo',p.onUndo)} onClick={p.onUndo}><Undo2 size={15} aria-hidden="true"/></button>
+      <button type="button" data-testid="builder-redo" aria-label="重做建模" title="重做建模" disabled={disabled('redo',p.onRedo)} onClick={p.onRedo}><Redo2 size={15} aria-hidden="true"/></button></>}
       <ModelViewToolbar {...p.view}
         periodicWrapMode={p.view.periodicWrapMode ?? periodicDisplaySettings(p.display).wrapMode}
         onPeriodicWrapModeChange={p.view.onPeriodicWrapModeChange ?? (wrapMode => p.onDisplayChange({ ...p.display, periodicDisplay: { ...periodicDisplaySettings(p.display), wrapMode } }))}/>

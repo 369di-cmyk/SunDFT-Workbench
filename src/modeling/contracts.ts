@@ -395,6 +395,10 @@ export interface DesktopBridge extends Partial<PesBridge>, Partial<import('./adv
   onModelClipboardChanged?(listener: (event: { version: number }) => void): () => void;
   onWorkbenchLayoutOpen?(listener: () => void): () => void;
   onGlobalSettingsOpen?(listener: () => void): () => void;
+  /** Native Mac menu commands. Undo and redo are resolved by the preload. */
+  onMacCommand?(listener: (command: string) => void): () => void;
+  reportMacWindow?(state: { module: string; toolsAvailable: boolean; toolsOpen: boolean; projectPath: string | null; dirty: boolean; canClose: boolean }): Promise<{ accepted: boolean }>;
+  setMacAppearance?(source: 'system' | 'light' | 'dark'): Promise<{ source: string; dark: boolean }>;
   onMultiwfnConfigurationChanged?(listener: (value: import('../results/orbital-contracts').OrbitalBackendInfo) => void): () => void;
   readModelHoldKeyPreferences?(): Promise<ModelHoldKeyPreferences>;
   writeModelHoldKeyPreferences?(request: { baseVersion: string; bindings: ModelHoldKeyPreferences['bindings'] }): Promise<ModelHoldKeyPreferences>;

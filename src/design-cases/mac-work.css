@@ -1,0 +1,3 @@
+/* The workspace header doubles as the window title bar; app/style.css owns everything else. */
+:host-context([data-mac-titlebar=inset]) .commandbar { -webkit-app-region: drag; }
+:host-context([data-mac-titlebar=inset]) .commandbar :is(button, summary, select, input, a, details) { -webkit-app-region: no-drag; }

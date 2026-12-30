@@ -4,6 +4,11 @@ import { conciseToolTooltip, createToolbarPointerIntent, packToolbarCells, place
 import SimulationDockCard from './SimulationDockCard';
 import './workbench-tools.css';
 
+/** Titles for the fixed tool order, shown above the first tool of each group. */
+const TOOL_SECTIONS: Readonly<Record<string, string>> = {
+  'fragment.functional': '片段', elements: '元素', 'measure.auto': '测量', 'select.box': '选择',
+  'freeze.tools': '冻结', 'edit.add-h': '编辑', preopt: '计算',
+};
 export interface WorkbenchToolAction {
   id: string; label: string; content?: ReactNode; onActivate?(): void; disabled?: boolean;
   criticalContent?: ReactNode; essential?: boolean; kind?: 'action' | 'block';
@@ -26,6 +31,19 @@ export default function ToolbarGrid<T extends ToolbarPlacementShape = WorkbenchT
   const latest = useRef({ items, actions, onChange, onRequestEdit, editMode }); latest.current = { items, actions, onChange, onRequestEdit, editMode };
   const placements = items.filter(item => actions.some(action => action.id === item.actionId));
   const positions = packToolbarCells(!editMode && columns === 4 ? fitCompactModelActions(placements, actionColumns) : placements, columns);
+  // Headings take their own rows without changing any tool's saved placement.
+  const sections = editMode ? [] : positions.filter(cell => TOOL_SECTIONS[cell.actionId] && cell.column === 1
+    && positions.every(other => other === cell || other.row !== cell.row || !TOOL_SECTIONS[other.actionId]));
+  const shifted = (row: number) => row + sections.filter(cell => cell.row <= row).length;
+  // The shortcut bar is a way down to the simulation card, so it steps aside once the card is on screen.
+  const [simulationVisible, setSimulationVisible] = useState(false);
+  useEffect(() => {
+    const dock = grid.current?.querySelector('[data-testid="opus-simulation-dock"]');
+    const Observer = grid.current?.ownerDocument.defaultView?.IntersectionObserver;
+    if (!dock || !Observer) { setSimulationVisible(false); return; }
+    const observer = new Observer(entries => { const last = entries.at(-1); if (last) setSimulationVisible(last.isIntersecting && last.intersectionRect.height >= 96); }, { threshold: [0, .1, .2, .3, .4, .5, .75, 1] });
+    observer.observe(dock); return () => observer.disconnect();
+  }, [items, actions.length, paneCollapsed]);
   const [dropPreview, setDropPreview] = useState<{ row: number; column: number; span: number; rowSpan: number } | null>(null);
   const cellAtPoint = (x: number, y: number) => {
     const node = grid.current; if (!node) return null;
@@ -160,6 +178,7 @@ export default function ToolbarGrid<T extends ToolbarPlacementShape = WorkbenchT
     onClickCapture={event => { if (suppressClick.current && event.detail > 0) { event.preventDefault(); event.stopPropagation(); suppressClick.current = false; } }}>
     {editMode && <div className="workbench-grid-edit-banner">布局编辑中{onExitEdit && <button type="button" onClick={onExitEdit}>退出布局编辑</button>}</div>}
     {dropPreview && <div aria-hidden="true" className="workbench-drop-preview" style={{ gridColumn: `${Math.min(columns - dropPreview.span + 1, dropPreview.column)} / span ${dropPreview.span}`, gridRow: `${dropPreview.row + (editMode ? 1 : 0)} / span ${dropPreview.rowSpan}` }} />}
+    {sections.map(cell => <h3 key={cell.actionId} className="workbench-tool-section" data-section={cell.actionId} style={{ gridColumn: '1 / -1', gridRow: shifted(cell.row) - 1 }}>{TOOL_SECTIONS[cell.actionId]}</h3>)}
     {placements.map((item, index) => {
       const action = actions.find(entry => entry.id === item.actionId)!;
       const definition = WORKBENCH_ACTIONS.find(entry => entry.id === item.actionId);
@@ -174,7 +193,7 @@ export default function ToolbarGrid<T extends ToolbarPlacementShape = WorkbenchT
       const dynamicsAction = canMergeSimDock && item.actionId === 'preopt' ? actions.find(entry => entry.id === 'dynamics') : undefined;
       const update = (patch: Partial<ToolbarPlacementShape>) => onChange('span' in patch || 'rowSpan' in patch ? placeToolbarTile(items, item.actionId, patch, columns) : items.map(entry => entry.actionId === item.actionId ? { ...entry, ...patch } : entry));
       return <section key={item.actionId} className={`workbench-tool-cell workbench-tool-${kind}${dragging === item.actionId ? ' is-dragging' : ''}`}
-        style={{ gridColumn: `${position.column} / span ${position.span}`, gridRow: `${position.row + (editMode ? 1 : 0)} / span ${position.rowSpan ?? 1}`, minHeight: (position.rowSpan ?? 1) * (editMode ? 48 : 30) }}
+        style={{ gridColumn: `${position.column} / span ${position.span}`, gridRow: `${editMode ? position.row + 1 : shifted(position.row)} / span ${position.rowSpan ?? 1}`, minHeight: (position.rowSpan ?? 1) * (editMode ? 48 : 30) }}
         data-action-id={item.actionId} data-tool-kind={kind} data-break-after={Boolean(item.breakAfter)} data-grid-row={position.row} data-grid-column={position.column} data-grid-row-span={position.rowSpan ?? 1}
         data-simulation-neighbor={followsOptimization || undefined}
         title={editMode ? undefined : conciseToolTooltip(action.label, action.tooltip)}
@@ -207,7 +226,7 @@ export default function ToolbarGrid<T extends ToolbarPlacementShape = WorkbenchT
     <span className="workbench-sr-only" aria-live="polite">{message}</span>
   </section>
   {!editMode && placements.some(item=>item.actionId==='preopt') && placements.some(item=>item.actionId==='dynamics') &&
-    <div className="mac-simulation-shortcuts" aria-label="计算快捷操作">
+    <div className="mac-simulation-shortcuts" aria-label="计算快捷操作" hidden={simulationVisible}>
       {([['opt','预优化'],['md','动力学 MD']] as const).map(([kind,label])=>
         <button key={kind} type="button" onClick={()=>{
           const target=grid.current?.querySelector<HTMLButtonElement>(`[data-testid="opus-sim-tab-${kind}"]`);

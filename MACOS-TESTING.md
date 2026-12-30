@@ -1,4 +1,18 @@
-# Ester Studio 2.2.7-workbench.2 · macOS 实测
+# Ester Studio 2.2.7-workbench.4 · macOS 实测
+
+2026 年 12 月 30 日在 Apple Silicon、macOS 27.2.1 上，对自行打包的 2.2.7-workbench.4 应用测试。计算代码与 2.2.7-workbench.2 相同，改动集中在界面、菜单、窗口和 VASP 工作区。
+
+| 测试 | 本次结果 |
+| --- | --- |
+| 构建与签名 | TypeScript 和 Vite 构建通过，58 项单元测试通过，本地临时签名校验通过，应用内许可证与源码逐字节一致。 |
+| 界面与窗口 | 菜单命令、模块切换、最近文件、跟随系统外观、窗口位置恢复通过。许可、XYZ 导入、PNG 导出、保存重开、配色记忆、CIF 与变晶控件回归通过。A、B 主题的浅色与深色界面均已查看。 |
+| VASP 工作区 | 16 组桌面流程通过，含目录与收敛监控、输入编辑、导出和联合工程保存。在工作区输入文字后用菜单撤销，只影响文字，不改动后面的模型。 |
+| 科学计算 | RDKit、GFN0/1/2、GFN-FF、L-BFGS、振动、指尖优化、Multiwfn 512 格点和 ORCA 6.1.1 水分子单点通过。 |
+| 神经网络势 | 在计算代码相同的前一构建上，6 款模型及 AnySolv、Δ-ALPB 的水分子能量与 2.2.7-workbench.2 的记录一致。 |
+
+快捷键通过触发对应菜单项测试，未逐一按实体键盘。拖放文件沿用原有实现，本次未单独测试。1280 像素宽的窄面板中，「能量收敛曲线」标签仍会被略微截断。
+
+## 2.2.7-workbench.2 测试记录
 
 2026 年 12 月 15 日在 Apple Silicon、macOS 27.2.1 上复测。基于 Zixuan Zhang（Ahey1）发布的 [Ester Studio 2.2.7](https://github.com/Ahey1/Ester-Studio/releases/tag/v2.2.7)，由 SUNDI 移植。复测命令见 [构建说明](BUILDING-MACOS.md)。
 

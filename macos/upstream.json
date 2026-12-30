@@ -5,8 +5,8 @@
   "sourceArchive": "https://github.com/Ahey1/Ester-Studio/releases/download/v2.2.7/Ester-Studio-v2.2.7-app-source.zip",
   "sourceSha256": "a6427796b8b21357bada243593c73b55790888193513e1b8478ef247faed26db",
   "archiveRoot": "Ester-Studio-v2.2.7-app-source",
-  "portVersion": "2.2.7-workbench.3",
-  "macPortBase": "2.2.7-macos.2",
+  "portVersion": "2.2.7-workbench.4",
+  "macPortBase": "2.2.7-macos.3",
   "correspondingSource": {
     "archiveRoot": "Ester-Studio-v2.2.3-source-code",
     "sourceArchive": "https://github.com/Ahey1/Ester-Studio/releases/download/v2.2.3/Ester-Studio-v2.2.3-source-code.zip",

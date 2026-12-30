@@ -4,11 +4,24 @@ Mac 集成版提供 A「雾蓝工作台」和 B「琥珀石墨台」，首次打
 
 **电化学计算工作站** · VASP 工作区
 
-**2.2.7-workbench.3 · Apple Silicon · 非官方修改版**
+**2.2.7-workbench.4 · Apple Silicon · 非官方修改版**
 
 在 Ester Studio 左侧选择 **电化学计算工作站**，即可进入 **VASP 工作区**。在这里准备计算输入和分析输出，结构编辑使用同一主窗口内的建模和高级建模模块。
 
 Ester Studio 原作者为 **Zixuan Zhang（Ahey1）**。**SUNDI（369di-cmyk）** 维护本 macOS 移植和 VASP 工作区。本版沿用 Zixuan Zhang 的《Ester Studio（ES）免费源码公开许可协议》1.0，适用于上游 2.2.7。允许依约免费使用、修改与免费再分发。销售软件或修改版须事先取得原作者本人书面同意。对外分发修改版或提供修改版在线软件功能时须提供对应源码，科研引用按协议第八条执行。第三方组件遵循各自许可。 [上游 2.2.7](https://github.com/Ahey1/Ester-Studio/releases/tag/v2.2.7) · [协议全文](LICENSE.txt) · [署名与引用](NOTICE.md)
+
+## 2.2.7-workbench.4 更新
+
+- **主界面**：建模面板按片段、元素、测量、选择、冻结、编辑、计算分组；工具栏统一为一种样式，标签栏与窗口标题栏合一；侧栏收窄近一半，画布更大。
+- **菜单栏**：完整的「文件 / 编辑 / 显示 / 窗口 / 帮助」菜单、常用快捷键和最近打开的文件，⌘1–7 切换模块；焦点不在画布时也能撤销和重做。
+- **外观**：可跟随系统的浅色或深色，已有的选择保留。
+- **窗口与访达**：重新打开时恢复窗口大小和位置；「打开方式」支持 cif、pdb、mol、sdf、extxyz、vasp、poscar、gjf、fch、fchk、es、xyz。
+
+八套配色、原有功能入口、图标和计算代码不变。
+
+![B 主题浅色外观下的建模模块](docs/images/modeling-theme-b.png)
+
+![目录与收敛监控，使用教学样例](docs/images/convergence-theme-b.png)
 
 ## 2.2.7-workbench.3 更新
 
@@ -27,7 +40,7 @@ Ester Studio 原作者为 **Zixuan Zhang（Ahey1）**。**SUNDI（369di-cmyk）*
 
 ## 在 Mac 上打开
 
-当前可下载的安装包是上一版 `2.2.7-workbench.2`；`2.2.7-workbench.3` 的安装包发布前，可按[构建说明](BUILDING-MACOS.md)从源码构建。
+当前可下载的安装包是 `2.2.7-workbench.2`；`2.2.7-workbench.4` 的安装包发布前，可按[构建说明](BUILDING-MACOS.md)从源码构建。
 
 打开发行附件 `Ester-Studio-2.2.7-workbench.2-arm64.dmg`，将应用拖入「应用程序」。同一版本提供完整对应源码与 SHA-256 校验清单。[安装与科学环境](README-MACOS.md)
 
@@ -51,7 +64,7 @@ Ester Studio 原作者为 **Zixuan Zhang（Ahey1）**。**SUNDI（369di-cmyk）*
 
 ## 对应源码与复测
 
-workbench.3 的对应源码即本仓库。上一版 workbench.2 的完整对应源码为 **Ester-Studio-2.2.7-workbench.2-source.zip**，包含主程序、工作站模块、依赖锁、构建及测试脚本与上游第三方材料。Mac 科学环境另行安装。[构建说明](BUILDING-MACOS.md) · [工作站验收](TESTING.md) · [Mac 验收](MACOS-TESTING.md)
+workbench.4 的对应源码即本仓库。上一版 workbench.2 的完整对应源码为 **Ester-Studio-2.2.7-workbench.2-source.zip**，包含主程序、工作站模块、依赖锁、构建及测试脚本与上游第三方材料。Mac 科学环境另行安装。[构建说明](BUILDING-MACOS.md) · [工作站验收](TESTING.md) · [Mac 验收](MACOS-TESTING.md)
 
 在 Apple M6、macOS 27.2.1 上通过了 53 项自动测试，其中 9 项覆盖新目录与监控功能。桌面程序测试使用真实文件夹追加、截断和重读日志。ASE 公开算例的自由能与最大原子力经过独立核对。原建模区的回归测试将 6 原子的 RuO₂ 扩成 12 原子，把薄层的总真空间距调为 15 Å，并将底层 6 个原子设为仅沿 c 移动。真实授权 VASP 求解、生产 Slurm 集群提交和 Intel Mac 仍待验证。[逐项验收、已知限制与测试方法](TESTING.md)
 

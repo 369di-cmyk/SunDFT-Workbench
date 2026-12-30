@@ -5,6 +5,11 @@ export type InterfaceParadigm = (typeof INTERFACE_PARADIGMS)[number];
 export const INTERFACE_PARADIGM_KEY = 'sciyue.interface-paradigm';
 export const DEFAULT_INTERFACE_PARADIGM: InterfaceParadigm = 'studio';
 
+/** `system` resolves to one of the two paradigms through macOS; an explicit
+ * light or dark choice stays manual until the user asks to follow again. */
+export const INTERFACE_APPEARANCE_SOURCE_KEY = 'sciyue.interface-paradigm-source';
+export type InterfaceAppearanceSource = 'manual' | 'system';
+
 export const VIEWPORT_BACKDROPS = ['auto', 'white', 'dark'] as const;
 export type ViewportBackdrop = (typeof VIEWPORT_BACKDROPS)[number];
 export const VIEWPORT_BACKDROP_KEY = 'sciyue.viewport-backdrop';
@@ -32,8 +37,22 @@ function currentDocument(): Document | undefined {
   return typeof document === 'undefined' ? undefined : document;
 }
 
+const darkQuery = () => typeof window === 'undefined' || typeof window.matchMedia !== 'function'
+  ? null : window.matchMedia('(prefers-color-scheme: dark)');
+export function readInterfaceAppearanceSource(): InterfaceAppearanceSource {
+  try {
+    const source = window.localStorage.getItem(INTERFACE_APPEARANCE_SOURCE_KEY);
+    if (source === 'manual' || source === 'system') return source;
+    // Profiles that already hold a light or dark choice keep it.
+    return window.localStorage.getItem(INTERFACE_PARADIGM_KEY) === null && Boolean(window.sciyueDesktop?.setMacAppearance) ? 'system' : 'manual';
+  } catch {
+    return 'manual';
+  }
+}
+
 function readStoredParadigm(): InterfaceParadigm {
   try {
+    if (readInterfaceAppearanceSource() === 'system') return darkQuery()?.matches ? 'dark-studio' : 'studio';
     return validParadigm(window.localStorage.getItem(INTERFACE_PARADIGM_KEY));
   } catch {
     return currentParadigm ?? DEFAULT_INTERFACE_PARADIGM;
@@ -65,13 +84,37 @@ function syncParadigmDocument(target = currentDocument()) {
 export function setInterfaceParadigm(value: InterfaceParadigm): void {
   currentParadigm = validParadigm(value);
   try {
+    window.localStorage.setItem(INTERFACE_APPEARANCE_SOURCE_KEY, 'manual');
     window.localStorage.setItem(INTERFACE_PARADIGM_KEY, currentParadigm);
     unsavedParadigm = false;
   } catch {
     unsavedParadigm = true;
   }
   syncParadigmDocument();
+  publishMacAppearance();
   if (typeof window !== 'undefined') window.dispatchEvent(new Event(PARADIGM_EVENT));
+}
+
+/** Title bar, menus and system dialogs use the same appearance as the page. */
+function publishMacAppearance(): void {
+  if (typeof window === 'undefined') return;
+  const source = readInterfaceAppearanceSource() === 'system' ? 'system' : readInterfaceParadigm() === 'dark-studio' ? 'dark' : 'light';
+  void window.sciyueDesktop?.setMacAppearance?.(source).catch(() => undefined);
+}
+
+export function followSystemAppearance(): void {
+  try {
+    window.localStorage.setItem(INTERFACE_APPEARANCE_SOURCE_KEY, 'system');
+  } catch { /* The current session can still follow the system once. */ }
+  unsavedParadigm = false;
+  // The native theme must stop overriding the media query before it is read.
+  const settled = window.sciyueDesktop?.setMacAppearance?.('system') ?? Promise.resolve();
+  void settled.catch(() => undefined).then(() => {
+    if (readInterfaceAppearanceSource() !== 'system') return;
+    currentParadigm = darkQuery()?.matches ? 'dark-studio' : 'studio';
+    syncParadigmDocument();
+    window.dispatchEvent(new Event(PARADIGM_EVENT));
+  });
 }
 
 export function setViewportBackdrop(value: ViewportBackdrop): void {
@@ -93,17 +136,25 @@ export function subscribeInterfaceParadigm(listener: () => void, target = curren
     listener();
   };
   const stored = (event: StorageEvent) => {
-    if (event.key !== INTERFACE_PARADIGM_KEY && event.key !== null) return;
+    if (event.key !== INTERFACE_PARADIGM_KEY && event.key !== INTERFACE_APPEARANCE_SOURCE_KEY && event.key !== null) return;
     if (event.storageArea && event.storageArea !== window.localStorage) return;
     unsavedParadigm = false;
     currentParadigm = readStoredParadigm();
     changed();
   };
+  const query = darkQuery();
+  const system = () => {
+    if (readInterfaceAppearanceSource() !== 'system') return;
+    currentParadigm = query?.matches ? 'dark-studio' : 'studio';
+    changed();
+  };
+  query?.addEventListener('change', system);
   window.addEventListener(PARADIGM_EVENT, changed);
   window.addEventListener('storage', stored);
   if (!unsavedParadigm) currentParadigm = readStoredParadigm();
   syncParadigmDocument(target);
   return () => {
+    query?.removeEventListener('change', system);
     window.removeEventListener(PARADIGM_EVENT, changed);
     window.removeEventListener('storage', stored);
   };
@@ -135,6 +186,7 @@ export function subscribeViewportBackdrop(listener: () => void, target = current
 export function bindInterfaceParadigmDocument(target: Document): () => void {
   const unsubParadigm = subscribeInterfaceParadigm(() => {}, target);
   const unsubBackdrop = subscribeViewportBackdrop(() => {}, target);
+  if (target === currentDocument()) publishMacAppearance();
   const realm = target.defaultView;
   let disposed = false;
   const dispose = () => {
@@ -153,6 +205,11 @@ export function bindInterfaceParadigmDocument(target: Document): () => void {
 export function useInterfaceParadigm(target?: Document): [InterfaceParadigm, (value: InterfaceParadigm) => void] {
   const subscribe = useCallback((listener: () => void) => subscribeInterfaceParadigm(listener, target), [target]);
   return [useSyncExternalStore(subscribe, readInterfaceParadigm, readInterfaceParadigm), setInterfaceParadigm];
+}
+
+export function useInterfaceAppearanceSource(): [InterfaceAppearanceSource, () => void] {
+  const subscribe = useCallback((listener: () => void) => subscribeInterfaceParadigm(listener), []);
+  return [useSyncExternalStore(subscribe, readInterfaceAppearanceSource, () => 'manual' as const), followSystemAppearance];
 }
 
 export function useViewportBackdrop(target?: Document): [ViewportBackdrop, (value: ViewportBackdrop) => void] {

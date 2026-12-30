@@ -143,6 +143,7 @@
  --ui-section-ink:#6a3919;--ui-control-accent:#b45309;--ui-control-focus:#b45309;
  --ui-action-primary-bg:#b45309;--ui-action-primary-ink:#fff;--ui-workspace-nav-selected:#f4e3c9;
  --ui-control-selected-bg:#f4e3c9;--ui-control-selected-ink:#78350f;--ui-popover-bg:#fffdf9;
+ --ui-action-disabled-bg:#efe9df;--ui-action-disabled-ink:#8f8475;--ui-action-disabled-border:#e5ddd0;
 }
 :root[data-design-case=b][data-interface-paradigm=studio] .workspace-module-rail {background:#f7f4ee;color:#262018}
 :root[data-design-case=b][data-interface-paradigm=studio] .workspace-tabs-row {background:#f7f4ee;color:#262018}

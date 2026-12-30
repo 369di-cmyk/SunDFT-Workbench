@@ -20,7 +20,7 @@
     {
       "path": ".github/workflows/desktop.yml",
       "upstreamSha256": null,
-      "portSha256": "42e4f6a1ddc6e11d2adc6130f96db3f2463e7e108f07c91a588a2476048082d0"
+      "portSha256": "997e49ff8075d7deeb612f648891d47c92b49adce3acfe7054b47ded4f4086bc"
     },
     {
       "path": ".github/workflows/publish-2.2.7-workbench.4.yml",
